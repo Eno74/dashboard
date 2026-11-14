@@ -18,6 +18,9 @@ func main() {
 	http.HandleFunc("PATCH /api/todos/{id}", updateTodo)
 	http.HandleFunc("DELETE /api/todos/{id}", deleteTodo)
 
+	// DeepSeek via Deploy
+	http.HandleFunc("POST /api/chat", chat)
+
 	// wait for response
 	log.Fatal(http.ListenAndServe("100.88.225.5:8090", nil))
 }
