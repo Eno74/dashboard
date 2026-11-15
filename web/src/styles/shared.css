@@ -1,0 +1,145 @@
+/* Shared sky and camera transition. */
+.app-space {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: #03050b url('../start/sky.jpg') center / cover no-repeat;
+  /* Rasterize the photo once; camera movement only transforms its layer. */
+  will-change: transform;
+  transform-origin: var(--portal-x, 50%) var(--portal-y, 50%);
+  transform: scale(1.04) rotate(0deg);
+  transition: transform 950ms cubic-bezier(.7, 0, .2, 1.08);
+}
+
+.app-space::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 37%, #02051038, transparent 65%),
+    linear-gradient(0deg, #030713a6, transparent 25%);
+}
+
+/* Dimming layer: an opacity transition stays on the compositor, a filter would repaint the sky every frame. */
+.app-space::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: #000;
+  opacity: 0;
+  transition: opacity 950ms cubic-bezier(.55, 0, .25, 1);
+}
+.app-space-deep,
+body:has(.start .search-expansion) .app-space {
+  /* -5deg needs about 1.16x to keep the corners covered on a 16:9 screen; 1.26 leaves room for an off-center origin. */
+  transform: scale(1.26) rotate(-5deg);
+}
+.app-space-deep::before,
+body:has(.start .search-expansion) .app-space::before {
+  opacity: .5;
+}
+
+.search {
+  position: relative;
+  width: min(100%, 27.2rem);
+  display: flex;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 0;
+  border-radius: 2rem;
+  background: #f7f9ff10;
+  border: 1px solid #e4ecff25;
+  backdrop-filter: blur(18px);
+  box-shadow: 0 8px 30px #00000012;
+  transition: background .2s, border-color .2s;
+}
+
+.search:focus-within {
+  border-color: #e4ecff85;
+  background: #f7f9ff1a;
+}
+
+.search input[type='search'] {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: 2rem;
+  background: transparent;
+  padding: .875rem 1.35rem;
+  color: #fff;
+  outline: none;
+}
+
+.search input::placeholder { color: #d1d8e0bb; }
+.search button {
+  background: transparent;
+  border: 0;
+  padding: .7rem 1.2rem;
+  border-radius: 2rem;
+  color: #e2e8f2;
+}
+.search button:hover { background: #ffffff15; }
+
+.link-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-right: .5rem;
+  flex: none;
+  border-radius: .35rem;
+  background: #ffffff0d;
+  font-size: .85rem;
+  vertical-align: middle;
+}
+.link-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Foreground and sky share the camera in preparePortal. */
+.dashboard-search .search { z-index: 10; }
+.search-expansion {
+  position: fixed;
+  z-index: 100;
+  pointer-events: all;
+  background: transparent;
+}
+.start:has(.search-expansion) .search {
+  pointer-events: none;
+  position: relative;
+  z-index: 101;
+  animation: follow-receding-search .95s cubic-bezier(.55, 0, .25, 1) both;
+}
+.start:has(.search-expansion) .start-weather,
+.start:has(.search-expansion) .links { pointer-events: none; }
+.portal-widgets .widget { overflow: visible; }
+.portal-widgets { pointer-events: none; }
+@keyframes follow-receding-search {
+  0% { transform: scale(1); }
+  28% { transform: scale(.68); }
+  100% { transform: scale(1); }
+}
+
+.portal-returning .widget { overflow: visible; }
+.portal-returning { pointer-events: none; }
+.portal-returning .dashboard-bar { opacity: 0; }
+
+@media (max-width: 640px) {
+  /* Search is 20% narrower than its desktop width. */
+  .search { width: min(80%, 21.76rem); }
+  /* Avoid the camera's overshoot on small screens. */
+  .app-space { transition-timing-function: cubic-bezier(.7, 0, .2, 1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search,
+  .app-space,
+  .app-space::before { transition: none; }
+  .start:has(.search-expansion) .search,
+  .search-expansion { animation-duration: .01ms; }
+}

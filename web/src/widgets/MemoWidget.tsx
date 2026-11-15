@@ -5,6 +5,7 @@ import { moveItem } from '../lib/links.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import type { MemoSection } from '../lib/model.ts';
 import { useCached } from '../lib/useCached.ts';
+import { usePointerDrag } from '../lib/usePointerDrag.ts';
 import { CacheStatus, LastUpdated } from './CacheStatus.tsx';
 import { errorMessage, SaveMessage, type SaveState } from './SaveStatus.tsx';
 
@@ -28,17 +29,6 @@ async function writeThenRefresh(
   return refreshed;
 }
 
-/** Pointer travel (px) before a press on the handle becomes a drag instead of a click. */
-const DRAG_THRESHOLD = 4;
-
-interface Drag {
-  pointerId: number;
-  from: number;
-  over: number;
-  startY: number;
-  moved: boolean;
-}
-
 /**
  * Memo sections as one-line rows ("name - text") with a handle, like the
  * links widget: dragging the handle reorders, clicking it opens the editor.
@@ -51,10 +41,7 @@ export function MemoWidget() {
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
   const [editing, setEditing] = useState<number | null>(null);
   const [pending, setPending] = useState<MemoSection[] | null>(null);
-  const [drag, setDrag] = useState<Drag | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  // A drag ends with a click event on the handle; this swallows it.
-  const suppressClick = useRef(false);
 
   useEffect(() => {
     void requestRefresh('memo');
@@ -67,9 +54,9 @@ export function MemoWidget() {
   // drop pointer capture); the drop position is shown as a line instead.
   function rowClass(index: number): string {
     if (drag?.moved !== true) return 'links-widget-row';
-    if (index === drag.from) return 'links-widget-row dragging';
-    if (index !== drag.over) return 'links-widget-row';
-    return drag.over < drag.from ? 'links-widget-row drop-above' : 'links-widget-row drop-below';
+    if (index === drag.data.from) return 'links-widget-row dragging';
+    if (index !== drag.data.over) return 'links-widget-row';
+    return drag.data.over < drag.data.from ? 'links-widget-row drop-above' : 'links-widget-row drop-below';
   }
 
   async function add() {
@@ -102,26 +89,20 @@ export function MemoWidget() {
     return index === -1 ? items.length - 1 : index;
   }
 
+  const pointer = usePointerDrag<{ from: number; over: number }>({
+    threshold: 4,
+    axis: 'y',
+    capture: 'down',
+    onMove: (press, event) => press.moved ? { ...press.data, over: rowAt(event.clientY) } : press.data,
+    onEnd: (press) => {
+      if (press.moved) void move(press.data.from, press.data.over);
+    },
+  });
+  const drag = pointer.drag;
+
   function onPointerDown(event: PointerEvent<HTMLButtonElement>, index: number) {
-    if (busy || editing !== null || event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setDrag({ pointerId: event.pointerId, from: index, over: index, startY: event.clientY, moved: false });
-  }
-
-  function onPointerMove(event: PointerEvent<HTMLButtonElement>) {
-    if (drag === null || drag.pointerId !== event.pointerId) return;
-    const moved = drag.moved || Math.abs(event.clientY - drag.startY) > DRAG_THRESHOLD;
-    if (!moved) return;
-    const over = rowAt(event.clientY);
-    if (!drag.moved || over !== drag.over) setDrag({ ...drag, moved: true, over });
-  }
-
-  function onPointerUp(event: PointerEvent<HTMLButtonElement>) {
-    if (drag === null || drag.pointerId !== event.pointerId) return;
-    setDrag(null);
-    if (!drag.moved) return;
-    suppressClick.current = true;
-    void move(drag.from, drag.over);
+    if (busy || editing !== null) return;
+    pointer.start(event, () => ({ from: index, over: index }));
   }
 
   function onHandleKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -129,14 +110,6 @@ export function MemoWidget() {
     if (target === null || target < 0 || target >= sections.length || busy) return;
     event.preventDefault();
     void move(index, target);
-  }
-
-  function onHandleClick(id: number) {
-    if (suppressClick.current) {
-      suppressClick.current = false;
-      return;
-    }
-    setEditing(id);
   }
 
   return (
@@ -167,11 +140,10 @@ export function MemoWidget() {
                 title="끌어서 순서 변경, 눌러서 수정"
                 disabled={busy}
                 onPointerDown={(event) => onPointerDown(event, index)}
-                onPointerMove={onPointerMove}
-                onPointerUp={onPointerUp}
-                onPointerCancel={() => setDrag(null)}
                 onKeyDown={(event) => onHandleKey(event, index)}
-                onClick={() => onHandleClick(section.id)}
+                onClick={(event) => {
+                  if (!pointer.consumeClick(event)) setEditing(section.id);
+                }}
               >
                 =
               </button>
@@ -195,8 +167,8 @@ export function MemoWidget() {
             onChange={(event) => setNewName(event.target.value)}
           />
           <div className="actions">
-            <button type="submit" disabled={busy}>추가</button>
-            <button type="button" disabled={busy} onClick={() => {
+            <button type="submit" className="pill pill-primary" disabled={busy}>추가</button>
+            <button type="button" className="pill pill-quiet" disabled={busy} onClick={() => {
               setAdding(false);
               setNewName('');
               setState({ kind: 'idle' });
@@ -205,7 +177,7 @@ export function MemoWidget() {
         </form>
       ) : (
         <div className="actions">
-          <button type="button" disabled={busy} onClick={() => setAdding(true)}>섹션 추가</button>
+          <button type="button" className="pill pill-quiet" disabled={busy} onClick={() => setAdding(true)}>섹션 추가</button>
         </div>
       )}
       <SaveMessage state={state} />
@@ -264,24 +236,24 @@ function SectionEditor({ section, onClose }: { section: MemoSection; onClose: ()
         onChange={(event) => setBody(event.target.value)}
       />
       <div className="actions">
-        <button type="submit" disabled={busy}>
+        <button type="submit" className="pill pill-primary" disabled={busy}>
           {busy ? '저장 중…' : '저장'}
         </button>
         {confirmingDelete ? (
           <>
-            <button type="button" disabled={busy} onClick={() => void remove()}>
+            <button type="button" className="pill pill-quiet" disabled={busy} onClick={() => void remove()}>
               삭제 확인
             </button>
-            <button type="button" onClick={() => setConfirmingDelete(false)}>
+            <button type="button" className="pill pill-quiet" onClick={() => setConfirmingDelete(false)}>
               삭제 취소
             </button>
           </>
         ) : (
-          <button type="button" disabled={busy} onClick={() => setConfirmingDelete(true)}>
+          <button type="button" className="pill pill-quiet" disabled={busy} onClick={() => setConfirmingDelete(true)}>
             삭제
           </button>
         )}
-        <button type="button" disabled={busy} onClick={onClose}>
+        <button type="button" className="pill pill-quiet" disabled={busy} onClick={onClose}>
           닫기
         </button>
       </div>

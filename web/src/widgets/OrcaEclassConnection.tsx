@@ -114,7 +114,7 @@ export function OrcaEclassConnection({
         연결하기 전에 이 PC에서 서비스(<code>node scripts/orca-eclass-bridge.mjs</code>)를 실행해 두세요.
       </p>
       <div className="orca-eclass-actions">
-        <button type="button" onClick={() => void connect()} disabled={loading}>
+        <button type="button" className="pill" onClick={() => void connect()} disabled={loading}>
           {loading ? '불러오는 중…' : 'Orca eclass 연결'}
         </button>
       </div>
@@ -174,6 +174,7 @@ export function OrcaEclassConnection({
       <div className="orca-eclass-actions">
         <button
           type="button"
+          className="pill"
           disabled={!dirty}
           onClick={() => commit(draft, `${draft.size}개 과목의 연결을 적용했습니다. 배치 저장 상태를 확인하세요.`)}
         >
@@ -181,6 +182,7 @@ export function OrcaEclassConnection({
         </button>
         <button
           type="button"
+          className="pill"
           disabled={unlisted.length === 0}
           onClick={() => {
             const listed = new Map([...draft].filter(([, id]) => listedIds.has(id)));
@@ -191,6 +193,7 @@ export function OrcaEclassConnection({
         </button>
         <button
           type="button"
+          className="pill"
           disabled={draft.size === 0 && savedLinks.size === 0}
           onClick={() => commit(new Map(), '이 학기의 연결을 모두 해제했습니다.')}
         >

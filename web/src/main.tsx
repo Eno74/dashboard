@@ -5,7 +5,10 @@ import App from './App.tsx';
 import { startApp } from './bootstrap.ts';
 import { registerServiceWorker } from './registerServiceWorker.ts';
 import './style.css';
+import './styles/shared.css';
 import './start/start.css';
+import './dashboard/dashboard.css';
+import './widgets/widgets.css';
 
 startApp();
 registerServiceWorker();

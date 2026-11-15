@@ -141,6 +141,7 @@ export function TimetableEditor({
               </label>
               <button
                 type="button"
+                className="pill"
                 aria-label={`${index + 1}번째 수업 삭제${row.course.trim() === '' ? '' : ` (${row.course.trim()})`}`}
                 onClick={() => {
                   setRows((current) => current.filter((r) => r.id !== row.id));
@@ -155,8 +156,8 @@ export function TimetableEditor({
       </ul>
       {problem !== null && <p role="alert">{problem}</p>}
       <div className="actions">
-        <button type="button" disabled={busy} onClick={add}>수업 추가</button>
-        <button type="button" disabled={busy} onClick={() => void save()}>
+        <button type="button" className="pill pill-quiet" disabled={busy} onClick={add}>수업 추가</button>
+        <button type="button" className="pill pill-quiet" disabled={busy} onClick={() => void save()}>
           {semester} 시간표 전체 저장
         </button>
       </div>

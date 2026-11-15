@@ -97,8 +97,8 @@ export function TimetableImport({ onImported }: { onImported: (semester: string)
           <p>반영하면 위 학기의 기존 시간표를 전체 교체합니다. 다른 학기는 유지됩니다.</p>
           <p>2021년 2학기부터의 통합 교시표를 적용합니다. 이전 학기는 주간 기준이므로 시간을 확인하세요.</p>
           <div className="actions">
-            <button type="button" disabled={busy} onClick={() => void save()}>확인 후 이 학기에 반영</button>
-            <button type="button" disabled={busy} onClick={() => setPreview(null)}>취소</button>
+            <button type="button" className="pill pill-quiet" disabled={busy} onClick={() => void save()}>확인 후 이 학기에 반영</button>
+            <button type="button" className="pill pill-quiet" disabled={busy} onClick={() => setPreview(null)}>취소</button>
           </div>
         </>
       )}

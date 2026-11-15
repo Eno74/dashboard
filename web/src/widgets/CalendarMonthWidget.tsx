@@ -1,8 +1,9 @@
 import { type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { caches, settings, updateSettings } from '../lib/cache.ts';
+import { caches } from '../lib/cache.ts';
 import type { CalendarEvent, CalendarView } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
-import { useCached, useStore } from '../lib/useCached.ts';
+import { useCached } from '../lib/useCached.ts';
+import { usePointerDrag } from '../lib/usePointerDrag.ts';
 import { CacheStatus, LastUpdated } from './CacheStatus.tsx';
 import {
   dateKey,
@@ -30,8 +31,6 @@ const SNAP: KeyframeAnimationOptions = { duration: 220, easing: 'ease-in-out' };
 const TOGGLE: KeyframeAnimationOptions = { duration: 420, easing: 'cubic-bezier(.16, 1, .3, 1)' };
 
 interface Drag {
-  pointerId: number;
-  startY: number;
   startHeight: number;
   /** Grid height bounds for this drag. */
   min: number;
@@ -44,7 +43,7 @@ interface Drag {
  * bar between the grid and the day list switches between the full month view and
  * the compact grid with the selected day's agenda; the choice stays in this browser.
  */
-export function CalendarMonthWidget({ instance }: WidgetProps) {
+export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
   const cached = useCached(caches.calendar);
   const todayKey = dateKey(new Date());
   const [view, setView] = useState(() => {
@@ -52,15 +51,33 @@ export function CalendarMonthWidget({ instance }: WidgetProps) {
     return { year: today.getFullYear(), month: today.getMonth() };
   });
   const [selected, setSelected] = useState(todayKey);
-  const { calendarViews } = useStore(settings);
-  const mode: CalendarView = calendarViews[instance.id] ?? 'agenda';
-  const [drag, setDrag] = useState<Drag | null>(null);
+  const mode: CalendarView = instance.config.view === 'month' ? 'month' : 'agenda';
   const gridRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   // Grid height in the agenda view, the lower bound when dragging up from the month view.
   const compactHeight = useRef<number | null>(null);
   // Grid height to animate from, and how, on the next render that is not dragging.
   const pending = useRef<{ from: number; timing: KeyframeAnimationOptions } | null>(null);
+  const pointer = usePointerDrag<Drag>({
+    threshold: DRAG_THRESHOLD,
+    axis: 'y',
+    capture: 'down',
+    onMove: (press) => {
+      const current = press.data;
+      const height = Math.min(Math.max(current.startHeight + press.dy, current.min), current.max);
+      return { ...current, dy: height - current.startHeight };
+    },
+    onEnd: (press) => {
+      const current = press.data;
+      // Keep the splitter's clamped-height switch semantics, not list drop semantics.
+      const moved = Math.abs(current.dy) > DRAG_THRESHOLD;
+      if (moved) pending.current = { from: current.startHeight + current.dy, timing: SNAP };
+      if (!moved) setMode(mode === 'month' ? 'agenda' : 'month', TOGGLE);
+      else if (current.dy <= -SWITCH_DISTANCE) setMode('agenda');
+      else if (current.dy >= SWITCH_DISTANCE) setMode('month');
+    },
+  });
+  const drag = pointer.drag?.data ?? null;
 
   useLayoutEffect(() => {
     const grid = gridRef.current;
@@ -96,7 +113,7 @@ export function CalendarMonthWidget({ instance }: WidgetProps) {
     if (next === mode) return;
     const from = gridRef.current?.getBoundingClientRect().height;
     if (pending.current === null && from !== undefined) pending.current = { from, timing };
-    updateSettings({ calendarViews: { ...calendarViews, [instance.id]: next } });
+    onConfigChange({ ...instance.config, view: next });
   }
 
   function showMonth(year: number, month: number) {
@@ -122,32 +139,15 @@ export function CalendarMonthWidget({ instance }: WidgetProps) {
   }
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const startHeight = gridRef.current?.getBoundingClientRect().height ?? 0;
-    // The grid moves only between the two views' heights.
-    const [min, max] =
-      mode === 'month'
-        ? [Math.min(compactHeight.current ?? startHeight * 0.45, startHeight), startHeight]
-        : [startHeight, startHeight + (detailRef.current?.getBoundingClientRect().height ?? 0)];
-    setDrag({ pointerId: event.pointerId, startY: event.clientY, startHeight, min, max, dy: 0 });
-  }
-
-  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
-    if (drag === null || drag.pointerId !== event.pointerId) return;
-    const height = Math.min(Math.max(drag.startHeight + event.clientY - drag.startY, drag.min), drag.max);
-    setDrag({ ...drag, dy: height - drag.startHeight });
-  }
-
-  function onPointerUp(event: PointerEvent<HTMLDivElement>) {
-    if (drag === null || drag.pointerId !== event.pointerId) return;
-    setDrag(null);
-    const moved = Math.abs(drag.dy) > DRAG_THRESHOLD;
-    // Snap (to the other view or back) from where the pointer left the grid.
-    if (moved) pending.current = { from: drag.startHeight + drag.dy, timing: SNAP };
-    if (!moved) setMode(mode === 'month' ? 'agenda' : 'month', TOGGLE);
-    else if (drag.dy <= -SWITCH_DISTANCE) setMode('agenda');
-    else if (drag.dy >= SWITCH_DISTANCE) setMode('month');
+    pointer.start(event, () => {
+      const startHeight = gridRef.current?.getBoundingClientRect().height ?? 0;
+      // The grid moves only between the two views' heights.
+      const [min, max] =
+        mode === 'month'
+          ? [Math.min(compactHeight.current ?? startHeight * 0.45, startHeight), startHeight]
+          : [startHeight, startHeight + (detailRef.current?.getBoundingClientRect().height ?? 0)];
+      return { startHeight, min, max, dy: 0 };
+    });
   }
 
   const selectedEvents = byDay.get(selected) ?? eventsOnDay(events, selected);
@@ -233,9 +233,6 @@ export function CalendarMonthWidget({ instance }: WidgetProps) {
         aria-label={mode === 'month' ? '끌어 올려 일정 목록 보기' : '끌어 내려 달력 크게 보기'}
         title="끌거나 눌러서 달력·일정 보기 전환"
         onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={() => setDrag(null)}
       >
         <span className="calendar-month-grip" />
       </div>

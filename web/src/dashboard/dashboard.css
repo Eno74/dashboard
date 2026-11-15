@@ -1,0 +1,297 @@
+/* Dashboard layout, toolbar and shared widget chrome. */
+.dashboard {
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  box-sizing: border-box;
+  max-width: 96rem;
+  margin: 0 auto;
+  padding: 1rem 1.5rem 2rem;
+}
+
+.dashboard-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: .6rem;
+}
+
+.dashboard-edit {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #dbe8ff26;
+  background: #111c3280;
+  color: #e6ecf5;
+}
+.dashboard-edit:hover { background: #ffffff15; }
+.dashboard-edit[aria-pressed='true'] { border-color: #ffffff; }
+.dashboard-add-pill {
+  display: flex;
+  align-items: stretch;
+  height: 2.5rem;
+  border-radius: 1.25rem;
+  border: 1px solid #dbe8ff26;
+  background: #111c3280;
+  overflow: hidden;
+}
+.dashboard-add-pill button,
+.dashboard-add-pill select {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #e6ecf5;
+  padding: 0 1rem;
+  font: inherit;
+}
+.dashboard-add-pill button:hover,
+.dashboard-add-pill select:hover { background: #ffffff15; }
+.dashboard-add-pill select {
+  border-left: 1px solid #dbe8ff26;
+  padding-right: .6rem;
+}
+.dashboard-add-pill select option { color: #111c32; background: #fff; }
+
+.dashboard-search {
+  display: flex;
+  justify-content: center;
+  margin: 1rem auto 2rem;
+}
+
+.widget {
+  overflow: hidden;
+}
+
+/* The frame is drawn at the snapped size, which can exceed the item mid-resize. */
+.widget.resizing {
+  overflow: visible;
+}
+
+.widget-frame {
+  --widget-accent: #9fb4dc;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: 28px;
+  /* A tint avoids resampling the sky each time the frame repaints. */
+  background: #0a0f1c80;
+  border: 1px solid #e4ecff25;
+  box-shadow: 0 8px 30px #00000012;
+  overflow: hidden;
+  transition: border-color .25s ease;
+}
+/* Top-edge highlight; overflow clips it to the frame's corners. */
+.widget-frame::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ffffff40 30%, #ffffff40 70%, transparent);
+  pointer-events: none;
+}
+.widget-frame:hover { border-color: #e4ecff45; }
+.widget-frame[data-type='links'] { --widget-accent: #7cc4ff; }
+.widget-frame[data-type='memo'] { --widget-accent: #ffd27a; }
+.widget-frame[data-type='timetable'] { --widget-accent: #8fe3b0; }
+.widget-frame[data-type='school'] { --widget-accent: #c9a2ff; }
+.widget-frame[data-type='calendar'] { --widget-accent: #ff9aa8; }
+.widget-frame[data-type='calendar-month'] { --widget-accent: #ffb07c; }
+.widget-frame[data-type='meals'] { --widget-accent: #f6c177; }
+.widget-frame:has(.widget-handle) {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--widget-accent) 45%, transparent);
+}
+
+.widget-head {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .8rem 1.15rem .2rem;
+  border-bottom: none;
+}
+.widget-head h2 {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: .5rem;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #c8d4ee99;
+}
+.widget-head h2::before {
+  content: '';
+  width: .45rem;
+  height: .45rem;
+  border-radius: 50%;
+  background: var(--widget-accent);
+  box-shadow: 0 0 8px var(--widget-accent);
+}
+
+.widget-head h2.widget-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.widget-header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+
+/* Every widget fills its body so refresh/status footers can sit at the bottom. */
+.widget-body {
+  flex: 1;
+  min-height: 0;
+  padding: .6rem 1.15rem .9rem;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.widget-body > * {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.widget-body > * > :is(.last-updated, .actions:has(.last-updated)) {
+  margin-top: auto;
+}
+
+.widget-body h3 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.9rem;
+  color: #b9b5d6;
+}
+
+.widget-body h4 {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.85rem;
+}
+
+.widget-body ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.widget-body .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.widget-body input:not([type='checkbox']):not([type='radio']),
+.widget-body textarea {
+  border-radius: .6rem;
+  background: #ffffff0d;
+  border: 1px solid #dbe8ff26;
+}
+
+/* A finished resize lands on the snapped size at once instead of animating
+   from the pointer size; positions still animate when widgets are pushed. */
+.react-grid-item {
+  transition-property: left, top;
+}
+
+.react-grid-item.cssTransforms {
+  transition-property: transform;
+}
+
+.react-grid-item > .react-resizable-handle {
+  opacity: 1;
+}
+
+.react-grid-item.react-grid-placeholder {
+  background: transparent;
+  border: 2px solid #ffffff;
+  border-radius: 28px;
+  opacity: 0.6;
+}
+
+/* Opt-in controls: specialized widgets never need exclusion selectors. */
+.pill {
+  border: 1px solid #dbe8ff26;
+  border-radius: 999px;
+  background: #ffffff0d;
+  color: #e6ecf5;
+  padding: .35rem .9rem;
+  font: inherit;
+  font-size: .85rem;
+  transition: background .15s, border-color .15s;
+}
+.pill:hover:not(:disabled) {
+  background: #ffffff1c;
+  border-color: #dbe8ff40;
+}
+.pill-primary {
+  background: #0a0f1e;
+  border-color: #dbe8ff1f;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 #ffffff1f;
+}
+.pill-primary:hover:not(:disabled) {
+  background: #111830;
+  border-color: #dbe8ff33;
+}
+.pill-quiet {
+  background: transparent;
+  border-color: transparent;
+  color: #a7b4cc;
+}
+.pill-quiet:hover:not(:disabled) {
+  background: #ffffff12;
+  border-color: transparent;
+  color: #e6ecf5;
+}
+.pill-danger {
+  border-color: #ff9aa840;
+  background: #ff9aa814;
+  color: #ffc4cc;
+  padding: .3rem .85rem;
+  font-size: .78rem;
+}
+.pill-danger:hover:not(:disabled) { background: #ff9aa82e; border-color: #ff9aa880; }
+/* Negative margins keep the edit-only delete pill from shifting the title. */
+.widget-head > .pill-danger { margin-block: -.375rem; }
+
+@media (max-width: 640px) {
+  /* The grid already supplies 12px of container padding. */
+  .dashboard { padding-inline: .25rem; }
+  .widget-head { padding: .7rem 1rem .2rem; }
+  .widget-body { padding: .3rem .8rem .6rem; }
+}
+
+@supports (corner-shape: squircle) {
+  .widget-frame,
+  .react-grid-item.react-grid-placeholder {
+    corner-shape: squircle;
+    border-radius: 38px;
+  }
+  .widget-body input:not([type='checkbox']):not([type='radio']),
+  .widget-body textarea {
+    corner-shape: squircle;
+    border-radius: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .widget-frame { transition: none; }
+}

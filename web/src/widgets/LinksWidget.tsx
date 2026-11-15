@@ -5,23 +5,13 @@ import { isWebUrl, moveItem, validateLinks } from '../lib/links.ts';
 import type { Link } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
+import { usePointerDrag } from '../lib/usePointerDrag.ts';
 import { CacheStatus } from './CacheStatus.tsx';
 import { LinkIcon } from './LinkIcon.tsx';
 import { errorMessage, SaveMessage, type SaveState, Toast } from './SaveStatus.tsx';
 
-/** Pointer travel (px) before a press on the handle becomes a drag instead of a click. */
-const DRAG_THRESHOLD = 4;
-
 /** Which form is open: an existing row by index, or the new-link form. */
 type Editing = { kind: 'row'; index: number } | { kind: 'new' } | null;
-
-interface Drag {
-  pointerId: number;
-  from: number;
-  over: number;
-  startY: number;
-  moved: boolean;
-}
 
 /**
  * Dashboard link list. Each row is favicon, link and a handle: dragging the
@@ -34,10 +24,7 @@ export function LinksWidget() {
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
   const [editing, setEditing] = useState<Editing>(null);
   const [form, setForm] = useState<Link>({ title: '', url: '' });
-  const [drag, setDrag] = useState<Drag | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  // A drag ends with a click event on the handle; this swallows it.
-  const suppressClick = useRef(false);
 
   useEffect(() => {
     void requestRefresh('links');
@@ -48,9 +35,9 @@ export function LinksWidget() {
   // drop pointer capture); the drop position is shown as a line instead.
   function rowClass(index: number): string {
     if (drag?.moved !== true) return 'links-widget-row';
-    if (index === drag.from) return 'links-widget-row dragging';
-    if (index !== drag.over) return 'links-widget-row';
-    return drag.over < drag.from ? 'links-widget-row drop-above' : 'links-widget-row drop-below';
+    if (index === drag.data.from) return 'links-widget-row dragging';
+    if (index !== drag.data.over) return 'links-widget-row';
+    return drag.data.over < drag.data.from ? 'links-widget-row drop-above' : 'links-widget-row drop-below';
   }
   const saving = state.kind === 'saving';
 
@@ -102,26 +89,22 @@ export function LinksWidget() {
     return index === -1 ? items.length - 1 : index;
   }
 
+  const pointer = usePointerDrag<{ from: number; over: number }>({
+    threshold: 4,
+    axis: 'y',
+    capture: 'down',
+    onMove: (press, event) => press.moved ? { ...press.data, over: rowAt(event.clientY) } : press.data,
+    onEnd: (press) => {
+      if (press.moved && press.data.over !== press.data.from) {
+        void commit(moveItem(links, press.data.from, press.data.over));
+      }
+    },
+  });
+  const drag = pointer.drag;
+
   function onPointerDown(event: PointerEvent<HTMLButtonElement>, index: number) {
-    if (saving || editing !== null || event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setDrag({ pointerId: event.pointerId, from: index, over: index, startY: event.clientY, moved: false });
-  }
-
-  function onPointerMove(event: PointerEvent<HTMLButtonElement>) {
-    if (drag === null || drag.pointerId !== event.pointerId) return;
-    const moved = drag.moved || Math.abs(event.clientY - drag.startY) > DRAG_THRESHOLD;
-    if (!moved) return;
-    const over = rowAt(event.clientY);
-    if (!drag.moved || over !== drag.over) setDrag({ ...drag, moved: true, over });
-  }
-
-  function onPointerUp(event: PointerEvent<HTMLButtonElement>) {
-    if (drag === null || drag.pointerId !== event.pointerId) return;
-    setDrag(null);
-    if (!drag.moved) return;
-    suppressClick.current = true;
-    if (drag.over !== drag.from) void commit(moveItem(links, drag.from, drag.over));
+    if (saving || editing !== null) return;
+    pointer.start(event, () => ({ from: index, over: index }));
   }
 
   function onHandleKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -129,14 +112,6 @@ export function LinksWidget() {
     if (target === null || target < 0 || target >= links.length || saving) return;
     event.preventDefault();
     void commit(moveItem(links, index, target));
-  }
-
-  function onHandleClick(index: number) {
-    if (suppressClick.current) {
-      suppressClick.current = false;
-      return;
-    }
-    open({ kind: 'row', index });
   }
 
   const formFields = (
@@ -170,13 +145,13 @@ export function LinksWidget() {
                 <form className="links-widget-form" onSubmit={submit}>
                   {formFields}
                   <div className="actions">
-                    <button type="submit" disabled={saving}>
+                    <button type="submit" className="pill pill-primary" disabled={saving}>
                       저장
                     </button>
-                    <button type="button" disabled={saving} onClick={() => void remove(index)}>
+                    <button type="button" className="pill pill-quiet" disabled={saving} onClick={() => void remove(index)}>
                       삭제
                     </button>
-                    <button type="button" disabled={saving} onClick={() => setEditing(null)}>
+                    <button type="button" className="pill pill-quiet" disabled={saving} onClick={() => setEditing(null)}>
                       취소
                     </button>
                   </div>
@@ -204,11 +179,10 @@ export function LinksWidget() {
                 title="끌어서 순서 변경, 눌러서 수정"
                 disabled={saving}
                 onPointerDown={(event) => onPointerDown(event, index)}
-                onPointerMove={onPointerMove}
-                onPointerUp={onPointerUp}
-                onPointerCancel={() => setDrag(null)}
                 onKeyDown={(event) => onHandleKey(event, index)}
-                onClick={() => onHandleClick(index)}
+                onClick={(event) => {
+                  if (!pointer.consumeClick(event)) open({ kind: 'row', index });
+                }}
               >
                 =
               </button>
@@ -220,17 +194,17 @@ export function LinksWidget() {
         <form className="links-widget-form" onSubmit={submit}>
           {formFields}
           <div className="actions">
-            <button type="submit" disabled={saving}>
+            <button type="submit" className="pill pill-primary" disabled={saving}>
               추가
             </button>
-            <button type="button" disabled={saving} onClick={() => setEditing(null)}>
+            <button type="button" className="pill pill-quiet" disabled={saving} onClick={() => setEditing(null)}>
               취소
             </button>
           </div>
         </form>
       ) : (
         <div className="actions">
-          <button type="button" disabled={saving} onClick={() => open({ kind: 'new' })}>
+          <button type="button" className="pill pill-quiet" disabled={saving} onClick={() => open({ kind: 'new' })}>
             링크 추가
           </button>
         </div>

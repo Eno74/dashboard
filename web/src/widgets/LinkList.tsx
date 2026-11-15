@@ -5,23 +5,10 @@ import { isWebUrl, moveItem } from '../lib/links.ts';
 import type { Link } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
+import { usePointerDrag } from '../lib/usePointerDrag.ts';
 import { CacheStatus } from './CacheStatus.tsx';
 import { LinkIcon } from './LinkIcon.tsx';
 import { errorMessage, SaveMessage, type SaveState, Toast } from './SaveStatus.tsx';
-
-/** Pointer travel (px) before a press on an icon becomes a drag instead of a click. */
-const DRAG_THRESHOLD = 6;
-
-interface Drag {
-  pointerId: number;
-  from: number;
-  over: number;
-  startX: number;
-  startY: number;
-  dx: number;
-  dy: number;
-  moved: boolean;
-}
 
 /**
  * Start-screen links. Shows the last cached list immediately; the refresh
@@ -33,10 +20,7 @@ export function LinkList() {
   const cached = useCached(caches.links);
   const [pending, setPending] = useState<Link[] | null>(null);
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
-  const [drag, setDrag] = useState<Drag | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  // A drag ends with a click on the link; this swallows it so the drop never navigates.
-  const suppressClick = useRef(false);
 
   useEffect(() => {
     void requestRefresh('links');
@@ -79,38 +63,22 @@ export function LinkList() {
     return links[best]?.index ?? 0;
   }
 
+  const pointer = usePointerDrag<{ from: number; over: number }>({
+    threshold: 6,
+    axis: 'distance',
+    capture: 'threshold',
+    onMove: (press, event) => press.moved
+      ? { ...press.data, over: nearest(event.clientX, event.clientY) }
+      : press.data,
+    onEnd: (press) => {
+      if (press.moved && press.data.over !== press.data.from) void reorder(press.data.from, press.data.over);
+    },
+  });
+  const drag = pointer.drag;
+
   function onPointerDown(event: PointerEvent<HTMLLIElement>, index: number) {
-    if (saving || event.button !== 0) return;
-    setDrag({
-      pointerId: event.pointerId,
-      from: index,
-      over: index,
-      startX: event.clientX,
-      startY: event.clientY,
-      dx: 0,
-      dy: 0,
-      moved: false,
-    });
-  }
-
-  function onPointerMove(event: PointerEvent<HTMLLIElement>) {
-    if (drag === null || drag.pointerId !== event.pointerId) return;
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
-    const moved = drag.moved || Math.hypot(dx, dy) > DRAG_THRESHOLD;
-    if (!moved) return;
-    // Capture only once it is a drag: capturing on press retargets the click to
-    // the list item, so a plain click would never follow the link.
-    if (!drag.moved) event.currentTarget.setPointerCapture(event.pointerId);
-    setDrag({ ...drag, dx, dy, moved, over: nearest(event.clientX, event.clientY) });
-  }
-
-  function onPointerUp(event: PointerEvent<HTMLLIElement>) {
-    if (drag === null || drag.pointerId !== event.pointerId) return;
-    setDrag(null);
-    if (!drag.moved) return;
-    suppressClick.current = true;
-    if (drag.over !== drag.from) void reorder(drag.from, drag.over);
+    if (saving) return;
+    pointer.start(event, () => ({ from: index, over: index }));
   }
 
   return (
@@ -119,9 +87,9 @@ export function LinkList() {
         <ul ref={listRef}>
           {links.map(({ link, index }) => {
             const classes = [];
-            if (drag?.moved && index === drag.from) classes.push('is-dragging');
-            if (drag?.moved && index === drag.over && index !== drag.from) {
-              classes.push(drag.over < drag.from ? 'drop-before' : 'drop-after');
+            if (drag?.moved && index === drag.data.from) classes.push('is-dragging');
+            if (drag?.moved && index === drag.data.over && index !== drag.data.from) {
+              classes.push(drag.data.over < drag.data.from ? 'drop-before' : 'drop-after');
             }
             return (
               <li
@@ -129,22 +97,18 @@ export function LinkList() {
                 className={classes.join(' ') || undefined}
                 // The dragged icon follows the pointer; others keep their place until the drop.
                 style={
-                  drag?.moved && index === drag.from
+                  drag?.moved && index === drag.data.from
                     ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` }
                     : undefined
                 }
                 onPointerDown={(event) => onPointerDown(event, index)}
-                onPointerMove={onPointerMove}
-                onPointerUp={onPointerUp}
-                onPointerCancel={() => setDrag(null)}
               >
                 <a
                   href={link.url}
                   rel="noopener noreferrer"
                   draggable={false}
                   onClick={(event) => {
-                    if (!suppressClick.current) return;
-                    suppressClick.current = false;
+                    if (!pointer.consumeClick(event)) return;
                     event.preventDefault();
                   }}
                 >

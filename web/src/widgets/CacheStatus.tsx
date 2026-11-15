@@ -39,6 +39,7 @@ export function RefreshButton({ onRefresh }: { onRefresh: () => Promise<boolean>
   return (
     <button
       type="button"
+      className="pill pill-quiet"
       disabled={busy}
       onClick={() => {
         setBusy(true);
