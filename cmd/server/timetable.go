@@ -1,0 +1,105 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"regexp"
+)
+
+const maxTimetableBody = 1 << 20
+
+var (
+	semesterRe = regexp.MustCompile(`^\d{4}-(1|2|summer|winter)$`)
+	hhmmRe     = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+)
+
+type TimetableEntry struct {
+	Course    string `json:"course"`
+	Day       int    `json:"day"`
+	Start     string `json:"start"`
+	End       string `json:"end"`
+	Room      string `json:"room"`
+	Professor string `json:"professor"`
+}
+
+func validTimetableEntry(e TimetableEntry) bool {
+	return e.Course != "" && e.Day >= 1 && e.Day <= 7 &&
+		hhmmRe.MatchString(e.Start) && hhmmRe.MatchString(e.End) && e.Start < e.End
+}
+
+func (s *server) getTimetable(w http.ResponseWriter, r *http.Request) {
+	sem := r.PathValue("semester")
+	if !semesterRe.MatchString(sem) {
+		http.Error(w, "invalid semester", http.StatusBadRequest)
+		return
+	}
+	rows, err := s.db.QueryContext(r.Context(),
+		`SELECT course, day, start_time, end_time, room, professor
+		 FROM timetable_entries WHERE semester = ? ORDER BY id`, sem)
+	if err != nil {
+		internalError(w, "get timetable", err)
+		return
+	}
+	defer rows.Close()
+
+	out := []TimetableEntry{}
+	for rows.Next() {
+		var e TimetableEntry
+		if err := rows.Scan(&e.Course, &e.Day, &e.Start, &e.End, &e.Room, &e.Professor); err != nil {
+			internalError(w, "scan timetable entry", err)
+			return
+		}
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		internalError(w, "get timetable", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// putTimetable replaces only the given semester's entries in one transaction.
+func (s *server) putTimetable(w http.ResponseWriter, r *http.Request) {
+	sem := r.PathValue("semester")
+	if !semesterRe.MatchString(sem) {
+		http.Error(w, "invalid semester", http.StatusBadRequest)
+		return
+	}
+	var in []TimetableEntry
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTimetableBody)).Decode(&in); err != nil || in == nil {
+		http.Error(w, "body must be a JSON array of timetable entries", http.StatusBadRequest)
+		return
+	}
+	for _, e := range in {
+		if !validTimetableEntry(e) {
+			http.Error(w, "invalid timetable entry", http.StatusBadRequest)
+			return
+		}
+	}
+
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		internalError(w, "put timetable", err)
+		return
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(r.Context(), `DELETE FROM timetable_entries WHERE semester = ?`, sem); err != nil {
+		internalError(w, "put timetable", err)
+		return
+	}
+	for _, e := range in {
+		if _, err := tx.ExecContext(r.Context(),
+			`INSERT INTO timetable_entries (semester, course, day, start_time, end_time, room, professor)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			sem, e.Course, e.Day, e.Start, e.End, e.Room, e.Professor); err != nil {
+			internalError(w, "put timetable", err)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		internalError(w, "put timetable", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

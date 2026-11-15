@@ -1,0 +1,91 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+const maxLinksBody = 1 << 20
+
+type Link struct {
+	Title string `json:"title"`
+	URL   string `json:"url"`
+}
+
+func (s *server) listLinks(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.db.QueryContext(r.Context(), `SELECT title, url FROM links ORDER BY position`)
+	if err != nil {
+		internalError(w, "list links", err)
+		return
+	}
+	defer rows.Close()
+
+	out := []Link{}
+	for rows.Next() {
+		var l Link
+		if err := rows.Scan(&l.Title, &l.URL); err != nil {
+			internalError(w, "scan link", err)
+			return
+		}
+		out = append(out, l)
+	}
+	if err := rows.Err(); err != nil {
+		internalError(w, "list links", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// validLink accepts non-empty titles and absolute http(s) URLs without credentials.
+func validLink(l Link) bool {
+	if strings.TrimSpace(l.Title) == "" {
+		return false
+	}
+	u, err := url.Parse(l.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return false
+	}
+	return true
+}
+
+// replaceLinks swaps the whole list in one transaction; array order is the display order.
+func (s *server) replaceLinks(w http.ResponseWriter, r *http.Request) {
+	var in []Link
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxLinksBody))
+	if err := dec.Decode(&in); err != nil || in == nil {
+		http.Error(w, "body must be a JSON array of {title, url}", http.StatusBadRequest)
+		return
+	}
+	for _, l := range in {
+		if !validLink(l) {
+			http.Error(w, "each link needs a title and an http(s) url", http.StatusBadRequest)
+			return
+		}
+	}
+
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		internalError(w, "replace links", err)
+		return
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(r.Context(), `DELETE FROM links`); err != nil {
+		internalError(w, "replace links", err)
+		return
+	}
+	for i, l := range in {
+		if _, err := tx.ExecContext(r.Context(),
+			`INSERT INTO links (position, title, url) VALUES (?, ?, ?)`, i, l.Title, l.URL); err != nil {
+			internalError(w, "replace links", err)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		internalError(w, "replace links", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

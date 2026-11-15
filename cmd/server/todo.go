@@ -1,10 +1,13 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"log"
 	"net/http"
 	"strconv"
-	"sync"
+	"strings"
 )
 
 type Todo struct {
@@ -13,46 +16,72 @@ type Todo struct {
 	Done  bool   `json:"done"`
 }
 
-var todos = []Todo{
-	{Title: "ENDPoinT 팀 발표 및 세미나", ID: 1},
-	{Title: "팀 회식", ID: 2},
-}
-
-var nextID int64 = 3
-var mu sync.Mutex
-
-func listTodos(w http.ResponseWriter, _ *http.Request) {
-	mu.Lock()
-	defer mu.Unlock()
-
+func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(todos)
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
 }
 
-func createTodo(w http.ResponseWriter, r *http.Request) {
-	var t Todo
-	err := json.NewDecoder(r.Body).Decode(&t)
+func internalError(w http.ResponseWriter, what string, err error) {
+	log.Printf("%s: %v", what, err)
+	http.Error(w, "internal error", http.StatusInternalServerError)
+}
+
+func (s *server) listTodos(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.db.QueryContext(r.Context(), `SELECT id, title, done FROM todos ORDER BY id`)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		internalError(w, "list todos", err)
+		return
+	}
+	defer rows.Close()
+
+	out := []Todo{}
+	for rows.Next() {
+		var t Todo
+		if err := rows.Scan(&t.ID, &t.Title, &t.Done); err != nil {
+			internalError(w, "scan todo", err)
+			return
+		}
+		out = append(out, t)
+	}
+	if err := rows.Err(); err != nil {
+		internalError(w, "list todos", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) createTodo(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Title string `json:"title"`
+		Done  bool   `json:"done"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(in.Title) == "" {
+		http.Error(w, "title is required", http.StatusBadRequest)
 		return
 	}
 
-	mu.Lock()
-	defer mu.Unlock()
-
-	t.ID = nextID
-	nextID++
-	todos = append(todos, t)
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(t)
+	res, err := s.db.ExecContext(r.Context(), `INSERT INTO todos (title, done) VALUES (?, ?)`, in.Title, in.Done)
+	if err != nil {
+		internalError(w, "create todo", err)
+		return
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		internalError(w, "create todo", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, Todo{ID: id, Title: in.Title, Done: in.Done})
 }
 
-func updateTodo(w http.ResponseWriter, r *http.Request) {
+func (s *server) updateTodo(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		http.Error(w, "invalid id", http.StatusBadRequest)
 		return
 	}
 
@@ -60,48 +89,51 @@ func updateTodo(w http.ResponseWriter, r *http.Request) {
 		Title *string `json:"title"`
 		Done  *bool   `json:"done"`
 	}
-
-	err = json.NewDecoder(r.Body).Decode(&in)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	if in.Title != nil && strings.TrimSpace(*in.Title) == "" {
+		http.Error(w, "title must not be empty", http.StatusBadRequest)
 		return
 	}
 
-	mu.Lock()
-	defer mu.Unlock()
-
-	for i := range todos {
-		if todos[i].ID == id {
-			if in.Done != nil {
-				todos[i].Done = *in.Done
-			}
-			if in.Title != nil {
-				todos[i].Title = *in.Title
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(todos[i])
-			return
-		}
+	var t Todo
+	err = s.db.QueryRowContext(r.Context(),
+		`UPDATE todos SET title = COALESCE(?, title), done = COALESCE(?, done)
+		 WHERE id = ? RETURNING id, title, done`,
+		in.Title, in.Done, id).Scan(&t.ID, &t.Title, &t.Done)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, "Not Found", http.StatusNotFound)
+		return
 	}
-	http.Error(w, "Not Found", http.StatusNotFound)
+	if err != nil {
+		internalError(w, "update todo", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
 }
 
-func deleteTodo(w http.ResponseWriter, r *http.Request) {
-	mu.Lock()
-	defer mu.Unlock()
-
+func (s *server) deleteTodo(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		http.Error(w, "invalid id", http.StatusBadRequest)
 		return
 	}
 
-	for i := range todos {
-		if todos[i].ID == id {
-			todos = append(todos[:i], todos[i+1:]...)
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
+	res, err := s.db.ExecContext(r.Context(), `DELETE FROM todos WHERE id = ?`, id)
+	if err != nil {
+		internalError(w, "delete todo", err)
+		return
 	}
-	http.Error(w, "Not Found", http.StatusNotFound)
+	n, err := res.RowsAffected()
+	if err != nil {
+		internalError(w, "delete todo", err)
+		return
+	}
+	if n == 0 {
+		http.Error(w, "Not Found", http.StatusNotFound)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

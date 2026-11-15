@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -77,15 +76,14 @@ func chat(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := deployClient.Do(req)
 	if err != nil {
-		log.Printf("deploy request: %v", err)
+		log.Print("deploy request failed")
 		http.Error(w, "upstream unreachable", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		log.Printf("deploy status %d: %s", resp.StatusCode, msg)
+		log.Printf("deploy returned status %d", resp.StatusCode)
 		http.Error(w, "upstream error", http.StatusBadGateway)
 		return
 	}
