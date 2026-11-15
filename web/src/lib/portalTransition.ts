@@ -137,6 +137,12 @@ export function useStartReturn(): void {
         easing: 'cubic-bezier(.55, 0, .25, 1)',
       }));
     }
+    // Same dip as on entry: the search shrinks, then grows back to full size.
+    animations.push(search.animate([
+      { transform: 'scale(1)', offset: 0 },
+      { transform: 'scale(.68)', offset: 0.28 },
+      { transform: 'scale(1)', offset: 1 },
+    ], { duration: 950, easing: 'cubic-bezier(.55, 0, .25, 1)' }));
     void Promise.all(animations.map((animation) => animation.finished)).then(() => { returning = false; }, () => {});
     return () => { for (const animation of animations) animation.cancel(); };
   }, []);
