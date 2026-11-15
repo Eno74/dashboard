@@ -1,8 +1,9 @@
+import { isDorm, isSemester } from './api.ts';
 import { isRecord } from './guards.ts';
 import type {
   CalendarEvent,
-  CalendarView,
   DashboardLayout,
+  Dorm,
   DormMenu,
   GeoLocation,
   Link,
@@ -12,6 +13,7 @@ import type {
   Weather,
 } from './model.ts';
 import { defineStore, type Store } from './store.ts';
+import { isDashboardLayout } from './layout.ts';
 
 export interface CacheError {
   message: string;
@@ -51,16 +53,107 @@ function defineCache<T>(name: string): CacheItem<T> {
 export const caches = {
   links: defineCache<Link[]>('links'),
   memo: defineCache<MemoSection[]>('memo'),
-  layout: defineCache<DashboardLayout>('layout'),
-  timetable: defineCache<Timetable>('timetable'),
   weather: defineCache<Weather>('weather'),
   calendar: defineCache<CalendarEvent[]>('calendar'),
-  meals: defineCache<DormMenu>('meals'),
 };
+
+const timetableCaches = new Map<string, CacheItem<Timetable>>();
+const mealsCaches = new Map<Dorm, CacheItem<DormMenu>>();
+
+/** Moves only a matching legacy value, retaining the backup if storage refuses the write. */
+function adoptLegacyCache<T>(item: CacheItem<T>, legacyKey: string, matches: (data: unknown) => boolean): void {
+  try {
+    const storage = globalThis.localStorage;
+    const raw = storage?.getItem(legacyKey);
+    if (raw == null) return;
+    const cached = parseCached<T>(JSON.parse(raw));
+    if (cached === undefined || !matches(cached.data)) return;
+    // Probe reads too: a denied read must not be mistaken for an empty cache.
+    const persisted = storage.getItem(item.key);
+    const current = item.get();
+    if (current.data === null) {
+      if (!item.set(cached)) return;
+    } else if (persisted !== JSON.stringify(current)) {
+      // A prior failed migration already lives in memory. Do not notify subscribers
+      // again during render, or discard its backup before a later refresh persists it.
+      return;
+    }
+    storage.removeItem(legacyKey);
+  } catch {
+    // An inaccessible or unreadable backup is left intact.
+  }
+}
+
+export function getTimetableCache(semester: string): CacheItem<Timetable> {
+  if (!isSemester(semester)) throw new Error('학기 형식이 올바르지 않습니다.');
+  let item = timetableCaches.get(semester);
+  if (item === undefined) {
+    item = defineStore<Cached<Timetable>>(`dashboard:cache:timetable:${semester}`, EMPTY, (raw) => {
+      const cached = parseCached<Timetable>(raw);
+      return cached?.data === null || (isRecord(cached?.data) && cached.data.semester === semester &&
+        Array.isArray(cached.data.entries)) ? cached : undefined;
+    });
+    timetableCaches.set(semester, item);
+  }
+  adoptLegacyCache(item, 'dashboard:cache:timetable', (data) =>
+    isRecord(data) && data.semester === semester && Array.isArray(data.entries));
+  return item;
+}
+
+export function getMealsCache(dorm: Dorm): CacheItem<DormMenu> {
+  if (!isDorm(dorm)) throw new Error('생활관 구분이 올바르지 않습니다.');
+  let item = mealsCaches.get(dorm);
+  if (item === undefined) {
+    item = defineStore<Cached<DormMenu>>(`dashboard:cache:meals:${dorm}`, EMPTY, (raw) => {
+      const cached = parseCached<DormMenu>(raw);
+      return cached?.data === null || (isRecord(cached?.data) && cached.data.dorm === dorm &&
+        typeof cached.data.week === 'string' && Array.isArray(cached.data.days)) ? cached : undefined;
+    });
+    mealsCaches.set(dorm, item);
+  }
+  adoptLegacyCache(item, 'dashboard:cache:meals', (data) =>
+    isRecord(data) && data.dorm === dorm && typeof data.week === 'string' && Array.isArray(data.days));
+  return item;
+}
+
+// ---- layout ----
+
+/** The dashboard layout of this browser. Not synced: each device keeps its own arrangement. */
+export const layoutStore = defineStore<DashboardLayout | null>('dashboard:layout', null, (raw) =>
+  isDashboardLayout(raw) ? raw : undefined,
+);
+
+/** Key of the copy of the old server-side layout that browsers cached before layouts became per device. */
+const LEGACY_LAYOUT_CACHE_KEY = 'dashboard:cache:layout';
+
+/**
+ * One-time move: a browser without its own layout starts from the server layout
+ * it had cached, so the arrangement survives the switch. The old cache entry is
+ * removed only after the device layout has been persisted successfully.
+ */
+export function adoptLegacyLayout(): void {
+  try {
+    const storage = globalThis.localStorage;
+    const raw = storage?.getItem(LEGACY_LAYOUT_CACHE_KEY);
+    if (raw == null) return;
+    storage.getItem(layoutStore.key);
+    let layout = layoutStore.get();
+    if (layout === null) {
+      const cached: unknown = JSON.parse(raw);
+      const data = isRecord(cached) ? cached.data : null;
+      if (!isDashboardLayout(data)) return;
+      layout = data;
+    }
+    if (!layoutStore.set(layout)) return;
+    storage.removeItem(LEGACY_LAYOUT_CACHE_KEY);
+  } catch {
+    // Keep the backup when reads, parsing, or removal are unavailable.
+  }
+}
 
 // ---- settings ----
 
-const DEFAULT_SETTINGS: Settings = { weatherLocation: null, calendarViews: {} };
+const DEFAULT_SETTINGS: Settings = { weatherLocation: null };
 
 function parseLocation(value: unknown): GeoLocation | null {
   if (!isRecord(value)) return null;
@@ -69,26 +162,66 @@ function parseLocation(value: unknown): GeoLocation | null {
   return { name, latitude, longitude };
 }
 
-function parseCalendarViews(value: unknown): Record<string, CalendarView> {
-  if (!isRecord(value)) return {};
-  const views: Record<string, CalendarView> = {};
-  for (const [id, view] of Object.entries(value)) {
-    if (view === 'month' || view === 'agenda') views[id] = view;
-  }
-  return views;
-}
-
 function parseSettings(raw: unknown): Settings | undefined {
   if (!isRecord(raw)) return undefined;
-  return { weatherLocation: parseLocation(raw.weatherLocation), calendarViews: parseCalendarViews(raw.calendarViews) };
+  return { weatherLocation: parseLocation(raw.weatherLocation) };
 }
 
 /** Per-browser settings. Not synced to the server. */
 export const settings = defineStore<Settings>('dashboard:settings', DEFAULT_SETTINGS, parseSettings);
 
+/**
+ * Moves old per-widget calendar preferences into the device layout. Persist the
+ * layout first; a refused write leaves the old settings intact for the next run.
+ */
+export function adoptLegacyCalendarViews(): void {
+  try {
+    const storage = globalThis.localStorage;
+    const raw: unknown = JSON.parse(storage?.getItem(settings.key) ?? 'null');
+    if (!isRecord(raw) || !Object.hasOwn(raw, 'calendarViews')) return;
+    storage?.getItem(layoutStore.key);
+    const layout = layoutStore.get();
+    if (layout !== null && isRecord(raw.calendarViews)) {
+      const views = raw.calendarViews;
+      const widgets = layout.widgets.map((widget) => {
+        if (widget.type !== 'calendar-month' ||
+          widget.config.view === 'month' || widget.config.view === 'agenda') return widget;
+        const view = Object.hasOwn(views, widget.id) ? views[widget.id] : undefined;
+        return view === 'month' || view === 'agenda'
+          ? { ...widget, config: { ...widget.config, view } }
+          : widget;
+      });
+      // Retry the write even when an earlier failed attempt already changed memory.
+      if (!layoutStore.set({ ...layout, widgets })) return;
+    }
+    const next = parseSettings(raw);
+    if (next !== undefined) settings.set(next);
+  } catch {
+    // A failed read, parse, or migration must not discard the previous preferences.
+  }
+}
+
 /** Changes some settings and returns false when the browser did not keep them. */
 export function updateSettings(change: Partial<Settings>): boolean {
-  return settings.set({ ...settings.get(), ...change });
+  adoptLegacyCalendarViews();
+  const next = { ...settings.get(), ...change };
+  let persisted: string | null;
+  try {
+    persisted = globalThis.localStorage?.getItem(settings.key) ?? null;
+  } catch {
+    return false;
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(persisted ?? 'null');
+  } catch {
+    raw = null;
+  }
+  if (isRecord(raw) && Object.hasOwn(raw, 'calendarViews')) {
+    // Weather can still be changed while a layout migration is pending.
+    return settings.set({ ...next, ...{ calendarViews: raw.calendarViews } });
+  }
+  return settings.set(next);
 }
 
 // ---- refreshing ----

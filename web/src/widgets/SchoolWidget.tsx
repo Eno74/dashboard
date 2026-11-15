@@ -1,19 +1,12 @@
-import { caches } from '../lib/cache.ts';
-import { useCached } from '../lib/useCached.ts';
-import { CacheStatus, LastUpdated } from './CacheStatus.tsx';
-
 const ECLASS_URL = 'https://eclass.seoultech.ac.kr/';
 const FORS_URL = 'https://for-s.seoultech.ac.kr/';
 
 /**
  * School shortcuts and status. eclass and FOR-S are not connected to this page:
  * it has no school login session and nothing here asks a school site for data.
- * What is shown is only what the server already stores (the timetable), and
- * the missing connection is stated instead of being filled with sample data.
+ * Stored timetables belong to their semester-specific widgets, not this shortcut.
  */
 export function SchoolWidget() {
-  const timetable = useCached(caches.timetable);
-
   return (
     <div className="school-widget">
       <section aria-label="eclass">
@@ -33,13 +26,6 @@ export function SchoolWidget() {
             FOR-S
           </a>
         </p>
-        <CacheStatus cached={timetable} label="시간표" />
-        {timetable.data !== null && (
-          <p>
-            {timetable.data.semester} 학기 · 수업 시간 {timetable.data.entries.length}개 (서버 저장본)
-          </p>
-        )}
-        <LastUpdated cached={timetable} />
       </section>
     </div>
   );

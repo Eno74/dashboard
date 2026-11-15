@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { isDorm } from '../lib/api.ts';
-import { caches } from '../lib/cache.ts';
+import { getMealsCache } from '../lib/cache.ts';
 import type { Dorm, DormMenuDay } from '../lib/model.ts';
-import { requestRefresh } from '../lib/refresh.ts';
+import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus, LastUpdated, RefreshButton } from './CacheStatus.tsx';
 import type { WidgetProps } from './types.ts';
@@ -43,13 +43,14 @@ function dayNumber(day: DormMenuDay): string {
 /** Weekly dormitory menu of one housing restaurant, one day at a time. */
 export function MealWidget({ instance, onConfigChange }: WidgetProps) {
   const dorm: Dorm = isDorm(instance.config.dorm) ? instance.config.dorm : 'kb';
-  const cached = useCached(caches.meals);
-  // The cache holds one dormitory; never show another one's menu.
-  const menu = cached.data?.dorm === dorm ? cached.data : null;
+  const cached = useCached(getMealsCache(dorm));
+  const menu = cached.data;
   const [picked, setPicked] = useState<string | null>(null);
 
   useEffect(() => {
+    const stopTracking = trackRefreshTarget('meals', { dorm });
     void requestRefresh('meals', { dorm });
+    return stopTracking;
   }, [dorm]);
 
   const now = new Date();
@@ -62,7 +63,6 @@ export function MealWidget({ instance, onConfigChange }: WidgetProps) {
     if (next === dorm) return;
     setPicked(null);
     onConfigChange({ ...instance.config, dorm: next });
-    void requestRefresh('meals', { dorm: next });
   }
 
   return (

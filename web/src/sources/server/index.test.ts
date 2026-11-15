@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { caches } from '../../lib/cache.ts';
+import { caches, getMealsCache, getTimetableCache, layoutStore } from '../../lib/cache.ts';
 import { memoryStorage } from '../../test/memoryStorage.ts';
+import { trackRefreshTarget } from '../../lib/refresh.ts';
 import {
   refreshCalendar,
-  refreshLayout,
   refreshLinks,
+  refreshMeals,
   refreshMemo,
   refreshServer,
   refreshTimetable,
@@ -57,14 +58,6 @@ describe('refreshLinks', () => {
 });
 
 describe('server resources are refreshed independently', () => {
-  it('treats a layout that was never saved (404) as a successful refresh without a document', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('layout not saved', { status: 404 })));
-
-    expect(await refreshLayout()).toBe(true);
-
-    expect(caches.layout.get()).toEqual({ data: null, fetchedAt: expect.any(Number), error: null });
-  });
-
   it('caches the memo sections in the order the server sent', async () => {
     const sections = [
       { id: 2, name: 'b', body: '', position: 0, updatedAt: '2026-01-01T00:00:00Z' },
@@ -83,7 +76,7 @@ describe('server resources are refreshed independently', () => {
 
     await refreshTimetable('2026-2');
 
-    expect(caches.timetable.get().data).toEqual({ semester: '2026-2', entries: [] });
+    expect(getTimetableCache('2026-2').get().data).toEqual({ semester: '2026-2', entries: [] });
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/timetable/2026-2');
   });
 
@@ -99,6 +92,87 @@ describe('server resources are refreshed independently', () => {
 
     expect(caches.memo.get().error).not.toBeNull();
     expect(caches.links.get().data).toEqual([]);
+  });
+
+  it('retries every configured key after initial failures, deduplicating repeated widgets', async () => {
+    layoutStore.set({
+      version: 1,
+      widgets: [
+        { id: 't1', type: 'timetable', config: { semester: '2026-1' } },
+        { id: 't2', type: 'timetable', config: { semester: '2026-2' } },
+        { id: 't3', type: 'timetable', config: { semester: '2026-1' } },
+        { id: 'm1', type: 'meals', config: { dorm: 'surim' } },
+        { id: 'm2', type: 'meals', config: {} },
+        { id: 'm3', type: 'meals', config: { dorm: 'surim' } },
+      ],
+      layouts: {},
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 500 })));
+    await Promise.all([refreshTimetable('2026-1'), refreshTimetable('2026-2'), refreshMeals('surim'), refreshMeals('kb')]);
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/meals')) {
+        const dorm = new URL(url, 'https://dashboard.test').searchParams.get('dorm');
+        return Response.json({
+          dorm,
+          week: '2026-11-09',
+          days: Array.from({ length: 7 }, (_, day) => ({
+            date: `2026-11-${String(9 + day).padStart(2, '0')}`, breakfast: [], lunch: [], dinner: [],
+          })),
+        });
+      }
+      return Response.json([]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await refreshServer();
+    const paths = fetchMock.mock.calls.map(([input]) => String(input));
+    for (const path of ['/api/timetable/2026-1', '/api/timetable/2026-2', '/api/meals?dorm=surim', '/api/meals?dorm=kb']) {
+      expect(paths.filter((value) => value === path)).toHaveLength(1);
+    }
+    expect(getTimetableCache('2026-1').get()).toMatchObject({ data: { semester: '2026-1' }, error: null });
+    expect(getTimetableCache('2026-2').get()).toMatchObject({ data: { semester: '2026-2' }, error: null });
+    expect(getMealsCache('surim').get()).toMatchObject({ data: { dorm: 'surim' }, error: null });
+    expect(getMealsCache('kb').get()).toMatchObject({ data: { dorm: 'kb' }, error: null });
+
+    // Read the current layout on each tick, not the targets from an earlier success.
+    layoutStore.set({ version: 1, widgets: [{ id: 't4', type: 'timetable', config: { semester: '2027-1' } }], layouts: {} });
+    fetchMock.mockClear();
+    await refreshServer();
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual(expect.arrayContaining(['/api/timetable/2027-1']));
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/meals'))).toBe(false);
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/timetable/2026'))).toBe(false);
+  });
+
+  it('retries mounted default widgets even before a layout has been saved', async () => {
+    layoutStore.set(null);
+    getMealsCache('sunglim').set({ data: null, fetchedAt: null, error: null });
+    const stopFirst = trackRefreshTarget('meals', { dorm: 'sunglim' });
+    const stopSecond = trackRefreshTarget('meals', { dorm: 'sunglim' });
+    try {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 500 })));
+      await refreshServer();
+      expect(getMealsCache('sunglim').get().error).not.toBeNull();
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).startsWith('/api/meals')
+        ? Response.json({
+          dorm: 'sunglim', week: '2026-11-09',
+          days: Array.from({ length: 7 }, (_, day) => ({
+            date: `2026-11-${String(9 + day).padStart(2, '0')}`, breakfast: [], lunch: [], dinner: [],
+          })),
+        })
+        : Response.json([]));
+      vi.stubGlobal('fetch', fetchMock);
+      await refreshServer();
+      expect(getMealsCache('sunglim').get()).toMatchObject({ data: { dorm: 'sunglim' }, error: null });
+      expect(fetchMock.mock.calls.filter(([input]) => String(input).startsWith('/api/meals'))).toHaveLength(1);
+      stopFirst();
+      stopSecond();
+      fetchMock.mockClear();
+      await refreshServer();
+      expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith('/api/meals'))).toBe(false);
+    } finally {
+      stopFirst();
+      stopSecond();
+    }
   });
 });
 

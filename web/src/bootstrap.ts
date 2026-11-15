@@ -2,11 +2,10 @@
 // sources, so widgets stay independent of them (docs/architecture.md section 2).
 // There is no background process on the web: the open page itself refreshes
 // the caches, on start and then on a timer while the page is visible.
-import { settings } from './lib/cache.ts';
+import { adoptLegacyCalendarViews, adoptLegacyLayout, settings } from './lib/cache.ts';
 import { registerRefreshers } from './lib/refresh.ts';
 import {
   refreshCalendar,
-  refreshLayout,
   refreshLinks,
   refreshMealsFor,
   refreshMemo,
@@ -26,10 +25,11 @@ const CHECK_MS = 60_000;
  * Returns a function that stops everything.
  */
 export function startApp(): () => void {
+  adoptLegacyLayout();
+  adoptLegacyCalendarViews();
   registerRefreshers({
     links: refreshLinks,
     memo: refreshMemo,
-    layout: refreshLayout,
     timetable: refreshTimetableFor,
     calendar: refreshCalendar,
     meals: refreshMealsFor,

@@ -2,18 +2,7 @@
 // carry only a fixed description and the HTTP status; the response body is
 // never read into an error or a log.
 import { isRecord } from './guards.ts';
-import type {
-  CalendarEvent,
-  DashboardLayout,
-  Dorm,
-  DormMenu,
-  DormMenuDay,
-  GridItem,
-  Link,
-  MemoSection,
-  TimetableEntry,
-  WidgetInstance,
-} from './model.ts';
+import type { CalendarEvent, Dorm, DormMenu, DormMenuDay, Link, MemoSection, TimetableEntry } from './model.ts';
 
 const TIMEOUT_MS = 10_000;
 
@@ -155,61 +144,6 @@ export async function deleteMemoSection(id: number): Promise<void> {
   await request(`/api/memo/sections/${encodeURIComponent(String(id))}`, { method: 'DELETE' });
 }
 
-// ---- layout ----
-
-function isNonNegativeInt(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
-}
-
-function isGridItem(value: unknown): value is GridItem {
-  if (!isRecord(value)) return false;
-  return (
-    typeof value.i === 'string' &&
-    isNonNegativeInt(value.x) &&
-    isNonNegativeInt(value.y) &&
-    isNonNegativeInt(value.w) &&
-    value.w > 0 &&
-    isNonNegativeInt(value.h) &&
-    value.h > 0
-  );
-}
-
-function isWidgetInstance(value: unknown): value is WidgetInstance {
-  if (!isRecord(value)) return false;
-  return typeof value.id === 'string' && typeof value.type === 'string' && isRecord(value.config);
-}
-
-function isDashboardLayout(value: unknown): value is DashboardLayout {
-  if (!isRecord(value) || value.version !== 1) return false;
-  const { widgets, layouts } = value;
-  if (!Array.isArray(widgets) || !widgets.every(isWidgetInstance)) return false;
-  if (!isRecord(layouts)) return false;
-  return Object.values(layouts).every((items) => Array.isArray(items) && items.every(isGridItem));
-}
-
-/** GET /api/layout. Resolves null when the server has no saved layout yet (404). */
-export async function getLayout(): Promise<DashboardLayout | null> {
-  let response: Response;
-  try {
-    response = await request('/api/layout', { headers: JSON_HEADERS });
-  } catch (err) {
-    if (err instanceof ServerError && err.status === 404) return null;
-    throw err;
-  }
-  const body = await readJson(response);
-  if (!isDashboardLayout(body)) throw new Error(BAD_SHAPE);
-  return body;
-}
-
-/** PUT /api/layout replaces the whole document. Resolves only on a 204 success. */
-export async function putLayout(layout: DashboardLayout): Promise<void> {
-  await request('/api/layout', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(layout),
-  });
-}
-
 // ---- timetable ----
 
 /** '{year}-{1|2|summer|winter}', e.g. '2026-2'. */
@@ -230,6 +164,15 @@ function isTimetableEntry(value: unknown): value is TimetableEntry {
     typeof value.room === 'string' &&
     typeof value.professor === 'string'
   );
+}
+
+/** GET /api/timetable lists semesters that have saved entries. */
+export async function getTimetableSemesters(): Promise<string[]> {
+  const body = await readJson(await request('/api/timetable', { headers: JSON_HEADERS }));
+  if (!Array.isArray(body) || !body.every((value) => typeof value === 'string' && isSemester(value))) {
+    throw new Error(BAD_SHAPE);
+  }
+  return body;
 }
 
 /** GET /api/timetable/{semester}. A semester nothing was saved for is an empty array. */

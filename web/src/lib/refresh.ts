@@ -4,14 +4,14 @@ import type { Dorm } from './model.ts';
 // source. The page registers the sources once at start-up (see bootstrap.ts);
 // widgets call requestRefresh, which reports the outcome only.
 
-export const REFRESH_TARGETS = ['links', 'memo', 'layout', 'timetable', 'calendar', 'meals'] as const;
+export const REFRESH_TARGETS = ['links', 'memo', 'timetable', 'calendar', 'meals'] as const;
 
 export type RefreshTarget = (typeof REFRESH_TARGETS)[number];
 
 export interface RefreshOptions {
   /** Required for 'timetable': the semester to fetch, e.g. '2026-2'. */
   semester?: string;
-  /** Optional for 'meals': the dormitory to fetch; defaults to the cached one, then 'kb'. */
+  /** Required for 'meals': the dormitory to fetch. */
   dorm?: Dorm;
 }
 
@@ -19,6 +19,27 @@ export interface RefreshOptions {
 export type Refresher = (options: RefreshOptions) => Promise<boolean>;
 
 let refreshers: Readonly<Record<RefreshTarget, Refresher>> | null = null;
+
+// Mounted widgets may use the default, not-yet-persisted layout.
+const activeTargets = new Map<RefreshTarget, Set<RefreshOptions>>();
+const NO_OPTIONS: readonly RefreshOptions[] = [];
+
+export function trackRefreshTarget(target: RefreshTarget, options: RefreshOptions): () => void {
+  let active = activeTargets.get(target);
+  if (active === undefined) {
+    active = new Set();
+    activeTargets.set(target, active);
+  }
+  active.add(options);
+  return () => {
+    if (!active.delete(options)) return;
+    if (active.size === 0) activeTargets.delete(target);
+  };
+}
+
+export function activeRefreshOptions(target: RefreshTarget): Iterable<RefreshOptions> {
+  return activeTargets.get(target) ?? NO_OPTIONS;
+}
 
 export function registerRefreshers(next: Readonly<Record<RefreshTarget, Refresher>>): void {
   refreshers = next;

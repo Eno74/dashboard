@@ -1,7 +1,39 @@
 // Pure operations on the dashboard layout document (docs/data-model.md).
 // Widget kinds are unknown here: callers pass sizes in, and widgets of an
 // unknown type stay in the document untouched.
+import { isRecord } from './guards.ts';
 import type { DashboardLayout, GridItem, WidgetInstance } from './model.ts';
+
+function isNonNegativeInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function isGridItem(value: unknown): value is GridItem {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.i === 'string' &&
+    isNonNegativeInt(value.x) &&
+    isNonNegativeInt(value.y) &&
+    isNonNegativeInt(value.w) &&
+    value.w > 0 &&
+    isNonNegativeInt(value.h) &&
+    value.h > 0
+  );
+}
+
+function isWidgetInstance(value: unknown): value is WidgetInstance {
+  if (!isRecord(value)) return false;
+  return typeof value.id === 'string' && typeof value.type === 'string' && isRecord(value.config);
+}
+
+/** Shape check for a stored layout document; anything else is ignored and the default layout is used. */
+export function isDashboardLayout(value: unknown): value is DashboardLayout {
+  if (!isRecord(value) || value.version !== 1) return false;
+  const { widgets, layouts } = value;
+  if (!Array.isArray(widgets) || !widgets.every(isWidgetInstance)) return false;
+  if (!isRecord(layouts)) return false;
+  return Object.values(layouts).every((items) => Array.isArray(items) && items.every(isGridItem));
+}
 
 /** Grid columns per screen-width range. Keys are the breakpoint names used in DashboardLayout.layouts. */
 export const COLS = { lg: 12, md: 8, sm: 4 } as const;
@@ -124,8 +156,6 @@ export function setWidgetConfig(layout: DashboardLayout, id: string, config: Rec
 /** Stores the positions the grid reports after a drag or resize for one breakpoint. */
 export function setGrid(layout: DashboardLayout, breakpoint: string, items: readonly GridItem[]): DashboardLayout {
   const known = new Set(layout.widgets.map((widget) => widget.id));
-  const positions = items
-    .filter((item) => known.has(item.i))
-    .map(({ i, x, y, w, h }) => ({ i, x, y, w, h }));
+  const positions = items.filter((item) => known.has(item.i)).map(({ i, x, y, w, h }) => ({ i, x, y, w, h }));
   return { ...layout, layouts: { ...layout.layouts, [breakpoint]: positions } };
 }

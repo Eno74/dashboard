@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { isSemester } from '../lib/api.ts';
-import { caches } from '../lib/cache.ts';
+import { getTimetableCache } from '../lib/cache.ts';
 import { courseIdOf, openEclassCourse, readCourseIds, withCourseIds } from '../lib/orcaEclass.ts';
-import { requestRefresh } from '../lib/refresh.ts';
+import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus, LastUpdated, RefreshButton } from './CacheStatus.tsx';
 import { OrcaEclassConnection } from './OrcaEclassConnection.tsx';
+import { SavedTimetablePicker } from './SavedTimetablePicker.tsx';
 import { TimetableEditor } from './TimetableEditor.tsx';
 import { TimetableGrid } from './TimetableGrid.tsx';
 import { TimetableImport } from './TimetableImport.tsx';
@@ -23,10 +24,9 @@ function semesterLabel(semester: string): string {
 export function TimetableWidget({ instance, onConfigChange, headerActionsTarget }: WidgetProps) {
   const configured = typeof instance.config.semester === 'string' ? instance.config.semester : null;
   const semester = configured !== null && isSemester(configured) ? configured : null;
-  const cached = useCached(caches.timetable);
+  const cached = useCached(semester === null ? null : getTimetableCache(semester));
   const [editing, setEditing] = useState(false);
-  // Never expose another semester's singleton cache as the current editable timetable.
-  const data = cached.data?.semester === semester ? cached.data : null;
+  const data = cached.data;
   const courseIds = readCourseIds(instance.config, semester);
   const courseNames = [...new Set((data?.entries ?? []).map((entry) => entry.course).filter((name) => name !== ''))];
   const unlinked = courseNames.filter((name) => courseIdOf(courseIds, name) === null);
@@ -66,7 +66,10 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
   }
 
   useEffect(() => {
-    if (semester !== null) void requestRefresh('timetable', { semester });
+    if (semester === null) return;
+    const stopTracking = trackRefreshTarget('timetable', { semester });
+    void requestRefresh('timetable', { semester });
+    return stopTracking;
   }, [semester]);
 
   const editButton = (
@@ -89,6 +92,10 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
       {semester !== null && <p className="timetable-semester">{semesterLabel(semester)}</p>}
       {editing ? (
         <div className="timetable-edit-panel">
+          <SavedTimetablePicker onSelect={(next) => {
+            onConfigChange({ ...instance.config, semester: next });
+            setEditing(false);
+          }} />
           <TimetableImport onImported={(next) => {
             onConfigChange({ ...instance.config, semester: next });
             setEditing(false);

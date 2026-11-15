@@ -67,8 +67,6 @@ export interface GridItem {
 /** Per-browser settings kept in localStorage. Not synced to the server. */
 export interface Settings {
   weatherLocation: GeoLocation | null;
-  /** Month calendar view per widget instance id. */
-  calendarViews: Record<string, CalendarView>;
 }
 
 /** 'month': titles in a full-height grid. 'agenda': compact grid with the selected day's events. */

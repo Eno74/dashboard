@@ -4,12 +4,11 @@ import { calcGridColWidth, calcGridItemWHPx } from 'react-grid-layout/core';
 import { BREAKPOINTS, breakpointFor, COLS } from '../lib/layout.ts';
 import type { WidgetInstance } from '../lib/model.ts';
 import { useWidgetEntrance } from '../lib/portalTransition.ts';
-import { CacheStatus } from '../widgets/CacheStatus.tsx';
 import { findWidget, widgetDefinitions } from '../widgets/registry.ts';
-import { SaveMessage, Toast } from '../widgets/SaveStatus.tsx';
 import { WidgetBoundary } from '../widgets/WidgetBoundary.tsx';
 import { SearchBox } from '../start/SearchBox.tsx';
-import { type LayoutSaveState, useDashboardLayout } from './useDashboardLayout.ts';
+import { useDashboardLayout } from './useDashboardLayout.ts';
+import { Toast } from '../widgets/SaveStatus.tsx';
 
 const ROW_HEIGHT = 48;
 const MARGIN = [12, 12] as const;
@@ -61,7 +60,7 @@ export function Dashboard() {
     rowHeight: ROW_HEIGHT,
     maxRows: Number.POSITIVE_INFINITY,
   });
-  const { cached, layout } = dashboard;
+  const { layout } = dashboard;
   useWidgetEntrance(containerRef, mounted);
 
   // Minimum sizes come from the registry; unknown widget types have none. A saved
@@ -141,10 +140,8 @@ export function Dashboard() {
       <div className="dashboard-search">
         <SearchBox />
       </div>
-      <LayoutStatus state={dashboard.state} onRetry={() => void dashboard.retry()} />
-      <CacheStatus cached={cached} label="배치" />
-      {cached.data === null && cached.error === null && (
-        <p>서버에 저장된 배치가 없어 기본 배치를 보여줍니다. 배치를 편집하면 서버에 저장합니다.</p>
+      {dashboard.unsaved && (
+        <Toast alert>이 브라우저에 배치를 저장하지 못했습니다. 이 탭을 닫으면 방금 바꾼 배치가 사라집니다.</Toast>
       )}
       <div ref={containerRef}>
         {mounted && (
@@ -194,24 +191,6 @@ export function Dashboard() {
   );
 }
 
-function LayoutStatus({ state, onRetry }: { state: LayoutSaveState; onRetry: () => void }) {
-  switch (state.kind) {
-    case 'pending':
-      return <Toast>배치 변경을 저장하는 중입니다…</Toast>;
-    case 'failed':
-      return (
-        <Toast alert>
-          배치를 서버에 저장하지 못했습니다. 이 화면의 배치는 저장되지 않았습니다. {state.message}{' '}
-          <button type="button" onClick={onRetry}>
-            다시 저장
-          </button>
-        </Toast>
-      );
-    default:
-      return <SaveMessage state={state} />;
-  }
-}
-
 interface FrameProps {
   widget: WidgetInstance;
   editing: boolean;
@@ -233,7 +212,7 @@ function WidgetFrame({ widget, editing, size, onRemove, onConfigChange }: FrameP
         <h2 className={editing ? 'widget-handle' : undefined}>{title}</h2>
         <div className="widget-header-actions" ref={setHeaderActionsTarget} />
         {editing && (
-          <button type="button" onClick={onRemove}>
+          <button type="button" className="pill pill-danger" onClick={onRemove}>
             삭제
           </button>
         )}
