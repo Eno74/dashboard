@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { type CSSProperties, useMemo, useState } from 'react';
 import { type LayoutItem, ResponsiveGridLayout, useContainerWidth, verticalCompactor } from 'react-grid-layout';
 import { calcGridColWidth, calcGridItemWHPx } from 'react-grid-layout/core';
 import { BREAKPOINTS, breakpointFor, COLS } from '../lib/layout.ts';
@@ -23,9 +23,36 @@ export function Dashboard() {
   const breakpoint = breakpointFor(width);
   // While resizing, the grid item follows the pointer but the result snaps to
   // grid cells; the frame is drawn at the snapped size so it matches the outline.
-  const [resized, setResized] = useState<{ i: string; w: number; h: number } | null>(null);
-  const trackResize = (_layout: unknown, _old: unknown, item: LayoutItem | null) =>
-    setResized(item === null ? null : { i: item.i, w: item.w, h: item.h });
+  // It is pinned to the corner opposite the dragged handle, which stays put.
+  const [resized, setResized] = useState<{
+    i: string;
+    w: number;
+    h: number;
+    fromTop: boolean;
+    fromLeft: boolean;
+  } | null>(null);
+  const trackResize = (
+    _layout: unknown,
+    _old: unknown,
+    item: LayoutItem | null,
+    _placeholder: unknown,
+    event: Event,
+  ) => {
+    if (item === null) {
+      setResized(null);
+      return;
+    }
+    const handle = event.target instanceof Element ? event.target.closest('.react-resizable-handle') : null;
+    const axis = /react-resizable-handle-(\w+)/.exec(handle?.className ?? '')?.[1];
+    setResized((current) => ({
+      i: item.i,
+      w: item.w,
+      h: item.h,
+      // Later resize events can target the page, not the handle; keep the start's axis.
+      fromTop: axis === undefined ? (current?.fromTop ?? false) : axis.includes('n'),
+      fromLeft: axis === undefined ? (current?.fromLeft ?? false) : axis.includes('w'),
+    }));
+  };
   const colWidth = calcGridColWidth({
     margin: MARGIN,
     containerPadding: MARGIN,
@@ -135,7 +162,7 @@ export function Dashboard() {
             rowHeight={ROW_HEIGHT}
             margin={MARGIN}
             dragConfig={{ enabled: editing, handle: '.widget-handle' }}
-            resizeConfig={{ enabled: editing }}
+            resizeConfig={{ enabled: editing, handles: ['nw', 'ne', 'sw', 'se'] }}
             onDragStop={(items) => dashboard.setPositions(breakpoint, items)}
             onResizeStart={trackResize}
             onResize={trackResize}
@@ -154,6 +181,9 @@ export function Dashboard() {
                       ? {
                           width: calcGridItemWHPx(resized.w, colWidth, MARGIN[0]),
                           height: calcGridItemWHPx(resized.h, ROW_HEIGHT, MARGIN[1]),
+                          position: 'absolute',
+                          ...(resized.fromTop ? { bottom: 0 } : { top: 0 }),
+                          ...(resized.fromLeft ? { right: 0 } : { left: 0 }),
                         }
                       : undefined
                   }
@@ -191,7 +221,7 @@ interface FrameProps {
   widget: WidgetInstance;
   editing: boolean;
   /** Pixel size to draw at instead of filling the grid item (during a resize). */
-  size: { width: number; height: number } | undefined;
+  size: CSSProperties | undefined;
   onRemove: () => void;
   onConfigChange: (config: Record<string, unknown>) => void;
 }
@@ -200,11 +230,13 @@ function WidgetFrame({ widget, editing, size, onRemove, onConfigChange }: FrameP
   const definition = findWidget(widget.type);
   const Content = definition?.component;
   const title = definition?.title ?? widget.type;
+  const [headerActionsTarget, setHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
 
   return (
     <article className="widget-frame" data-type={widget.type} style={size} aria-label={title}>
       <header className="widget-head">
         <h2 className={editing ? 'widget-handle' : undefined}>{title}</h2>
+        <div className="widget-header-actions" ref={setHeaderActionsTarget} />
         {editing && (
           <button type="button" onClick={onRemove}>
             삭제
@@ -218,7 +250,7 @@ function WidgetFrame({ widget, editing, size, onRemove, onConfigChange }: FrameP
           </p>
         ) : (
           <WidgetBoundary title={title}>
-            <Content instance={widget} onConfigChange={onConfigChange} />
+            <Content instance={widget} onConfigChange={onConfigChange} headerActionsTarget={headerActionsTarget} />
           </WidgetBoundary>
         )}
       </div>

@@ -239,9 +239,9 @@ export function WeatherPanel() {
     location !== null && cached.data !== null && cached.data.location === location.name ? cached.data : null;
   return (
     <section className="weather" aria-label="날씨">
+      {location !== null && <Status cached={cached} showing={showing} />}
       {location !== null && <h2 className="weather-place">{location.name}</h2>}
       {showing !== null && <Forecast weather={showing} />}
-      {location !== null && <Status cached={cached} showing={showing} />}
       {location === null && (
         <>
           <CurrentLocationButton configured={false} />

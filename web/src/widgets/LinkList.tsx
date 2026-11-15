@@ -81,7 +81,6 @@ export function LinkList() {
 
   function onPointerDown(event: PointerEvent<HTMLLIElement>, index: number) {
     if (saving || event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
     setDrag({
       pointerId: event.pointerId,
       from: index,
@@ -100,6 +99,9 @@ export function LinkList() {
     const dy = event.clientY - drag.startY;
     const moved = drag.moved || Math.hypot(dx, dy) > DRAG_THRESHOLD;
     if (!moved) return;
+    // Capture only once it is a drag: capturing on press retargets the click to
+    // the list item, so a plain click would never follow the link.
+    if (!drag.moved) event.currentTarget.setPointerCapture(event.pointerId);
     setDrag({ ...drag, dx, dy, moved, over: nearest(event.clientX, event.clientY) });
   }
 

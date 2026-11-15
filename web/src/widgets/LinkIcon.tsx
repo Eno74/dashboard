@@ -8,10 +8,12 @@ export function LinkIcon({ url, title }: { url: string; title: string }) {
   const publicDomain = hostname.includes('.') && !/^[\d.]+$/.test(hostname)
     && !hostname.includes(':') && !hostname.endsWith('.local') && !hostname.endsWith('.localhost')
     && !hostname.endsWith('.ts.net') && !hostname.endsWith('.internal');
+  // Largest first: apple-touch-icon is 180px; Google's lookup serves the site's
+  // biggest declared icon up to sz; /favicon.ico is often only 16-32px.
   const icons = [
     new URL('/apple-touch-icon.png', site).href,
+    ...(publicDomain ? [`https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=128`] : []),
     new URL('/favicon.ico', site).href,
-    ...(publicDomain ? [`https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=64`] : []),
   ];
   const icon = icons[attempt];
   return (

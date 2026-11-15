@@ -17,12 +17,9 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background:
-    url('./stars.svg') center / 900px 630px repeat,
-    radial-gradient(ellipse at 78% 72%, #65779f50, transparent 35%),
-    radial-gradient(ellipse at 68% 68%, #65537f60, transparent 25%),
-    radial-gradient(ellipse at 33% 45%, #1e52634d, transparent 42%),
-    linear-gradient(155deg, #030711 5%, #111a32 48%, #29213f 75%, #070d1b);
+  background: #03050b url('./sky.jpg') center / cover no-repeat;
+  /* Own compositor layer: the photo is rasterized once and the zoom only transforms it. */
+  will-change: transform;
 }
 
 .app-space::after {
@@ -67,7 +64,7 @@
 
 :is(.start, .dashboard) .search {
   position: relative;
-  width: min(100%, 32rem);
+  width: min(100%, 27.2rem);
   display: flex;
   flex-wrap: nowrap;
   gap: 0;
@@ -90,7 +87,7 @@
   border: 0;
   border-radius: 2rem;
   background: transparent;
-  padding: 1rem 1.35rem;
+  padding: .875rem 1.35rem;
   color: #fff;
   outline: none;
 }
@@ -162,7 +159,7 @@
 .start .weather-settings { margin: .5rem 0; }
 .start .weather-settings summary { color: #d9e1ec; list-style: none; }
 .start .weather-days { font-size: .75rem; gap: .4rem; }
-.start .weather-updated { color: #b6c2d4; font-size: .7rem; }
+.start .weather-updated { color: #b6c2d4; font-size: .7rem; margin: 0 0 .2rem; }
 .start .weather-form {
   padding: 1.2rem;
   border-radius: 1rem;
@@ -210,6 +207,8 @@
   .start .clock-time { font-size: 6rem; }
   .start .start-portal > span { display: none; }
   .start .weather { max-width: min(22rem, 85vw); }
+  /* 20% narrower than on desktop, where it usually fills the width. */
+  :is(.start, .dashboard) .search { width: min(80%, 21.76rem); }
 }
 @media (prefers-reduced-motion: reduce) {
   :is(.start, .dashboard) .search { transition: none; }
@@ -217,13 +216,9 @@
 
 .start .weather-current { font-size: .75rem; }
 .start .weather-current p { max-width: 20rem; line-height: 1.5; }
-.start .weather-forecast[open] {
-  padding: .9rem;
-  border-radius: 1rem;
-  background: #101b30ed;
-  border: 1px solid #ffffff25;
-}
-.start .weather-forecast[open] summary { margin-bottom: .8rem; }
+.start .weather-forecast[open] summary { margin-bottom: .6rem; }
+/* Favicons sit smaller inside the white tile; letter fallbacks keep their size. */
+.start .links .link-icon img { width: 60%; height: 60%; }
 
 .start .black-hole { cursor: default; }
 /* Foreground and distant sky are projected by the shared camera in preparePortal. */
@@ -324,12 +319,12 @@
   --widget-accent: #9fb4dc;
   position: relative;
   border-radius: 28px;
-  background: #111c3280;
-  border: 1px solid #dbe8ff1f;
-  backdrop-filter: blur(8px) saturate(115%);
-  box-shadow: 0 8px 28px #02071324;
+  /* No backdrop blur: a dark tint keeps text readable over the photo, and nothing behind is re-sampled when the frame repaints. */
+  background: #0a0f1c80;
+  border: 1px solid #e4ecff25;
+  box-shadow: 0 8px 30px #00000012;
   overflow: hidden;
-  transition: border-color .2s;
+  transition: border-color 0.25s ease;
 }
 /* Top-edge highlight; overflow clips it to the frame's corners. */
 .dashboard .widget-frame::before {
@@ -340,7 +335,7 @@
   background: linear-gradient(90deg, transparent, #ffffff40 30%, #ffffff40 70%, transparent);
   pointer-events: none;
 }
-.dashboard .widget-frame:hover { border-color: #dbe8ff38; }
+.dashboard .widget-frame:hover { border-color: #e4ecff45; }
 .dashboard .widget-frame[data-type='links'] { --widget-accent: #7cc4ff; }
 .dashboard .widget-frame[data-type='memo'] { --widget-accent: #ffd27a; }
 .dashboard .widget-frame[data-type='timetable'] { --widget-accent: #8fe3b0; }
@@ -388,6 +383,18 @@
   color: #e6ecf5;
 }
 .dashboard .widget-body button:disabled { opacity: .5; }
+/* Edit-mode delete in the widget header: same pill, tinted as a destructive action. */
+.dashboard .widget-head button {
+  border: 1px solid #ff9aa840;
+  border-radius: 999px;
+  background: #ff9aa814;
+  color: #ffc4cc;
+  padding: .3rem .85rem;
+  font: inherit;
+  font-size: .78rem;
+  transition: background .15s, border-color .15s;
+}
+.dashboard .widget-head button:hover { background: #ff9aa82e; border-color: #ff9aa880; }
 .dashboard .widget-body input:not([type='checkbox']):not([type='radio']),
 .dashboard .widget-body textarea {
   border-radius: .6rem;
@@ -417,6 +424,11 @@
   box-shadow: 0 0 8px var(--widget-accent);
 }
 .dashboard .widget-body { padding: .6rem 1.15rem .9rem; }
+
+@media (max-width: 640px) {
+  .dashboard .widget-head { padding: .375rem .375rem .125rem; }
+  .dashboard .widget-body { padding: .25rem .375rem .375rem; }
+}
 @supports (corner-shape: squircle) {
   .dashboard .widget-frame,
   .dashboard .react-grid-item.react-grid-placeholder {
@@ -429,9 +441,6 @@
     border-radius: 16px;
   }
 }
-@supports not (backdrop-filter: blur(8px)) {
-  .dashboard .widget-frame { background: #111c32d9; }
-}
 
 @keyframes dashboard-sky-in {
   from { opacity: 0; }
@@ -441,11 +450,17 @@
   .dashboard .space-sky { animation: none; }
 }
 
+/*
+ * Camera move into the sky: it zooms toward the search box (--portal-x/y, set by
+ * preparePortal), accelerates late, overshoots slightly and settles, with a small
+ * roll. The resting scale is above 1 so the overshoot and the roll never expose an edge.
+ */
 .app-space {
   position: fixed;
   z-index: -1;
-  transform: scale(1);
-  transition: transform 950ms cubic-bezier(.55, 0, .25, 1);
+  transform-origin: var(--portal-x, 50%) var(--portal-y, 50%);
+  transform: scale(1.04) rotate(0deg);
+  transition: transform 950ms cubic-bezier(.7, 0, .2, 1.08);
 }
 /* Dimming layer: an opacity transition stays on the compositor, a filter would repaint the sky every frame. */
 .app-space::before {
@@ -459,7 +474,8 @@
 }
 .app-space-deep,
 body:has(.start .search-expansion) .app-space {
-  transform: scale(1.18);
+  /* -5deg needs about 1.16x to keep the corners covered on a 16:9 screen; 1.26 leaves room for an off-center origin. */
+  transform: scale(1.26) rotate(-5deg);
 }
 .app-space-deep::before,
 body:has(.start .search-expansion) .app-space::before {
@@ -468,11 +484,5 @@ body:has(.start .search-expansion) .app-space::before {
 .start,
 .start:has(.search-expansion) { background: transparent; }
 @media (prefers-reduced-motion: reduce) {
-  .app-space, .app-space::before { transition: none; }
-}
-/* The backdrop blur re-samples the moving sky every frame; animate with an opaque frame instead. */
-.portal-widgets .widget-frame,
-.portal-returning .widget-frame {
-  backdrop-filter: none;
-  background: #111c32d9;
+  .app-space, .app-space::before, .dashboard .widget-frame { transition: none; }
 }

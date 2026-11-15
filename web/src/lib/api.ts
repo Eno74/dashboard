@@ -239,6 +239,16 @@ export async function getTimetable(semester: string): Promise<TimetableEntry[]> 
   return body.map(({ course, day, start, end, room, professor }) => ({ course, day, start, end, room, professor }));
 }
 
+/** Replaces only the selected semester; other semesters are preserved. */
+export async function putTimetable(semester: string, entries: readonly TimetableEntry[]): Promise<void> {
+  if (!isSemester(semester)) throw new Error('학기 형식이 올바르지 않습니다.');
+  await request(`/api/timetable/${encodeURIComponent(semester)}`, {
+    method: 'PUT',
+    headers: JSON_BODY_HEADERS,
+    body: JSON.stringify(entries),
+  });
+}
+
 // ---- calendar ----
 
 function isCalendarEvent(value: unknown): value is CalendarEvent {

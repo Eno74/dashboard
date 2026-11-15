@@ -60,6 +60,9 @@ skill을 쓰는 작업은 아래 에이전트가 맡는다. skill 안의 절차�
 |`web-verify`|부모|서브에이전트는 실행하지 않는다('작업 분담'). Orca worker는 자기 worktree에서 직접 실행한다.|
 |`deploy`|부모|사용자가 요청할 때만. 서브에이전트·Orca worker에 넘기지 않는다. 보안 검토 대상 파일이 바뀌었으면 배포 전에 `security-reviewer`를 돌린다.|
 |`firefox-profile`|부모 또는 `task` 1개|분석만 하고 코드는 고치지 않는다. 수정은 결과를 받아 부모가 '작업 분담'대로 나눈다. 기록 파일 경로만 넘기고 내용·URL은 지시에 넣지 않는다.|
+|`add-widget`|위젯 `task` (리소스가 새로 필요하면 계약 작업 → 서버 리소스 `task` → 위젯 `task` 순)|부모는 지시에 이 skill 이름과 계약(타입·API·캐시 키)을 넣는다. 등록 지점(`registry.ts`, `start.css` 강조색 한 줄)은 줄 추가만.|
+|`pointer-drag`|해당 위젯·화면 `task`|끌기 상호작용을 넣거나 고치는 작업에 함께 지정한다.|
+|`portal-animation`|부모 또는 `task` 1개 (`portalTransition.ts`·`start.css` 전환 부분 단독 소유)|다른 화면 작업과 동시에 돌리지 않는다. 확인은 부모가 브라우저로 중간 정지 화면을 본다.|
 
 ## 병렬 작업 (Orca)
 - 기본은 같은 세션의 서브에이전트다. 다른 에이전트가 필요하거나 별도 브랜치에서 따로 끝낼 작업만 Orca worker로 넘긴다.
