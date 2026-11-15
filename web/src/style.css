@@ -386,6 +386,16 @@ button:disabled {
   color: #e8a0a0;
 }
 
+/* A finished resize lands on the snapped size at once instead of animating
+   from the pointer size; positions still animate when widgets are pushed. */
+.react-grid-item {
+  transition-property: left, top;
+}
+
+.react-grid-item.cssTransforms {
+  transition-property: transform;
+}
+
 .react-grid-item > .react-resizable-handle {
   opacity: 1;
 }
