@@ -45,7 +45,7 @@ describe('refreshLinks', () => {
 
     const cached = caches.links.get();
     expect(cached.data).toEqual(links);
-    expect(cached.error?.message).toBe('서버에 연결할 수 없습니다.');
+    expect(cached.error?.message).toBe('서버에 연결할 수 없습니다. (TypeError)');
   });
 });
 

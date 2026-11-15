@@ -21,8 +21,9 @@ async function request(path: string, init: RequestInit): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(path, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS), credentials: 'same-origin' });
-  } catch {
-    throw new Error('서버에 연결할 수 없습니다.');
+  } catch (err) {
+    // The kind tells apart a timeout (TimeoutError), a cancelled request (AbortError) and a network failure (TypeError).
+    throw new Error(`서버에 연결할 수 없습니다. (${err instanceof Error ? err.name : 'unknown'})`);
   }
   if (!response.ok) throw new ServerError(response.status);
   return response;
