@@ -392,6 +392,49 @@ button:disabled {
   opacity: 0.6;
 }
 
+.toast-stack {
+  position: fixed;
+  bottom: 1.5rem;
+  left: 50%;
+  z-index: 1000;
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.toast {
+  margin: 0;
+  padding: 0.65rem 1.1rem;
+  border: 1px solid #dbe8ff26;
+  border-radius: 1rem;
+  background: #111c32e6;
+  color: #e6ecf5;
+  box-shadow: 0 8px 28px #02071340;
+  pointer-events: auto;
+  animation: toast-in 0.2s ease-out;
+}
+
+.toast-alert {
+  border-color: #ff8a8a80;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+
 /* ---- widget content ---- */
 
 .link-editor ul {
