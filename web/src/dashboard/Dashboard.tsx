@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { type LayoutItem, ResponsiveGridLayout, useContainerWidth } from 'react-grid-layout';
+import { type LayoutItem, ResponsiveGridLayout, useContainerWidth, verticalCompactor } from 'react-grid-layout';
 import { BREAKPOINTS, breakpointFor, COLS } from '../lib/layout.ts';
 import type { WidgetInstance } from '../lib/model.ts';
 import { useWidgetEntrance } from '../lib/portalTransition.ts';
