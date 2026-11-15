@@ -54,10 +54,10 @@ try {
         'rm -rf web/dist.old',
         '{ [ ! -d web/dist ] || mv web/dist web/dist.old; }',
         'mv web/dist.new web/dist',
-        "sudo systemctl restart $Unit",
+        "sudo -n systemctl restart $Unit",
         "systemctl is-active $Unit"
     ) -join ' && '
-    Invoke-Checked 'swap and restart' { ssh -t $SshHost $swap }
+    Invoke-Checked 'swap and restart' { ssh $SshHost $swap }
     Write-Host "deployed to ${SshHost}:$RemoteDir ($Unit restarted)"
 } finally {
     Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
