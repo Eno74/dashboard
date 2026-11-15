@@ -14,6 +14,10 @@ export function SearchBox() {
 
   function openDashboard() {
     if (returning) return;
+    // The double-click selects text and focuses the bar; neither highlight
+    // should travel with the transition.
+    window.getSelection()?.removeAllRanges();
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     if (location.hash === DASHBOARD_HASH) {
       if (!form.current || document.querySelector('.portal-widgets')) return;
       const controller = new AbortController();
