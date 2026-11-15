@@ -1,7 +1,7 @@
 import { type FormEvent, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 import { putLinks } from '../lib/api.ts';
 import { caches } from '../lib/cache.ts';
-import { isWebUrl, validateLinks } from '../lib/links.ts';
+import { isWebUrl, moveItem, validateLinks } from '../lib/links.ts';
 import type { Link } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
@@ -21,13 +21,6 @@ interface Drag {
   over: number;
   startY: number;
   moved: boolean;
-}
-
-function moveItem<T>(items: readonly T[], from: number, to: number): T[] {
-  const next = [...items];
-  const [moved] = next.splice(from, 1);
-  if (moved !== undefined) next.splice(to, 0, moved);
-  return next;
 }
 
 /**

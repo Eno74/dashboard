@@ -121,6 +121,11 @@
   text-decoration: none;
 }
 .start .links a:hover { background: #e4ecff16; }
+.start .links li { touch-action: none; user-select: none; border-radius: .9rem; }
+.start .links li.is-dragging { position: relative; z-index: 2; opacity: .85; cursor: grabbing; }
+.start .links li.is-dragging a { background: #e4ecff1f; }
+.start .links li.drop-before { box-shadow: inset 3px 0 0 #e4ecffaa; }
+.start .links li.drop-after { box-shadow: inset -3px 0 0 #e4ecffaa; }
 .start .links .link-icon {
   width: 3rem;
   height: 3rem;

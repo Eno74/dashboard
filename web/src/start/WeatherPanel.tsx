@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { type Cached, caches, settings, updateSettings } from '../lib/cache.ts';
-import { requestCurrentLocation } from '../lib/geolocation.ts';
+import { CURRENT_LOCATION_NAME, requestCurrentLocation } from '../lib/geolocation.ts';
+import { fetchPlaceName } from '../lib/placeName.ts';
 import type { GeoLocation, Weather } from '../lib/model.ts';
 import { useCached, useStore } from '../lib/useCached.ts';
 import { weatherKind } from './weatherCodes.ts';
@@ -120,19 +121,30 @@ function CurrentLocationButton({ configured }: { configured: boolean }) {
     cancel.current?.();
     setPending(true);
     setMessage(null);
-    cancel.current = requestCurrentLocation(globalThis.navigator?.geolocation, (result) => {
-      cancel.current = null;
-      setPending(false);
+    const lookup = new AbortController();
+    const cancelPosition = requestCurrentLocation(globalThis.navigator?.geolocation, async (result) => {
       if ('error' in result) {
+        cancel.current = null;
+        setPending(false);
         setMessage({ text: result.error, ok: false });
         return;
       }
-      if (updateSettings({ weatherLocation: result.location })) {
-        setMessage({ text: '현재 위치를 저장했습니다.', ok: true });
+      // Without a place name the fixed '현재 위치' label stays.
+      const name = await fetchPlaceName(result.location.latitude, result.location.longitude, lookup.signal);
+      if (lookup.signal.aborted) return;
+      cancel.current = null;
+      setPending(false);
+      const location = name === null ? result.location : { ...result.location, name };
+      if (updateSettings({ weatherLocation: location })) {
+        setMessage({ text: `${location.name}(으)로 위치를 저장했습니다.`, ok: true });
       } else {
         setMessage({ text: '브라우저 저장소에 위치를 저장하지 못했습니다. 이 탭에서만 적용됩니다.', ok: false });
       }
     });
+    cancel.current = () => {
+      cancelPosition();
+      lookup.abort();
+    };
   };
 
   return (
@@ -210,6 +222,19 @@ export function WeatherPanel() {
   const config = useStore(settings);
 
   const location = config.weatherLocation;
+
+  // A location saved before place names existed is still labelled '현재 위치'; name it once.
+  const unnamedLatitude = location?.name === CURRENT_LOCATION_NAME ? location.latitude : null;
+  const unnamedLongitude = location?.name === CURRENT_LOCATION_NAME ? location.longitude : null;
+  useEffect(() => {
+    if (unnamedLatitude === null || unnamedLongitude === null) return;
+    const lookup = new AbortController();
+    void fetchPlaceName(unnamedLatitude, unnamedLongitude, lookup.signal).then((name) => {
+      if (name === null || lookup.signal.aborted) return;
+      updateSettings({ weatherLocation: { name, latitude: unnamedLatitude, longitude: unnamedLongitude } });
+    });
+    return () => lookup.abort();
+  }, [unnamedLatitude, unnamedLongitude]);
   const showing =
     location !== null && cached.data !== null && cached.data.location === location.name ? cached.data : null;
   return (

@@ -56,7 +56,7 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 | 위젯 그리드 | react-grid-layout | 드래그·크기 조절 대시보드 |
 | 블랙홀 | WebGL2 셰이더 직접 작성 | 3D 라이브러리 없이 새 탭을 빨리 띄움, 탭이 안 보이면 정지 |
 | 검색 | Google 검색 페이지 | 검색어는 Google로 직접 전달하며 저장하지 않음 |
-| 날씨 | 브라우저 Geolocation + Open-Meteo | 현재 위치 사용 버튼으로 권한 요청. 좌표는 소수 2자리로 줄여 조회·로컬 저장, 거부 시 수동 입력 가능. 위치 권한에는 HTTPS 필요 |
+| 날씨 | 브라우저 Geolocation + Open-Meteo, 장소 이름은 BigDataCloud 역지오코딩 | 현재 위치 사용 버튼으로 권한 요청. 좌표는 소수 2자리로 줄여 조회·로컬 저장, 같은 좌표로 장소 이름(키 없음)을 한 번 받아 표시하고 실패하면 '현재 위치'. 거부 시 수동 입력 가능. 위치 권한에는 HTTPS 필요 |
 | eclass·FOR-S | 미연동 | 학교 사이트의 CORS·로그인 세션 및 조회 부작용 확인 필요 |
 | 서버 | Go `net/http` (ser8, Linux, systemd) | 정적 홈페이지와 API 제공 |
 | DB | SQLite (`modernc.org/sqlite`) | 사용자 1명, 파일 하나, cgo 없이 빌드 |

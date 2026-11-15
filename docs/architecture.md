@@ -19,6 +19,7 @@ flowchart LR
   UI["브라우저 홈페이지"] --> CACHE["브라우저 캐시"]
   UI -->|"같은 출처 API"| GO["Go net/http"]
   UI -->|"좌표 조회"| WEATHER["Open-Meteo"]
+  UI -->|"좌표 → 장소 이름"| PLACE["BigDataCloud"]
   GO --> DB[("SQLite")]
 ```
 
