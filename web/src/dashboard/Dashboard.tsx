@@ -9,7 +9,6 @@ import { findWidget, widgetDefinitions } from '../widgets/registry.ts';
 import { SaveMessage, Toast } from '../widgets/SaveStatus.tsx';
 import { WidgetBoundary } from '../widgets/WidgetBoundary.tsx';
 import { SearchBox } from '../start/SearchBox.tsx';
-import { type GridStep, stepItem } from './keyboardLayout.ts';
 import { type LayoutSaveState, useDashboardLayout } from './useDashboardLayout.ts';
 
 const ROW_HEIGHT = 48;
@@ -113,10 +112,7 @@ export function Dashboard() {
             ))}
           </select>
           <button type="submit">위젯 추가</button>
-          <span>
-            제목 줄을 끌어 옮기고 오른쪽 아래 모서리로 크기를 바꿉니다. 키보드로는 ‘조정’ 버튼에서 방향키로 옮기고
-            Shift+방향키로 크기를 바꿉니다. 삭제는 배치와 위젯 설정만 지웁니다.
-          </span>
+          <span>제목 줄을 끌어 옮기고 오른쪽 아래 모서리로 크기를 바꿉니다. 삭제는 배치와 위젯 설정만 지웁니다.</span>
         </form>
       )}
       <LayoutStatus state={dashboard.state} onRetry={() => void dashboard.retry()} />
@@ -158,12 +154,6 @@ export function Dashboard() {
                       : undefined
                   }
                   onRemove={() => dashboard.remove(widget.id)}
-                  onStep={(step) =>
-                    dashboard.setPositions(
-                      breakpoint,
-                      stepItem(gridLayouts[breakpoint] ?? [], widget.id, step, COLS[breakpoint]),
-                    )
-                  }
                   onConfigChange={(config) => dashboard.setConfig(widget.id, config)}
                 />
               </div>
@@ -199,11 +189,10 @@ interface FrameProps {
   /** Pixel size to draw at instead of filling the grid item (during a resize). */
   size: { width: number; height: number } | undefined;
   onRemove: () => void;
-  onStep: (step: GridStep) => void;
   onConfigChange: (config: Record<string, unknown>) => void;
 }
 
-function WidgetFrame({ widget, editing, size, onRemove, onStep, onConfigChange }: FrameProps) {
+function WidgetFrame({ widget, editing, size, onRemove, onConfigChange }: FrameProps) {
   const definition = findWidget(widget.type);
   const Content = definition?.component;
   const title = definition?.title ?? widget.type;
@@ -213,23 +202,9 @@ function WidgetFrame({ widget, editing, size, onRemove, onStep, onConfigChange }
       <header className="widget-head">
         <h2 className={editing ? 'widget-handle' : undefined}>{title}</h2>
         {editing && (
-          <>
-            <button
-              type="button"
-              aria-label={`${title} 조정: 방향키로 이동, Shift+방향키로 크기 변경`}
-              onKeyDown={(event) => {
-                const step = keySteps[`${event.shiftKey ? 'Shift+' : ''}${event.key}`];
-                if (step === undefined) return;
-                event.preventDefault();
-                onStep(step);
-              }}
-            >
-              조정
-            </button>
-            <button type="button" onClick={onRemove}>
-              삭제
-            </button>
-          </>
+          <button type="button" onClick={onRemove}>
+            삭제
+          </button>
         )}
       </header>
       <div className="widget-body">
@@ -246,14 +221,3 @@ function WidgetFrame({ widget, editing, size, onRemove, onStep, onConfigChange }
     </article>
   );
 }
-
-const keySteps: Record<string, GridStep> = {
-  ArrowLeft: 'left',
-  ArrowRight: 'right',
-  ArrowUp: 'up',
-  ArrowDown: 'down',
-  'Shift+ArrowLeft': 'narrower',
-  'Shift+ArrowRight': 'wider',
-  'Shift+ArrowUp': 'shorter',
-  'Shift+ArrowDown': 'taller',
-};
