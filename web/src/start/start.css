@@ -222,6 +222,12 @@
 
 .start .black-hole { cursor: default; }
 /* Foreground and distant sky are projected by the shared camera in preparePortal. */
+.dashboard-search {
+  display: flex;
+  justify-content: center;
+  margin: 1rem auto 2rem;
+}
+.dashboard-search .search { z-index: 10; }
 .search-expansion {
   position: fixed;
   z-index: 100;
@@ -239,12 +245,6 @@
 .start:has(.search-expansion) .links { pointer-events: none; }
 .portal-widgets .widget { overflow: visible; }
 .portal-widgets { pointer-events: none; }
-.dashboard-search {
-  display: flex;
-  justify-content: center;
-  margin: 1rem auto 2rem;
-}
-.dashboard-search .search { z-index: 10; }
 @keyframes follow-receding-search {
   0% { transform: scale(1); }
   28% { transform: scale(.68); }
@@ -285,7 +285,8 @@
 }
 .dashboard .widget-body { padding: .9rem 1.15rem; }
 @supports (corner-shape: squircle) {
-  .dashboard .widget-frame {
+  .dashboard .widget-frame,
+  .dashboard .react-grid-item.react-grid-placeholder {
     corner-shape: squircle;
     border-radius: 38px;
   }

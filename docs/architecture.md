@@ -10,7 +10,7 @@
 | 영속화 | Todo, 링크, 메모, 배치와 시간표는 embed된 `schema.sql`을 적용한 SQLite에 저장한다. DB 경로는 `DASHBOARD_DB`, 기본값은 작업 디렉터리의 `dashboard.db`다. |
 | 웹 | 일반 홈페이지의 시작화면과 대시보드가 브라우저 캐시를 사용한다. 학교 연동은 아직 검증되지 않았다. |
 | 스택 | Vite·React·react-grid-layout·TypeScript·Vitest와 Go SQLite 드라이버를 사용한다. |
-| 운영 | ser8 배포와 Tailscale 접근 정책은 아직 확인되지 않았다. |
+| 운영 | `scripts/deploy.ps1`로 ser8에 배포한다('배포' 절). 접근 통제는 tailnet ACL에 맡긴다(6절). |
 
 ## 2. 책임과 의존 방향
 
@@ -106,7 +106,7 @@ Todo, 링크, 메모, 배치와 시간표는 SQLite를 사용한다. 채팅은 �
 
 Google Calendar OAuth는 배포 후 구현하며 자격 증명은 환경변수로만 읽는다.
 
-현재 코드에는 애플리케이션 인증·인가 미들웨어가 없다. Tailscale IP 바인드는 사용자 인증을 대신하지 않는다. 사용자가 8090 접근 제한은 확인했으나 HTTPS 443의 허용 기기는 아직 확인되지 않았다. 배포 전 443도 필요한 기기만 허용해야 한다. 웹 클라이언트에 공통 비밀 키를 내장하지 않는다.
+현재 코드에는 애플리케이션 인증·인가 미들웨어가 없다. 2026-11-15 검토 결과, 본인 tailnet 기기만 접근하는 동안에는 앱 자체 인증을 두지 않고 tailnet ACL로 접근을 통제하기로 했다. Tailscale IP 바인드 자체는 사용자 인증을 대신하지 않으므로 이 결정은 ACL이 8090(과 HTTPS를 열 경우 443)을 본인 기기에만 허용한다는 전제에 의존한다. tailnet을 다른 사람과 공유하거나 노드를 추가로 공유하게 되면 인증을 다시 검토한다. 웹 클라이언트에 공통 비밀 키를 내장하지 않는다.
 
 ## 7. 새 위젯 추가 절차 — 향후 구현 계약
 
@@ -118,3 +118,13 @@ Google Calendar OAuth는 배포 후 구현하며 자격 증명은 환경변수�
 6. 구현 시 문서·스키마·타입을 함께 동기화한다. 웹 compile·test와 실제 UI를 확인하고, Go 변경은 gofmt·vet 및 존재하는 테스트를 `httptest`로 검증한다.
 
 서버 인증, 외부 사이트 파서, OAuth 발급 절차, 위젯 시스템과 배포는 구현·운영 단계와 구분한다.
+
+## 배포
+
+Windows에서 `powershell -ExecutionPolicy Bypass -File scripts/deploy.ps1`을 실행한다(PowerShell 7이면 `pwsh -File`, 기본값 `-SshHost ser8 -RemoteDir ~/dashboard -Unit dashboard -GoArch amd64`).
+
+1. `npm --prefix web run build`로 `web/dist`를 만든다.
+2. `GOOS=linux CGO_ENABLED=0`으로 `cmd/server`를 빌드한다(SQLite 드라이버가 순수 Go라 교차 빌드된다).
+3. `<RemoteDir>/dashboard.new`, `<RemoteDir>/web/dist.new`로 올린 뒤 한 번의 ssh에서 교체하고 `sudo systemctl restart <Unit>`을 실행한다. 직전 웹 빌드는 `web/dist.old`에 남는다.
+
+systemd 유닛은 `WorkingDirectory=<RemoteDir>`, `ExecStart=<RemoteDir>/dashboard`이고 비밀값은 유닛 환경(`EnvironmentFile`)으로만 주입한다고 가정한다. 스크립트는 `.env`와 `dashboard.db`를 건드리지 않는다.

@@ -369,12 +369,6 @@ button:disabled {
   text-align: left;
 }
 
-.widget-body .links ul {
-  justify-content: flex-start;
-  padding-left: 0;
-  list-style: none;
-}
-
 .widget-body .actions {
   display: flex;
   flex-wrap: wrap;
@@ -392,7 +386,10 @@ button:disabled {
 }
 
 .react-grid-item.react-grid-placeholder {
-  background: #5a5ad6;
+  background: transparent;
+  border: 2px solid #ffffff;
+  border-radius: 28px;
+  opacity: 0.6;
 }
 
 /* ---- widget content ---- */
@@ -487,3 +484,9 @@ button:disabled {
   vertical-align: middle;
 }
 .link-icon img { object-fit: contain; }
+.widget-body .links ul {
+  justify-content: flex-start;
+  padding-left: 0;
+  list-style: none;
+}
+
