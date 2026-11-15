@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { putTimetable } from '../lib/api.ts';
-import { parseTimetableHtml } from '../lib/fors/importTimetable.ts';
+import { parseEclassCourseIds, parseTimetableHtml } from '../lib/fors/importTimetable.ts';
 import type { Timetable } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { errorMessage, SaveMessage, type SaveState } from './SaveStatus.tsx';
@@ -8,10 +8,16 @@ import { errorMessage, SaveMessage, type SaveState } from './SaveStatus.tsx';
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const DAYS = ['', '월', '화', '수', '목', '금', '토', '일'];
 
-export function TimetableImport({ onImported }: { onImported: (semester: string) => void }) {
+export function TimetableImport({
+  onImported,
+}: {
+  /** `courseIds`: eclass course ids derived from the file, by course name (may be empty). */
+  onImported: (semester: string, courseIds: Record<string, string>) => void;
+}) {
   const inputId = useId();
   const titleId = useId();
   const [preview, setPreview] = useState<Timetable | null>(null);
+  const [courseIds, setCourseIds] = useState<Record<string, string>>({});
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
   const [reading, setReading] = useState(false);
   const [fileName, setFileName] = useState('');
@@ -29,8 +35,13 @@ export function TimetableImport({ onImported }: { onImported: (semester: string)
     }
     setReading(true);
     try {
-      const parsed = parseTimetableHtml(await file.text());
-      if (current === selection.current) setPreview(parsed);
+      const html = await file.text();
+      const parsed = parseTimetableHtml(html);
+      const ids = parseEclassCourseIds(html);
+      if (current === selection.current) {
+        setPreview(parsed);
+        setCourseIds(ids);
+      }
     } catch (error) {
       if (current === selection.current) setState({ kind: 'failed', message: errorMessage(error) });
     } finally {
@@ -48,7 +59,7 @@ export function TimetableImport({ onImported }: { onImported: (semester: string)
       return;
     }
     const refreshed = await requestRefresh('timetable', { semester: preview.semester });
-    onImported(preview.semester);
+    onImported(preview.semester, courseIds);
     setState({ kind: refreshed ? 'saved' : 'saved-not-refreshed' });
     setPreview(null);
   }

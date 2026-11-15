@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addWidget, breakpointFor, normalizeLayout, removeWidget, setGrid } from './layout.ts';
+import { addWidget, breakpointFor, normalizeLayout, removeWidget, removeWidgetTypes, setGrid } from './layout.ts';
 import type { DashboardLayout, WidgetInstance } from './model.ts';
 
 const sizeOf = () => ({ w: 4, h: 2 });
@@ -92,6 +92,20 @@ describe('layout edits', () => {
 
     expect(result.widgets.map((w) => w.id)).toEqual(['b']);
     for (const items of Object.values(result.layouts)) expect(items.map((item) => item.i)).toEqual(['b']);
+  });
+
+  it('drops every widget of the retired types with its positions and keeps the rest untouched', () => {
+    const typed = (id: string, type: string): WidgetInstance => ({ id, type, config: { keep: id } });
+    const base = normalizeLayout(
+      { version: 1, widgets: [typed('a', 'school'), typed('b', 'memo'), typed('c', 'school'), typed('d', 'future')], layouts: {} },
+      sizeOf,
+    );
+
+    const result = removeWidgetTypes(base, { school: true });
+
+    expect(result.widgets).toEqual([typed('b', 'memo'), typed('d', 'future')]);
+    for (const items of Object.values(result.layouts)) expect(items.map((item) => item.i)).toEqual(['b', 'd']);
+    expect(removeWidgetTypes(base, { absent: true })).toBe(base);
   });
 
   it('stores grid positions for one breakpoint only and drops unknown widgets', () => {

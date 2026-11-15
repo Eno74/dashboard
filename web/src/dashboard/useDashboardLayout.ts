@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import { layoutStore } from '../lib/cache.ts';
-import { addWidget, normalizeLayout, removeWidget, setGrid, setWidgetConfig } from '../lib/layout.ts';
+import { addWidget, normalizeLayout, removeWidget, removeWidgetTypes, setGrid, setWidgetConfig } from '../lib/layout.ts';
 import type { DashboardLayout, GridItem } from '../lib/model.ts';
 import { useStore } from '../lib/useCached.ts';
-import { createInstance, defaultLayout, sizeOf, type WidgetDefinition } from '../widgets/registry.ts';
+import { createInstance, defaultLayout, RETIRED_WIDGET_TYPES, sizeOf, type WidgetDefinition } from '../widgets/registry.ts';
 
 /**
  * The dashboard layout of this browser (docs/data-model.md, 'dashboard:layout').
@@ -17,7 +17,10 @@ export function useDashboardLayout() {
   const fallback = useMemo(defaultLayout, []);
   const [unsaved, setUnsaved] = useState(false);
 
-  const layout = useMemo(() => normalizeLayout(stored ?? fallback, sizeOf), [stored, fallback]);
+  const layout = useMemo(
+    () => normalizeLayout(removeWidgetTypes(stored ?? fallback, RETIRED_WIDGET_TYPES), sizeOf),
+    [stored, fallback],
+  );
   const current = useRef(layout);
   current.current = layout;
 

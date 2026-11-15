@@ -9,7 +9,6 @@ import { CalendarWidget } from './CalendarWidget.tsx';
 import { LinksWidget } from './LinksWidget.tsx';
 import { MealWidget } from './MealWidget.tsx';
 import { MemoWidget } from './MemoWidget.tsx';
-import { SchoolWidget } from './SchoolWidget.tsx';
 import { TimetableWidget } from './TimetableWidget.tsx';
 import type { WidgetProps } from './types.ts';
 
@@ -34,7 +33,6 @@ export const widgetDefinitions: readonly WidgetDefinition[] = [
     defaultSize: { w: 8, h: 12 },
     minSize: { w: 4, h: 6 },
   },
-  { type: 'school', title: '학교', component: SchoolWidget, defaultSize: { w: 6, h: 7 }, minSize: { w: 3, h: 4 } },
   { type: 'calendar', title: '일정', component: CalendarWidget, defaultSize: { w: 4, h: 6 }, minSize: { w: 3, h: 4 } },
   {
     type: 'calendar-month',
@@ -45,6 +43,9 @@ export const widgetDefinitions: readonly WidgetDefinition[] = [
   },
   { type: 'meals', title: '식단', component: MealWidget, defaultSize: { w: 4, h: 7 }, minSize: { w: 3, h: 4 } },
 ];
+
+/** Removed widget kinds. Saved instances are dropped instead of shown as unsupported. */
+export const RETIRED_WIDGET_TYPES: Readonly<Record<string, true>> = { school: true };
 
 const FALLBACK_SIZE: Size = { w: 4, h: 4 };
 

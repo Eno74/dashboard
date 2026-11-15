@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
+import { type CourseIds, courseIdOf } from '../lib/eclassCourses.ts';
 import type { TimetableEntry } from '../lib/model.ts';
-import { type CourseIds, courseIdOf } from '../lib/orcaEclass.ts';
 
 const DAY_NAMES = ['', '월', '화', '수', '목', '금', '토', '일'];
 /** Row granularity in minutes; blocks snap outward to it so they never lose time. */
@@ -79,15 +79,12 @@ export function TimetableGrid({
   entries,
   courseIds,
   onOpenCourse,
-  opening = null,
 }: {
   entries: readonly TimetableEntry[];
   /** Course name → eclass course id. Only courses with an id become clickable. */
   courseIds?: CourseIds;
   /** Called with the course name; blocks stay plain text without it. */
   onOpenCourse?: (course: string) => void;
-  /** Course name being opened; every linked block ignores clicks meanwhile. */
-  opening?: string | null;
 }) {
   const timed: { entry: TimetableEntry; start: number; end: number }[] = [];
   const untimed: TimetableEntry[] = [];
@@ -184,7 +181,7 @@ export function TimetableGrid({
                     {detail}
                   </span>
                 ))}
-                {linked && <span className="sr-only"> Orca eclass 강의실 열기</span>}
+                {linked && <span className="sr-only"> eclass 강의실을 새 탭에서 열기</span>}
               </>
             );
             const key = `block-${day}-${index}`;
@@ -201,12 +198,8 @@ export function TimetableGrid({
                 type="button"
                 className={className}
                 style={style}
-                title={`${entry.course} ${entry.start}–${entry.end} · Orca eclass에서 열기`}
-                aria-busy={opening === entry.course}
-                aria-disabled={opening !== null}
-                onClick={() => {
-                  if (opening === null) onOpenCourse?.(entry.course);
-                }}
+                title={`${entry.course} ${entry.start}–${entry.end} · eclass 강의실을 새 탭에서 열기`}
+                onClick={() => onOpenCourse?.(entry.course)}
               >
                 {content}
               </button>

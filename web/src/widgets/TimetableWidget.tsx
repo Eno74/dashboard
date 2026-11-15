@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { isSemester } from '../lib/api.ts';
 import { getTimetableCache } from '../lib/cache.ts';
-import { courseIdOf, openEclassCourse, readCourseIds, withCourseIds } from '../lib/orcaEclass.ts';
+import { courseIdOf, openEclassCourse, readCourseIds, withCourseIds } from '../lib/eclassCourses.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus, LastUpdated, RefreshButton } from './CacheStatus.tsx';
-import { OrcaEclassConnection } from './OrcaEclassConnection.tsx';
+import { EclassCourseLinks } from './EclassCourseLinks.tsx';
 import { SavedTimetablePicker } from './SavedTimetablePicker.tsx';
 import { TimetableEditor } from './TimetableEditor.tsx';
 import { TimetableGrid } from './TimetableGrid.tsx';
@@ -30,39 +30,17 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
   const courseIds = readCourseIds(instance.config, semester);
   const courseNames = [...new Set((data?.entries ?? []).map((entry) => entry.course).filter((name) => name !== ''))];
   const unlinked = courseNames.filter((name) => courseIdOf(courseIds, name) === null);
-  const [opening, setOpening] = useState<string | null>(null);
-  const [openNote, setOpenNote] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
-  const openingNow = useRef(false);
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const [openNote, setOpenNote] = useState<string | null>(null);
 
   // A message about another semester's course must not linger.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the semester changes
   useEffect(() => setOpenNote(null), [semester]);
 
-  async function openCourse(course: string) {
+  function openCourse(course: string) {
     const id = courseIdOf(courseIds, course);
-    if (id === null || openingNow.current) return;
-    openingNow.current = true;
-    setOpening(course);
-    setOpenNote(null);
-    try {
-      await openEclassCourse(id);
-      if (mounted.current) setOpenNote({ kind: 'info', text: `Orca eclass에서 '${course}' 강의실을 열었습니다.` });
-    } catch (err) {
-      if (mounted.current) {
-        setOpenNote({ kind: 'error', text: err instanceof Error ? err.message : '강의실을 열지 못했습니다.' });
-      }
-    } finally {
-      openingNow.current = false;
-      if (mounted.current) setOpening(null);
-    }
+    if (id === null) return;
+    openEclassCourse(id);
+    setOpenNote(`새 탭에서 '${course}' 강의실을 열었습니다. 열리지 않으면 eclass에 로그인했는지 확인하세요.`);
   }
 
   useEffect(() => {
@@ -96,8 +74,10 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
             onConfigChange({ ...instance.config, semester: next });
             setEditing(false);
           }} />
-          <TimetableImport onImported={(next) => {
-            onConfigChange({ ...instance.config, semester: next });
+          <TimetableImport onImported={(next, ids) => {
+            // Ids derived from the file win over earlier links of the same course names.
+            const withSemester = { ...instance.config, semester: next };
+            onConfigChange(withCourseIds(withSemester, next, { ...readCourseIds(withSemester, next), ...ids }));
             setEditing(false);
           }} />
           {data !== null && semester !== null ? (
@@ -108,8 +88,8 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
                 entries={data.entries}
                 onSaved={() => setEditing(false)}
               />
-              <OrcaEclassConnection
-                key={`orca-${semester}`}
+              <EclassCourseLinks
+                key={`eclass-${semester}`}
                 semester={semester}
                 courseNames={courseNames}
                 saved={courseIds}
@@ -128,22 +108,17 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
         <p>저장된 과목이 없습니다. 연필을 눌러 과목을 추가하거나 HTML을 가져오세요.</p>
       ) : (
         <>
-          <TimetableGrid
-            entries={data.entries}
-            courseIds={courseIds}
-            onOpenCourse={(course) => void openCourse(course)}
-            opening={opening}
-          />
+          <TimetableGrid entries={data.entries} courseIds={courseIds} onOpenCourse={openCourse} />
           {openNote !== null && (
-            <p className="timetable-orca-note" role={openNote.kind === 'error' ? 'alert' : 'status'}>
-              {openNote.text}
+            <p className="timetable-eclass-note" role="status">
+              {openNote}
             </p>
           )}
           {unlinked.length > 0 && (
-            <p className="timetable-orca-hint">
+            <p className="timetable-eclass-hint">
               {unlinked.length === courseNames.length
-                ? '과목을 눌러 Orca eclass 강의실을 열려면 연필의 "Orca eclass 연결"에서 과목을 연결하세요.'
-                : `Orca eclass에 연결되지 않은 과목(${unlinked.length}개)은 눌러도 열리지 않습니다. 연필의 "Orca eclass 연결"에서 연결하세요.`}
+                ? '과목을 눌러 eclass 강의실을 열려면 연필의 "eclass 강의실 연결"에서 과목마다 강의실을 연결하세요.'
+                : `강의실이 연결되지 않은 과목(${unlinked.length}개)은 눌러도 열리지 않습니다. 연필의 "eclass 강의실 연결"에서 연결하세요.`}
             </p>
           )}
         </>

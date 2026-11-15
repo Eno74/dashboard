@@ -1,0 +1,115 @@
+// eclass course links of the timetable: ids are entered by hand per course and a course opens
+// in a new tab of the user's own browser, which already holds the eclass login. This module
+// never sees a password or cookie; only course ids are stored and sent.
+import { isRecord } from './guards.ts';
+
+/** Regular eclass course ids, e.g. A2026310982911001. */
+const COURSE_ID = /^A\d+$/;
+/** The course id inside an eclass address, e.g. `...?KJKEY=A2026310982911001&...`. */
+const KJKEY = /KJKEY=(A\d+)/;
+
+// Observed in eclass (network log of a course click): a request to SELECT_URL stores the course
+// in the login session and answers JSON with the room's returnURL; the page then navigates to
+// ROOM_URL, which shows whichever course the session holds. The select request also works as a
+// GET, which unlike a cross-site POST or iframe request carries the eclass login cookie in
+// browsers that default to SameSite=Lax (verified in Orca's browser: a POST from this page left
+// the previous course selected).
+const SELECT_URL = 'https://eclass.seoultech.ac.kr/ilos/cls/st/co/eclass_room2.acl';
+const ROOM_URL = 'https://eclass.seoultech.ac.kr/ilos/cls/st/submain/submain_form.acl';
+/**
+ * The select answer takes about 15 ms of server time (log); this leaves room for the network. A
+ * page of another site cannot see when that request ended, and the room page ignores a KJKEY in
+ * its own address, so the room can only be opened after a wait.
+ */
+const SELECT_WAIT_MS = 400;
+
+/** Course name → eclass course id for one semester. */
+export type CourseIds = Readonly<Record<string, string>>;
+
+/** A course id from a bare id or any address/text carrying `KJKEY=<id>`; null otherwise. */
+export function parseCourseId(input: string): string | null {
+  const text = input.trim();
+  if (COURSE_ID.test(text)) return text;
+  return KJKEY.exec(text)?.[1] ?? null;
+}
+
+/** The digit eclass puts after the year: confirmed 1학기 = 1, 여름학기 = 2, 2학기 = 3; 겨울학기 is unknown. */
+const TERM_DIGIT: Readonly<Record<string, string>> = { '1': '1', summer: '2', '2': '3' };
+
+/**
+ * The eclass course id of a course, `A` + year + term digit + 6-digit course code + 5-digit section
+ * (e.g. 2026-2, 109004, 11002 → `A2026310900411002`; matches the 7 courses of 2026-2 checked against
+ * eclass, and the 1학기/여름 digits were probed there). Null for a semester whose digit is not known
+ * or for malformed code/section.
+ */
+export function buildCourseId(semester: string, subjectCode: string, section: string): string | null {
+  const [year, term] = semester.split('-');
+  const digit = TERM_DIGIT[term ?? ''];
+  if (digit === undefined || !/^\d{4}$/.test(year ?? '')) return null;
+  if (!/^\d{6}$/.test(subjectCode) || !/^\d{5}$/.test(section)) return null;
+  return `A${year}${digit}${subjectCode}${section}`;
+}
+
+/**
+ * Opens the course room in a new tab of this browser: the tab (opened synchronously so it is not
+ * blocked as a popup) first loads the select request, then is sent on to the room. A page of
+ * another site cannot see when the first load ends, so it waits SELECT_WAIT_MS. Needs the eclass
+ * login in this browser. Invalid ids are ignored.
+ */
+export function openEclassCourse(id: string): void {
+  if (!isCourseId(id)) return;
+  const select = new URL(SELECT_URL);
+  select.searchParams.set('KJKEY', id);
+  select.searchParams.set('returnData', 'json');
+  select.searchParams.set('returnURI', new URL(ROOM_URL).pathname);
+  select.searchParams.set('encoding', 'utf-8');
+  // Opened blank and navigated afterwards: some browsers (Orca's) drop the handle of a window
+  // opened with a cross-site address, and then it could not be sent on to the room.
+  const tab = window.open('about:blank', '_blank');
+  if (tab === null) return;
+  tab.location.href = select.href;
+  window.setTimeout(() => {
+    if (!tab.closed) tab.location.href = ROOM_URL;
+  }, SELECT_WAIT_MS);
+}
+
+// ---- mapping stored in WidgetInstance.config.eclassCourses: { [semester]: { [courseName]: id } } ----
+
+export function isCourseId(value: unknown): value is string {
+  return typeof value === 'string' && COURSE_ID.test(value);
+}
+
+/** The id for a course name, ignoring inherited properties such as "constructor". */
+export function courseIdOf(ids: CourseIds | undefined, course: string): string | null {
+  if (ids === undefined || !Object.hasOwn(ids, course)) return null;
+  const id = ids[course];
+  return isCourseId(id) ? id : null;
+}
+
+/** Valid links of one semester; anything malformed in the stored config is ignored. */
+export function readCourseIds(config: Record<string, unknown>, semester: string | null): CourseIds {
+  if (semester === null) return {};
+  const all = config.eclassCourses;
+  if (!isRecord(all) || !Object.hasOwn(all, semester)) return {};
+  const forSemester = all[semester];
+  if (!isRecord(forSemester)) return {};
+  return Object.fromEntries(Object.entries(forSemester).filter((entry): entry is [string, string] => isCourseId(entry[1])));
+}
+
+/**
+ * Config with this semester's links replaced; every other config key and the links of other
+ * semesters stay as stored. No links left for the semester removes its entry.
+ */
+export function withCourseIds(
+  config: Record<string, unknown>,
+  semester: string,
+  ids: CourseIds,
+): Record<string, unknown> {
+  const { eclassCourses, ...rest } = config;
+  const others = new Map<string, unknown>();
+  if (isRecord(eclassCourses)) {
+    for (const [key, value] of Object.entries(eclassCourses)) if (key !== semester) others.set(key, value);
+  }
+  if (Object.keys(ids).length > 0) others.set(semester, { ...ids });
+  return others.size === 0 ? rest : { ...rest, eclassCourses: Object.fromEntries(others) };
+}

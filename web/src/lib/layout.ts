@@ -145,6 +145,17 @@ export function removeWidget(layout: DashboardLayout, id: string): DashboardLayo
   return { version: 1, widgets: layout.widgets.filter((widget) => widget.id !== id), layouts };
 }
 
+/** Removes every widget whose type is a key of `types` with its positions; returns the same layout when none match. */
+export function removeWidgetTypes(layout: DashboardLayout, types: Readonly<Record<string, true>>): DashboardLayout {
+  const removed = new Set(layout.widgets.filter((widget) => Object.hasOwn(types, widget.type)).map((widget) => widget.id));
+  if (removed.size === 0) return layout;
+  const layouts: Record<string, GridItem[]> = {};
+  for (const [name, items] of Object.entries(layout.layouts)) {
+    layouts[name] = items.filter((item) => !removed.has(item.i));
+  }
+  return { version: 1, widgets: layout.widgets.filter((widget) => !removed.has(widget.id)), layouts };
+}
+
 /** Replaces one widget's config. */
 export function setWidgetConfig(layout: DashboardLayout, id: string, config: Record<string, unknown>): DashboardLayout {
   return {

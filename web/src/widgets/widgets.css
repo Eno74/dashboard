@@ -299,29 +299,18 @@
   border-color: hsl(var(--tt-hue) 85% 82% / 0.7);
 }
 
-.timetable-block-link[aria-disabled='true'] {
-  cursor: progress;
-}
-
-.timetable-block-link[aria-busy='true'] {
-  opacity: 0.65;
-}
-
-.timetable-orca-note,
-.timetable-orca-hint {
+.timetable-eclass-note,
+.timetable-eclass-hint {
   margin: 0.5rem 0 0;
   font-size: 0.8rem;
   line-height: 1.5;
   color: #a7b4cc;
 }
 
-.timetable-orca-note[role='alert'] {
-  color: #e8a0a0;
-}
+/* ---- eclass course links ---- */
 
-/* ---- Orca eclass connection ---- */
-
-.orca-eclass {
+.eclass-links,
+.eclass-links form {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -329,29 +318,29 @@
   overflow-wrap: anywhere;
 }
 
-.orca-eclass h3,
-.orca-eclass p {
+.eclass-links h3,
+.eclass-links p {
   margin: 0;
 }
 
-.orca-eclass p {
+.eclass-links p {
   font-size: 0.85rem;
   line-height: 1.5;
   color: #c8d4ee;
 }
 
-.orca-eclass p[role='alert'] {
+.eclass-links p[role='alert'] {
   color: #e8a0a0;
 }
 
-.orca-eclass-actions {
+.eclass-links-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
   min-width: 0;
 }
 
-.orca-eclass-list {
+.eclass-links-list {
   display: grid;
   gap: 0.5rem;
   margin: 0;
@@ -359,8 +348,8 @@
   list-style: none;
 }
 
-.orca-eclass-row,
-.orca-eclass-row label {
+.eclass-links-row,
+.eclass-links-row label {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   gap: 0.3rem 0.6rem;
@@ -368,7 +357,7 @@
   min-width: 0;
 }
 
-.orca-eclass-row {
+.eclass-links-row {
   padding: 0.5rem 0.7rem;
   border: 1px solid #dbe8ff1f;
   border-radius: 1rem;
@@ -376,17 +365,13 @@
   font-size: 0.8rem;
 }
 
-.orca-eclass-course {
+.eclass-links-course {
   min-width: 0;
   font-weight: 600;
   color: #e6ecf5;
 }
 
-.orca-eclass-state {
-  color: #a7b4cc;
-}
-
-.orca-eclass-row select {
+.eclass-links-row input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -396,8 +381,8 @@
 }
 
 .timetable-block-link:focus-visible,
-.orca-eclass button:focus-visible,
-.orca-eclass select:focus-visible {
+.eclass-links button:focus-visible,
+.eclass-links input:focus-visible {
   outline: 2px solid #9fb4dc;
   outline-offset: 2px;
 }

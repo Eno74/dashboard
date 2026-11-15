@@ -99,7 +99,6 @@
 .widget-frame[data-type='links'] { --widget-accent: #7cc4ff; }
 .widget-frame[data-type='memo'] { --widget-accent: #ffd27a; }
 .widget-frame[data-type='timetable'] { --widget-accent: #8fe3b0; }
-.widget-frame[data-type='school'] { --widget-accent: #c9a2ff; }
 .widget-frame[data-type='calendar'] { --widget-accent: #ff9aa8; }
 .widget-frame[data-type='calendar-month'] { --widget-accent: #ffb07c; }
 .widget-frame[data-type='meals'] { --widget-accent: #f6c177; }
