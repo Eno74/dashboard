@@ -99,15 +99,15 @@ describe('settings', () => {
   it('persists a location and supports clearing it', () => {
     const seoul = { name: '서울', latitude: 37.57, longitude: 126.98 };
     expect(updateSettings({ weatherLocation: seoul })).toBe(true);
-    expect(settings.get()).toEqual({ weatherLocation: seoul });
+    expect(settings.get()).toEqual({ weatherLocation: seoul, calendarViews: {} });
     expect(updateSettings({ weatherLocation: null })).toBe(true);
-    expect(settings.get()).toEqual({ weatherLocation: null });
+    expect(settings.get()).toEqual({ weatherLocation: null, calendarViews: {} });
   });
 
   it('falls back to defaults for an unusable stored value', () => {
-    localStorage.setItem(settings.key, JSON.stringify({ weatherLocation: 'x' }));
+    localStorage.setItem(settings.key, JSON.stringify({ weatherLocation: 'x', calendarViews: { a: 'month', b: 'x' } }));
 
-    expect(settings.get()).toEqual({ weatherLocation: null });
+    expect(settings.get()).toEqual({ weatherLocation: null, calendarViews: { a: 'month' } });
   });
 
   it('reports false when the browser refuses to store the change', () => {

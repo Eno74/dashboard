@@ -202,7 +202,7 @@ function WidgetFrame({ widget, editing, size, onRemove, onConfigChange }: FrameP
   const title = definition?.title ?? widget.type;
 
   return (
-    <article className="widget-frame" style={size} aria-label={title}>
+    <article className="widget-frame" data-type={widget.type} style={size} aria-label={title}>
       <header className="widget-head">
         <h2 className={editing ? 'widget-handle' : undefined}>{title}</h2>
         {editing && (

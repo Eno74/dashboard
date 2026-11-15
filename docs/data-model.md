@@ -56,7 +56,7 @@ Google Calendar 연동은 배포 후 추가한다. OAuth 자격 증명은 서버
 
 | 키 | 값 | 원본·용도 |
 |---|---|---|
-| `dashboard:settings` | `Settings { weatherLocation: GeoLocation \| null }` | 기기별 날씨 좌표. 권한을 받은 현재 위치 또는 수동 입력을 사용한다. 서버에 올리지 않는다. |
+| `dashboard:settings` | `Settings { weatherLocation: GeoLocation \| null, calendarViews: Record<string, 'month' \| 'agenda'> }` | 기기별 날씨 좌표(권한을 받은 현재 위치 또는 수동 입력)와 위젯 id별 달력 보기. 서버에 올리지 않는다. |
 | `dashboard:cache:links` | `Cached<Link[]>` | 서버 링크 목록. 오프라인 시작화면에서도 사용한다. |
 | `dashboard:cache:memo` | `Cached<MemoSection[]>` | 서버 메모 목록. 오프라인에는 마지막 저장본을 읽는다. |
 | `dashboard:cache:layout` | `Cached<DashboardLayout>` | 서버 배치의 브라우저별 사본. |

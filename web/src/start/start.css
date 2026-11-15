@@ -316,23 +316,112 @@
   animation: dashboard-sky-in .8s ease-out both;
 }
 .dashboard .widget-frame {
+  --widget-accent: #9fb4dc;
+  position: relative;
   border-radius: 28px;
   background: #111c3280;
-  border: 1px solid #dbe8ff26;
+  border: 1px solid #dbe8ff1f;
   backdrop-filter: blur(8px) saturate(115%);
-  box-shadow: inset 0 1px 0 #ffffff0b, 0 8px 28px #02071324;
+  box-shadow: 0 8px 28px #02071324;
   overflow: hidden;
+  transition: border-color .2s;
+}
+/* Top-edge highlight; overflow clips it to the frame's corners. */
+.dashboard .widget-frame::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ffffff40 30%, #ffffff40 70%, transparent);
+  pointer-events: none;
+}
+.dashboard .widget-frame:hover { border-color: #dbe8ff38; }
+.dashboard .widget-frame[data-type='links'] { --widget-accent: #7cc4ff; }
+.dashboard .widget-frame[data-type='memo'] { --widget-accent: #ffd27a; }
+.dashboard .widget-frame[data-type='timetable'] { --widget-accent: #8fe3b0; }
+.dashboard .widget-frame[data-type='school'] { --widget-accent: #c9a2ff; }
+.dashboard .widget-frame[data-type='calendar'] { --widget-accent: #ff9aa8; }
+.dashboard .widget-frame[data-type='calendar-month'] { --widget-accent: #ffb07c; }
+.dashboard .widget-frame:has(.widget-handle) {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--widget-accent) 45%, transparent);
+}
+/* Widget buttons: translucent pills. Drag handle and the month calendar keep their own styles. */
+.dashboard .widget-body button:not(.links-widget-handle):not(.calendar-month button) {
+  border: 1px solid #dbe8ff26;
+  border-radius: 999px;
+  background: #ffffff0d;
+  color: #e6ecf5;
+  padding: .35rem .9rem;
+  font: inherit;
+  font-size: .85rem;
+  transition: background .15s, border-color .15s;
+}
+.dashboard .widget-body button:not(.links-widget-handle):not(.calendar-month button):hover:not(:disabled) {
+  background: #ffffff1c;
+  border-color: #dbe8ff40;
+}
+.dashboard .widget-body button[type='submit']:not(.links-widget-handle):not(.calendar-month button) {
+  background: #0a0f1e;
+  border-color: #dbe8ff1f;
+  color: #e6ecf5;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 #ffffff1f;
+}
+.dashboard .widget-body button[type='submit']:not(.links-widget-handle):not(.calendar-month button):hover:not(:disabled) {
+  background: #111830;
+  border-color: #dbe8ff33;
+}
+.dashboard .widget-body .actions button[type='button']:not(.links-widget-handle):not(.calendar-month button) {
+  background: transparent;
+  border-color: transparent;
+  color: #a7b4cc;
+}
+.dashboard .widget-body .actions button[type='button']:not(.links-widget-handle):not(.calendar-month button):hover:not(:disabled) {
+  background: #ffffff12;
+  border-color: transparent;
+  color: #e6ecf5;
+}
+.dashboard .widget-body button:disabled { opacity: .5; }
+.dashboard .widget-body input:not([type='checkbox']):not([type='radio']),
+.dashboard .widget-body textarea {
+  border-radius: .6rem;
+  background: #ffffff0d;
+  border: 1px solid #dbe8ff26;
 }
 .dashboard .widget-head {
-  padding: .75rem 1.15rem;
-  border-bottom-color: #dbe8ff18;
+  padding: .8rem 1.15rem .2rem;
+  border-bottom: none;
 }
-.dashboard .widget-body { padding: .9rem 1.15rem; }
+.dashboard .widget-head h2 {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #c8d4ee99;
+}
+.dashboard .widget-head h2::before {
+  content: '';
+  width: .45rem;
+  height: .45rem;
+  border-radius: 50%;
+  background: var(--widget-accent);
+  box-shadow: 0 0 8px var(--widget-accent);
+}
+.dashboard .widget-body { padding: .6rem 1.15rem .9rem; }
 @supports (corner-shape: squircle) {
   .dashboard .widget-frame,
   .dashboard .react-grid-item.react-grid-placeholder {
     corner-shape: squircle;
     border-radius: 38px;
+  }
+  .dashboard .widget-body input:not([type='checkbox']):not([type='radio']),
+  .dashboard .widget-body textarea {
+    corner-shape: squircle;
+    border-radius: 16px;
   }
 }
 @supports not (backdrop-filter: blur(8px)) {
@@ -351,16 +440,34 @@
   position: fixed;
   z-index: -1;
   transform: scale(1);
-  filter: brightness(1);
-  transition: transform 950ms cubic-bezier(.55, 0, .25, 1), filter 950ms cubic-bezier(.55, 0, .25, 1);
+  transition: transform 950ms cubic-bezier(.55, 0, .25, 1);
+}
+/* Dimming layer: an opacity transition stays on the compositor, a filter would repaint the sky every frame. */
+.app-space::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: #000;
+  opacity: 0;
+  transition: opacity 950ms cubic-bezier(.55, 0, .25, 1);
 }
 .app-space-deep,
 body:has(.start .search-expansion) .app-space {
   transform: scale(1.18);
-  filter: brightness(.5);
+}
+.app-space-deep::before,
+body:has(.start .search-expansion) .app-space::before {
+  opacity: .5;
 }
 .start,
 .start:has(.search-expansion) { background: transparent; }
 @media (prefers-reduced-motion: reduce) {
-  .app-space { transition: none; }
+  .app-space, .app-space::before { transition: none; }
+}
+/* The backdrop blur re-samples the moving sky every frame; animate with an opaque frame instead. */
+.portal-widgets .widget-frame,
+.portal-returning .widget-frame {
+  backdrop-filter: none;
+  background: #111c32d9;
 }

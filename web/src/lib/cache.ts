@@ -1,6 +1,7 @@
 import { isRecord } from './guards.ts';
 import type {
   CalendarEvent,
+  CalendarView,
   DashboardLayout,
   GeoLocation,
   Link,
@@ -57,7 +58,7 @@ export const caches = {
 
 // ---- settings ----
 
-const DEFAULT_SETTINGS: Settings = { weatherLocation: null };
+const DEFAULT_SETTINGS: Settings = { weatherLocation: null, calendarViews: {} };
 
 function parseLocation(value: unknown): GeoLocation | null {
   if (!isRecord(value)) return null;
@@ -66,9 +67,18 @@ function parseLocation(value: unknown): GeoLocation | null {
   return { name, latitude, longitude };
 }
 
+function parseCalendarViews(value: unknown): Record<string, CalendarView> {
+  if (!isRecord(value)) return {};
+  const views: Record<string, CalendarView> = {};
+  for (const [id, view] of Object.entries(value)) {
+    if (view === 'month' || view === 'agenda') views[id] = view;
+  }
+  return views;
+}
+
 function parseSettings(raw: unknown): Settings | undefined {
   if (!isRecord(raw)) return undefined;
-  return { weatherLocation: parseLocation(raw.weatherLocation) };
+  return { weatherLocation: parseLocation(raw.weatherLocation), calendarViews: parseCalendarViews(raw.calendarViews) };
 }
 
 /** Per-browser settings. Not synced to the server. */
