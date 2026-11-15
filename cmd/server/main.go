@@ -73,6 +73,9 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/timetable/{semester}", s.getTimetable)
 	mux.HandleFunc("PUT /api/timetable/{semester}", s.putTimetable)
 
+	// Google Calendar (read-only)
+	mux.HandleFunc("GET /api/calendar/events", listCalendarEvents)
+
 	// unimplemented API paths must not fall through to the "/" greeting
 	mux.HandleFunc("/api/", http.NotFound)
 

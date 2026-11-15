@@ -548,3 +548,27 @@ button:disabled {
   list-style: none;
 }
 
+
+.calendar-list {
+  padding-left: 0;
+  list-style: none;
+}
+.calendar-event {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  gap: 0 0.5rem;
+  padding: 0.2rem 0;
+}
+.calendar-time {
+  color: #b9b5d6;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-title {
+  overflow-wrap: anywhere;
+}
+.calendar-location {
+  grid-column: 2;
+  font-size: 0.8rem;
+  color: #b9b5d6;
+  overflow-wrap: anywhere;
+}

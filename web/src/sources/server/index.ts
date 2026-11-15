@@ -1,6 +1,6 @@
 // Refreshes the caches of data owned by this page's server. Each resource is
 // refreshed on its own, so one failing resource cannot stop the others.
-import { getLayout, getLinks, getMemoSections, getTimetable } from '../../lib/api.ts';
+import { getCalendarEvents, getLayout, getLinks, getMemoSections, getTimetable } from '../../lib/api.ts';
 import { caches, refreshCache } from '../../lib/cache.ts';
 import type { RefreshOptions } from '../../lib/refresh.ts';
 
@@ -26,6 +26,11 @@ export function refreshTimetable(semester: string): Promise<boolean> {
   return refreshCache(caches.timetable, async () => ({ semester, entries: await getTimetable(semester) }));
 }
 
+/** Upcoming events of the next 14 days (the server default). A 503 means Google is not configured. */
+export function refreshCalendar(): Promise<boolean> {
+  return refreshCache(caches.calendar, () => getCalendarEvents());
+}
+
 /** Refresh of everything the server owns. Independent: one failure does not affect the rest. */
 export async function refreshServer(): Promise<void> {
   const semester = caches.timetable.get().data?.semester;
@@ -33,6 +38,7 @@ export async function refreshServer(): Promise<void> {
     refreshLinks(),
     refreshMemo(),
     refreshLayout(),
+    refreshCalendar(),
     ...(semester === undefined ? [] : [refreshTimetable(semester)]),
   ]);
 }

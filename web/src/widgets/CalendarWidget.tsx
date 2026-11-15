@@ -1,0 +1,81 @@
+import { useEffect } from 'react';
+import { caches } from '../lib/cache.ts';
+import type { CalendarEvent } from '../lib/model.ts';
+import { requestRefresh } from '../lib/refresh.ts';
+import { useCached } from '../lib/useCached.ts';
+import { CacheStatus, LastUpdated } from './CacheStatus.tsx';
+
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/** Local calendar date of an event start as 'YYYY-MM-DD'. */
+function dayKey(event: CalendarEvent): string {
+  if (event.allDay) return event.start.slice(0, 10);
+  const date = new Date(event.start);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** '11월 15일 (일)' for a 'YYYY-MM-DD' key. */
+function dayHeading(key: string): string {
+  const [year, month, day] = key.split('-').map(Number);
+  const date = new Date(year ?? 0, (month ?? 1) - 1, day ?? 1);
+  return `${date.getMonth() + 1}월 ${date.getDate()}일 (${WEEKDAYS[date.getDay()] ?? ''})`;
+}
+
+function clock(iso: string): string {
+  const date = new Date(iso);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function timeLabel(event: CalendarEvent): string {
+  return event.allDay ? '종일' : `${clock(event.start)}–${clock(event.end)}`;
+}
+
+function groupByDay(events: CalendarEvent[]): { key: string; events: CalendarEvent[] }[] {
+  const groups: { key: string; events: CalendarEvent[] }[] = [];
+  for (const event of events) {
+    const key = dayKey(event);
+    const last = groups[groups.length - 1];
+    if (last !== undefined && last.key === key) last.events.push(event);
+    else groups.push({ key, events: [event] });
+  }
+  return groups;
+}
+
+/** Upcoming Google Calendar events, grouped by local date. Read only. */
+export function CalendarWidget() {
+  const cached = useCached(caches.calendar);
+
+  useEffect(() => {
+    void requestRefresh('calendar');
+  }, []);
+
+  const events = cached.data ?? [];
+  return (
+    <div className="calendar-widget">
+      <CacheStatus cached={cached} label="일정" />
+      {cached.data === null && cached.error === null && <p>아직 일정을 가져오지 않았습니다.</p>}
+      {cached.data !== null && events.length === 0 && <p>다가오는 일정이 없습니다.</p>}
+      {groupByDay(events).map((group) => (
+        <section key={group.key}>
+          <h3>{dayHeading(group.key)}</h3>
+          <ul className="calendar-list">
+            {group.events.map((event) => (
+              <li key={event.id} className="calendar-event">
+                <span className="calendar-time">{timeLabel(event)}</span>
+                <span className="calendar-title">{event.title}</span>
+                {event.location !== undefined && event.location !== '' && (
+                  <span className="calendar-location">{event.location}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <LastUpdated cached={cached} />
+    </div>
+  );
+}

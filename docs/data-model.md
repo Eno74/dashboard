@@ -85,8 +85,9 @@ Google Calendar 연동은 배포 후 추가한다. OAuth 자격 증명은 서버
 | `Weather` | `location: string`, `current: CurrentWeather`, `daily: DailyForecast[]` | 설정 위치의 날씨 스냅샷. `location`은 표시용 이름이다. |
 | `CurrentWeather` | `time: string`, `temperature: number`, `weatherCode: number`, `windSpeed: number` | 관측·예보 시각은 RFC 3339, 단위는 °C·km/h, 날씨는 WMO 코드다. |
 | `DailyForecast` | `date: string`, `weatherCode: number`, `min: number`, `max: number`, `precipitationProbability: number` | 날짜별 예보. 온도 °C, 강수확률 %. |
+| `CalendarEvent` | `id: string`, `title: string`, `start: string`, `end: string`, `allDay: boolean`, `location?: string` | 일정 한 건(반복 일정은 인스턴스별). 종일이면 `start`·`end`는 `YYYY-MM-DD`(`end`는 포함하지 않는 날), 아니면 RFC 3339. 서버가 Google API에서 조회해 `GET /api/calendar/events`로 주며 SQLite에 저장하지 않는다. 브라우저 캐시 키는 `calendar`. |
 
-캘린더 연동은 배포 후 추가한다. 시계·검색·블랙홀 모션에는 영속 엔티티가 필요 없다.
+시계·검색·블랙홀 모션에는 영속 엔티티가 필요 없다.
 
 ## 5. eclass 모델 — 로그인 후 응답 미확인 가정
 
@@ -109,8 +110,8 @@ Google Calendar 연동은 배포 후 추가한다. OAuth 자격 증명은 서버
 | 값 | 허용 위치·읽기 방법 | 금지 위치 |
 |---|---|---|
 | 기존 `DEPLOY_API_KEY` | 서버 프로세스가 환경변수로 읽음 | 코드·문서의 실제 값, 커밋, 로그, 브라우저, DB |
-| 계획 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | 배포 후 서버 환경변수로 주입 | 저장소의 실제 값, SQLite `oauth_tokens`, 브라우저, API 응답·로그 |
-| Google access token | 배포 후 서버 메모리에서만 사용 예정 | 파일·DB·브라우저·로그 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | 서버 환경변수로 주입(운영자가 ser8의 `server.env`에 설정) | 저장소의 실제 값, SQLite `oauth_tokens`, 브라우저, API 응답·로그 |
+| Google access token | 서버 메모리에서만 사용 | 파일·DB·브라우저·로그 |
 | eclass·FOR-S 세션 | Firefox가 관리하는 로그인 세션을 요청에 사용. 앱이 쿠키 값을 추출·직접 보관하지 않음 | 서버 전송, 프로젝트 파일, 앱 캐시·DB·로그 |
 | 학교 비밀번호·복구키 | 프로젝트가 입력·보관하지 않음. Vaultwarden/Bitwarden을 사용 | 프로젝트의 모든 저장소 |
 

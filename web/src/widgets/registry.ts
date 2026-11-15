@@ -4,6 +4,7 @@
 import type { ComponentType } from 'react';
 import { addWidget, emptyLayout, type Size } from '../lib/layout.ts';
 import type { DashboardLayout, WidgetInstance } from '../lib/model.ts';
+import { CalendarWidget } from './CalendarWidget.tsx';
 import { LinksWidget } from './LinksWidget.tsx';
 import { MemoWidget } from './MemoWidget.tsx';
 import { SchoolWidget } from './SchoolWidget.tsx';
@@ -32,6 +33,7 @@ export const widgetDefinitions: readonly WidgetDefinition[] = [
     minSize: { w: 3, h: 4 },
   },
   { type: 'school', title: '학교', component: SchoolWidget, defaultSize: { w: 6, h: 7 }, minSize: { w: 3, h: 4 } },
+  { type: 'calendar', title: '일정', component: CalendarWidget, defaultSize: { w: 4, h: 6 }, minSize: { w: 3, h: 4 } },
 ];
 
 const FALLBACK_SIZE: Size = { w: 4, h: 4 };

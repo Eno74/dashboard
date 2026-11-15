@@ -68,6 +68,7 @@ Todo, 링크, 메모, 배치와 시간표는 SQLite를 사용한다. 채팅은 �
 | PUT | `/api/layout` | `DashboardLayout` | 204, 문서 전체 교체 |
 | GET | `/api/timetable/{semester}` | 없음 | 200 `TimetableEntry[]`, 미저장 학기도 빈 배열 |
 | PUT | `/api/timetable/{semester}` | `TimetableEntry[]` | 204, 해당 학기만 전체 교체 |
+| GET | `/api/calendar/events?days=14` | `days` 1~60(기본 14) | 200 `CalendarEvent[]`, 시작 시각 순, 반복 일정은 인스턴스로 펼침. 자격 증명 환경변수가 없으면 503, 상위 실패 502, `days` 오류 400 |
 | POST | `/api/chat` | `{messages: [{role, content}], reasoning_effort?}` | 200 `{reply}` |
 
 `/`은 홈페이지를 제공하며 미구현 `/api/*`는 404다. Todo 오류는 입력 400·없음 404, 채팅은 입력 400·서버 설정 오류 500·상위 실패 502다.
@@ -101,10 +102,11 @@ Todo, 링크, 메모, 배치와 시간표는 SQLite를 사용한다. 채팅은 �
 | 환경변수 | 상태·역할 |
 |---|---|
 | `DEPLOY_API_KEY`, `DEPLOY_BASE_URL` | 현재 `chat.go`에서 읽음. API 키는 필수, base URL은 선택 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | `calendar.go`에서 읽음. 하나라도 비면 `/api/calendar/events`는 503 |
 | `DASHBOARD_DB` | SQLite 파일 경로. 비어 있으면 작업 디렉터리의 `dashboard.db` |
 | `DASHBOARD_WEB_DIR` | 정적 웹 빌드 경로. 비어 있으면 `web/dist` |
 
-Google Calendar OAuth는 배포 후 구현하며 자격 증명은 환경변수로만 읽는다.
+Google Calendar는 읽기 전용(`calendar.readonly`)이다. 서버가 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`·`GOOGLE_REFRESH_TOKEN`으로 access token을 받아 메모리에만 두고 `primary` 캘린더를 조회한다. 테스트용 주소 재정의는 `GOOGLE_TOKEN_URL`(기본 `https://oauth2.googleapis.com/token`)과 `GOOGLE_CALENDAR_BASE_URL`(기본 `https://www.googleapis.com/calendar/v3`)이다.
 
 현재 코드에는 애플리케이션 인증·인가 미들웨어가 없다. 2026-11-15 검토 결과, 본인 tailnet 기기만 접근하는 동안에는 앱 자체 인증을 두지 않고 tailnet ACL로 접근을 통제하기로 했다. Tailscale IP 바인드 자체는 사용자 인증을 대신하지 않으므로 이 결정은 ACL이 8090(과 HTTPS를 열 경우 443)을 본인 기기에만 허용한다는 전제에 의존한다. tailnet을 다른 사람과 공유하거나 노드를 추가로 공유하게 되면 인증을 다시 검토한다. 웹 클라이언트에 공통 비밀 키를 내장하지 않는다.
 

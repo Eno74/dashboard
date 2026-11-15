@@ -2,7 +2,7 @@
 // source. The page registers the sources once at start-up (see bootstrap.ts);
 // widgets call requestRefresh, which reports the outcome only.
 
-export const REFRESH_TARGETS = ['links', 'memo', 'layout', 'timetable'] as const;
+export const REFRESH_TARGETS = ['links', 'memo', 'layout', 'timetable', 'calendar'] as const;
 
 export type RefreshTarget = (typeof REFRESH_TARGETS)[number];
 

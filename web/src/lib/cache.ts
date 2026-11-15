@@ -1,5 +1,6 @@
 import { isRecord } from './guards.ts';
 import type {
+  CalendarEvent,
   DashboardLayout,
   GeoLocation,
   Link,
@@ -51,6 +52,7 @@ export const caches = {
   layout: defineCache<DashboardLayout>('layout'),
   timetable: defineCache<Timetable>('timetable'),
   weather: defineCache<Weather>('weather'),
+  calendar: defineCache<CalendarEvent[]>('calendar'),
 };
 
 // ---- settings ----

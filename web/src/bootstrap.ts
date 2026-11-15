@@ -4,7 +4,14 @@
 // the caches, on start and then on a timer while the page is visible.
 import { settings } from './lib/cache.ts';
 import { registerRefreshers } from './lib/refresh.ts';
-import { refreshLayout, refreshLinks, refreshMemo, refreshServer, refreshTimetableFor } from './sources/server/index.ts';
+import {
+  refreshCalendar,
+  refreshLayout,
+  refreshLinks,
+  refreshMemo,
+  refreshServer,
+  refreshTimetableFor,
+} from './sources/server/index.ts';
 import { refreshWeather, WEATHER_REFRESH_MINUTES } from './sources/weather/index.ts';
 
 const SERVER_PERIOD_MS = 15 * 60_000;
@@ -23,6 +30,7 @@ export function startApp(): () => void {
     memo: refreshMemo,
     layout: refreshLayout,
     timetable: refreshTimetableFor,
+    calendar: refreshCalendar,
   });
 
   let serverAt = 0;

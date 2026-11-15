@@ -98,3 +98,16 @@ export interface DailyForecast {
   /** Percent. */
   precipitationProbability: number;
 }
+
+/** One occurrence of a Google Calendar event (recurring events are expanded by the server). */
+export interface CalendarEvent {
+  /** Google event id; unique per occurrence. */
+  id: string;
+  title: string;
+  /** RFC 3339 date-time, or 'YYYY-MM-DD' when allDay. */
+  start: string;
+  /** Same format as start; exclusive end date when allDay. */
+  end: string;
+  allDay: boolean;
+  location?: string;
+}

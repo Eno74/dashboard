@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { caches } from '../../lib/cache.ts';
 import { memoryStorage } from '../../test/memoryStorage.ts';
-import { refreshLayout, refreshLinks, refreshMemo, refreshServer, refreshTimetable } from './index.ts';
+import {
+  refreshCalendar,
+  refreshLayout,
+  refreshLinks,
+  refreshMemo,
+  refreshServer,
+  refreshTimetable,
+} from './index.ts';
 
 const links = [{ title: 'eclass', url: 'https://eclass.seoultech.ac.kr/' }];
 
@@ -92,5 +99,34 @@ describe('server resources are refreshed independently', () => {
 
     expect(caches.memo.get().error).not.toBeNull();
     expect(caches.links.get().data).toEqual([]);
+  });
+});
+
+describe('refreshCalendar', () => {
+  const events = [
+    { id: 'a', title: '수업', start: '2026-11-15T09:00:00+09:00', end: '2026-11-15T10:00:00+09:00', allDay: false },
+    { id: 'b', title: '휴일', start: '2026-11-16', end: '2026-11-17', allDay: true, location: '집' },
+  ];
+
+  it('caches the events returned by the calendar endpoint', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => Response.json(events));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await refreshCalendar()).toBe(true);
+
+    expect(caches.calendar.get().data).toEqual(events);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/calendar/events?days=14');
+  });
+
+  it('keeps the cached events and records an error when the server fails', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(events)));
+    await refreshCalendar();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('secret', { status: 503 })));
+
+    expect(await refreshCalendar()).toBe(false);
+
+    const cached = caches.calendar.get();
+    expect(cached.data).toEqual(events);
+    expect(cached.error?.message).toBe('서버가 오류를 반환했습니다. (HTTP 503)');
   });
 });

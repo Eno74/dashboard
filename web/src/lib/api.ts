@@ -2,7 +2,15 @@
 // carry only a fixed description and the HTTP status; the response body is
 // never read into an error or a log.
 import { isRecord } from './guards.ts';
-import type { DashboardLayout, GridItem, Link, MemoSection, TimetableEntry, WidgetInstance } from './model.ts';
+import type {
+  CalendarEvent,
+  DashboardLayout,
+  GridItem,
+  Link,
+  MemoSection,
+  TimetableEntry,
+  WidgetInstance,
+} from './model.ts';
 
 const TIMEOUT_MS = 10_000;
 
@@ -229,4 +237,29 @@ export async function getTimetable(semester: string): Promise<TimetableEntry[]> 
   );
   if (!Array.isArray(body) || !body.every(isTimetableEntry)) throw new Error(BAD_SHAPE);
   return body.map(({ course, day, start, end, room, professor }) => ({ course, day, start, end, room, professor }));
+}
+
+// ---- calendar ----
+
+function isCalendarEvent(value: unknown): value is CalendarEvent {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.start === 'string' &&
+    typeof value.end === 'string' &&
+    typeof value.allDay === 'boolean' &&
+    (value.location === undefined || typeof value.location === 'string')
+  );
+}
+
+/** GET /api/calendar/events, sorted by start. Answers 503 while the server has no Google credentials. */
+export async function getCalendarEvents(days = 14): Promise<CalendarEvent[]> {
+  const body = await readJson(
+    await request(`/api/calendar/events?days=${encodeURIComponent(String(days))}`, { headers: JSON_HEADERS }),
+  );
+  if (!Array.isArray(body) || !body.every(isCalendarEvent)) throw new Error(BAD_SHAPE);
+  return body.map(({ id, title, start, end, allDay, location }) =>
+    location === undefined ? { id, title, start, end, allDay } : { id, title, start, end, allDay, location },
+  );
 }
