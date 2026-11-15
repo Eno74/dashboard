@@ -17,10 +17,28 @@ export class ServerError extends Error {
   }
 }
 
+const RETRY_DELAY_MS = 300;
+
+function send(path: string, init: RequestInit): Promise<Response> {
+  return fetch(path, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS), credentials: 'same-origin' });
+}
+
 async function request(path: string, init: RequestInit): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(path, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS), credentials: 'same-origin' });
+    try {
+      response = await send(path, init);
+    } catch (err) {
+      // Firefox sometimes drops the first reads right after the start screen
+      // hands over to the dashboard. A read is safe to repeat once; a timeout
+      // is not retried and a write is never repeated.
+      const read = init.method === undefined || init.method === 'GET';
+      if (!read || (err instanceof Error && err.name === 'TimeoutError')) throw err;
+      const delay = Promise.withResolvers<void>();
+      setTimeout(delay.resolve, RETRY_DELAY_MS);
+      await delay.promise;
+      response = await send(path, init);
+    }
   } catch (err) {
     // The kind tells apart a timeout (TimeoutError), a cancelled request (AbortError) and a network failure (TypeError).
     throw new Error(`서버에 연결할 수 없습니다. (${err instanceof Error ? err.name : 'unknown'})`);
