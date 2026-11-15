@@ -1,29 +1,61 @@
 # dashboard
 
-Firefox 새 탭 확장과 ser8 Go 서버로 만드는 개인 대시보드. 요구사항, 데이터, 기술 스택, 로드맵은 `README.md`를 기준으로 하고, 작업에 필요한 섹션만 읽는다.
+일반 홈페이지와 ser8 Go 서버로 만드는 개인 대시보드. 요구사항, 데이터, 기술 스택, 로드맵은 `README.md`를 기준으로 하고, 작업에 필요한 섹션만 읽는다. 설계는 `docs/data-model.md`와 `docs/architecture.md`에 있다.
 
 ## 구조
-- `cmd/server/`: `package main` 하나로 된 HTTP 서버 (ser8, Linux, systemd). 외부 의존성 없음.
+- `cmd/server/`: `package main` 하나로 된 HTTP 서버 (ser8, Linux, systemd). SQLite는 `modernc.org/sqlite`를 사용한다. 리소스 1개 = 파일 1개.
   - `main.go`: 라우트 등록 (Go 1.22+ 패턴 `"PATCH /api/todos/{id}"`), `100.88.225.5:8090`(ser8 Tailscale IP)에서 대기
-  - `todo.go`: 할 일 CRUD. 메모리 슬라이스 + `mu sync.Mutex` (로드맵 2-5에서 SQLite로 교체)
+  - `todo.go`: SQLite 기반 할 일 CRUD.
   - `chat.go`: `POST /api/chat` → Deploy의 DeepSeek 프록시. 환경변수 `DEPLOY_API_KEY`(필수), `DEPLOY_BASE_URL`(선택)
-- 확장(WXT + React + TypeScript)은 아직 없다. 만들 때 README 기술 스택을 따른다.
+  - `schema.sql`: embed해 적용하는 SQLite 스키마.
+- `web/`: Vite + React + TypeScript 홈페이지 (npm, Node 22.12 이상).
+  - `src/start/`: 시작화면, `src/dashboard/`: 대시보드, `src/widgets/`: 위젯.
+  - `src/lib/model.ts`: 데이터 모델 타입, `src/lib/cache.ts`: 브라우저 캐시.
+  - `public/sw.js`: 오프라인 정적 앱 캐시. 서버 API는 캐시하지 않는다.
+- `.env.example`: 서버 환경변수 목록. 실제 값은 ser8에만 둔다.
 
 ## 코드 규칙
-- 표준 `net/http`만 쓴다. 핸들러는 최상위 함수로 두고 경로 값은 `r.PathValue`로 읽는다.
-- 오류는 `http.Error`로 보낸다: 입력 오류 400, 없음 404, 상위 API 실패 502. 상위 응답 본문은 로그에만 남긴다.
+- 표준 `net/http`만 쓴다. 경로 값은 `r.PathValue`로 읽는다. DB를 쓰는 핸들러는 `*server` 구조체의 메서드로 만든다 (로드맵 2-5부터).
+- 오류는 `http.Error`로 보낸다: 입력 오류 400, 없음 404, 상위 API 실패 502. 상위 응답 본문이나 비밀값·개인정보는 로그에 남기지 않는다.
 - JSON 응답은 `Content-Type: application/json`을 설정한 뒤 `json.NewEncoder(w).Encode`로 쓴다.
+- 데이터 모델을 바꾸면 `docs/data-model.md`, `cmd/server/schema.sql`, `web/src/lib/model.ts`를 같이 고친다.
+- 웹의 import 방향은 화면 → `widgets` → `lib`, 조정자 → `sources` → `lib`다. `widgets`는 `sources`를, `sources/<연동>`은 다른 연동을 import하지 않는다.
 - 식별자와 코드 주석은 영어, README와 문서는 한국어.
 - 커밋 메시지는 Conventional Commits 형식의 영어로 쓴다 (`feat: add deleteTodo`, `fix: ...`, `docs: ...`).
 
 ## 검증
 - 컴파일 확인은 `go build` 대신 `go vet ./...`로 한다 (산출물 없음).
 - 핸들러 테스트는 `cmd/server/*_test.go`에서 `httptest.NewRecorder()`로 핸들러를 직접 호출하고, 경로 값은 `req.SetPathValue`로 넣는다. 상위 API는 `httptest.NewServer`를 띄우고 `DEPLOY_BASE_URL`로 연결한다.
+- 웹: `npm --prefix web run compile`, `npm --prefix web test`, `npm --prefix web run lint`, `npm --prefix web run build` (결과물 `web/dist/`). 테스트는 코드 옆 `*.test.ts`에 둔다.
+
+## 작업 분담 (서브에이전트)
+부모 에이전트가 계획·분할·통합·최종 검증을 맡는다. 작은 작업은 나누지 않고 `task` 하나에 맡긴다. 서브에이전트는 대화 내용을 모르므로 지시에 목표, 수정할 파일, 확정된 계약(타입·API 경로·응답), 완료 조건을 적는다.
+
+| 작업 | 에이전트 | 범위 |
+|---|---|---|
+| 고칠 위치를 모르는 조사 | `scout` | 읽기 전용. 관련 파일·심볼·제약을 보고 |
+| 데이터 모델·API 계약 | 부모 또는 `task` 1개 (구현 전) | `docs/data-model.md`, `docs/architecture.md` API 표, `cmd/server/schema.sql`, `web/src/lib/model.ts` |
+| 서버 리소스 | `task` | `cmd/server/<resource>.go`와 테스트, `main.go` 라우트 줄 |
+| 서버 공통 (DB 초기화, 정적 제공, origin 검사) | `task` 1개 | `cmd/server/main.go`, `static.go`, `origin.go`와 테스트 |
+| 웹 연동 | `task` (연동마다 하나) | `web/src/sources/<연동>/` |
+| 위젯 | `task` | `web/src/widgets/<Name>Widget.tsx`와 전용 컴포넌트, `registry.ts` 등록 줄 |
+| 시작화면·대시보드 배치 | `task` (화면마다 하나) | `web/src/start/`, `web/src/dashboard/` |
+| 갱신 조정·오프라인 캐시 | `task` | `web/src/bootstrap.ts`, `web/src/registerServiceWorker.ts`, `web/public/sw.js` |
+| 내용이 정해진 기계적 수정 (이름 변경, 문서 동기화) | `sonic` | 지시한 파일 |
+| 여러 작업을 통합한 뒤 검토 | `reviewer` | 바뀐 파일 |
+| 보안 검토 | `security-reviewer` | 비밀값·환경변수, `chat.go`·캘린더 OAuth, `origin.go`, `static.go`, `web/public/sw.js`, 학교 세션, 바인드 주소를 바꾼 경우 |
+
+- 파일이 겹치는 작업은 동시에 돌리지 않는다. 등록 지점(`cmd/server/main.go` 라우트, `web/src/widgets/registry.ts`, `web/src/lib/api.ts`·`cache.ts`, `web/src/sources/server/index.ts`, `web/src/bootstrap.ts`)에 각자 줄을 추가하는 것만 예외다. 그 밖의 범위 밖 파일이나 등록 지점의 기존 줄을 바꿔야 하면 멈추고 부모에게 보고한다.
+- 데이터 모델·API 계약 범위의 파일은 계약 작업만 고친다. 구현 중 계약이 바뀌어야 하면 멈추고 보고한다.
+- 기존 테스트 위치: `server_test.go`(할 일·링크, 공용 헬퍼), `resources_test.go`(메모·배치·시간표), `chat_test.go`, `static_test.go`(정적 제공·origin). 새 리소스 테스트는 `cmd/server/<resource>_test.go`에 둔다.
+- 의존성 추가(`go.mod`, `web/package.json`)나 README 범위 밖 기능이 필요하면 서브에이전트는 멈추고 보고한다. 사용자에게 묻는 것은 부모다.
+- 서브에이전트는 검증 명령을 실행하지 않는다. 같은 worktree에서 `go vet`·`go test`(`package main`)와 `tsc`는 다른 에이전트가 작성 중인 파일까지 컴파일한다. 부모가 통합 후 한 번 실행한다: `cmd/server`를 바꿨으면 `gofmt -l .`(빈 출력), `go vet ./...`, `go test ./...`, `web`을 바꿨으면 '검증'의 웹 명령 네 개.
+- 지시와 결과 보고에 비밀값, 실제 계정 응답, 쿠키를 넣지 않는다.
 
 ## 병렬 작업 (Orca)
+- 기본은 같은 세션의 서브에이전트다. 다른 에이전트가 필요하거나 별도 브랜치에서 따로 끝낼 작업만 Orca worker로 넘긴다.
 - 새 worktree는 base ref `origin/main`에서 시작한다. 넘길 작업에 필요한 변경은 먼저 커밋·푸시한다.
 - 독립 작업 하나에 worktree 하나:
   `orca worktree create --name <slug> --no-parent --agent omp --prompt "<지시>" --json`
-- 지시에는 목표, 수정할 파일, 완료 기준(실행할 테스트·명령)을 적는다. worker가 탐색에 쓰는 토큰이 줄어든다.
-- 같은 파일을 고치는 작업은 동시에 돌리지 않는다. `main.go` 라우트 등록은 공통 충돌 지점이므로 각 작업은 라우트 줄 추가만 한다.
-- 확장(`package.json`)을 추가할 때 루트 `orca.yaml`의 `scripts.setup`에 의존성 설치를 넣는다. 새 worktree는 깨끗한 체크아웃이라 `node_modules`가 없다.
+- 작업 범위·등록 지점 규칙은 '작업 분담'과 같다. worker는 별도 worktree에서 돌므로 지시의 완료 조건에 검증 명령을 넣어 직접 실행하게 한다.
+- `orca.yaml`의 setup이 새 worktree에서 `npm --prefix web ci`를 실행한다. 웹 작업 전에 `web/node_modules`가 없으면 같은 명령을 먼저 실행한다.
