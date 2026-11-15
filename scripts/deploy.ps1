@@ -2,14 +2,17 @@
 # the systemd unit. Secrets stay on ser8 (the unit's environment); this script
 # never reads or copies .env.
 #
-# Remote layout (the unit's WorkingDirectory is $RemoteDir):
-#   $RemoteDir/dashboard      server binary
-#   $RemoteDir/web/dist/      built homepage (DASHBOARD_WEB_DIR default)
+# Remote layout, matching /etc/systemd/system/dashboard.service on ser8
+# (WorkingDirectory is $RemoteDir):
+#   $RemoteDir/$Binary        server binary (ExecStart)
+#   $RemoteDir/web/dist/      built homepage (DASHBOARD_WEB_DIR)
 #   $RemoteDir/dashboard.db   SQLite, untouched by deploys
+#   $RemoteDir/server.env     secrets (EnvironmentFile), untouched by deploys
 [CmdletBinding()]
 param(
-    [string]$SshHost = 'ser8',
-    [string]$RemoteDir = '~/dashboard',
+    [string]$SshHost = 'dashboard@ser8',
+    [string]$RemoteDir = '/home/dashboard/dashboard-web-sZSNs3WV',
+    [string]$Binary = 'dashboard-web-ser8-linux-amd64',
     [string]$Unit = 'dashboard',
     [string]$GoArch = 'amd64'
 )
@@ -40,14 +43,14 @@ try {
 
     # Upload next to the live files, then swap in one remote step so a failed
     # upload leaves the running version intact.
-    Invoke-Checked 'prepare remote' { ssh $SshHost "mkdir -p $RemoteDir/web && rm -rf $RemoteDir/dashboard.new $RemoteDir/web/dist.new" }
-    Invoke-Checked 'upload server' { scp (Join-Path $stage 'dashboard') "${SshHost}:$RemoteDir/dashboard.new" }
+    Invoke-Checked 'prepare remote' { ssh $SshHost "mkdir -p $RemoteDir/web && rm -rf $RemoteDir/$Binary.new $RemoteDir/web/dist.new" }
+    Invoke-Checked 'upload server' { scp (Join-Path $stage 'dashboard') "${SshHost}:$RemoteDir/$Binary.new" }
     Invoke-Checked 'upload web' { scp -r (Join-Path $root 'web/dist') "${SshHost}:$RemoteDir/web/dist.new" }
 
     $swap = @(
         "cd $RemoteDir",
-        'chmod +x dashboard.new',
-        'mv -f dashboard.new dashboard',
+        "chmod +x $Binary.new",
+        "mv -f $Binary.new $Binary",
         'rm -rf web/dist.old',
         '{ [ ! -d web/dist ] || mv web/dist web/dist.old; }',
         'mv web/dist.new web/dist',

@@ -121,10 +121,10 @@ Google Calendar OAuth는 배포 후 구현하며 자격 증명은 환경변수�
 
 ## 배포
 
-Windows에서 `powershell -ExecutionPolicy Bypass -File scripts/deploy.ps1`을 실행한다(PowerShell 7이면 `pwsh -File`, 기본값 `-SshHost ser8 -RemoteDir ~/dashboard -Unit dashboard -GoArch amd64`).
+Windows에서 `powershell -ExecutionPolicy Bypass -File scripts/deploy.ps1`을 실행한다(PowerShell 7이면 `pwsh -File`). 기본값은 ser8의 `dashboard.service`에 맞춘 `-SshHost dashboard@ser8 -RemoteDir /home/dashboard/dashboard-web-sZSNs3WV -Binary dashboard-web-ser8-linux-amd64 -Unit dashboard -GoArch amd64`다.
 
 1. `npm --prefix web run build`로 `web/dist`를 만든다.
 2. `GOOS=linux CGO_ENABLED=0`으로 `cmd/server`를 빌드한다(SQLite 드라이버가 순수 Go라 교차 빌드된다).
-3. `<RemoteDir>/dashboard.new`, `<RemoteDir>/web/dist.new`로 올린 뒤 한 번의 ssh에서 교체하고 `sudo systemctl restart <Unit>`을 실행한다. 직전 웹 빌드는 `web/dist.old`에 남는다.
+3. `<RemoteDir>/<Binary>.new`, `<RemoteDir>/web/dist.new`로 올린 뒤 한 번의 ssh에서 교체하고 `sudo systemctl restart <Unit>`을 실행한다. 직전 웹 빌드는 `web/dist.old`에 남는다.
 
-systemd 유닛은 `WorkingDirectory=<RemoteDir>`, `ExecStart=<RemoteDir>/dashboard`이고 비밀값은 유닛 환경(`EnvironmentFile`)으로만 주입한다고 가정한다. 스크립트는 `.env`와 `dashboard.db`를 건드리지 않는다.
+systemd 유닛은 `WorkingDirectory=<RemoteDir>`, `ExecStart=<RemoteDir>/<Binary>`이고 비밀값은 `EnvironmentFile=<RemoteDir>/server.env`로만 주입한다. 스크립트는 `server.env`와 `dashboard.db`를 건드리지 않는다.

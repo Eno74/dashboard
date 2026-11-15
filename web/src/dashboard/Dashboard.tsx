@@ -23,94 +23,157 @@ export function Dashboard() {
   const { cached, layout } = dashboard;
   useWidgetEntrance(containerRef, mounted);
 
-  // Minimum sizes come from the registry; unknown widget types have none.
-  const gridLayouts = useMemo(() => {
-    const typeById = new Map(layout.widgets.map((widget) => [widget.id, widget.type] as const));
-    const result: Record<string, LayoutItem[]> = {};
-    for (const [name, items] of Object.entries(layout.layouts)) {
-      result[name] = items.map((item) => {
-        const type = typeById.get(item.i);
-        const min = type === undefined ? undefined : findWidget(type)?.minSize;
-        return min === undefined ? item : { ...item, minW: min.w, minH: min.h };
-      });
-    }
-    return result;
-  }, [layout]);
+	// Minimum sizes come from the registry; unknown widget types have none. A saved
+	// size below the minimum (older layouts, narrower breakpoints) is enlarged so
+	// the widget content keeps room; the compactor then resolves the overlaps.
+	const gridLayouts = useMemo(() => {
+		const typeById = new Map(
+			layout.widgets.map((widget) => [widget.id, widget.type] as const),
+		);
+		const result: Record<string, LayoutItem[]> = {};
+		for (const [name, items] of Object.entries(layout.layouts)) {
+			const cols: number =
+				name in COLS
+					? COLS[name as keyof typeof COLS]
+					: Number.POSITIVE_INFINITY;
+			const sized = items.map((item) => {
+				const type = typeById.get(item.i);
+				const min = type === undefined ? undefined : findWidget(type)?.minSize;
+				if (min === undefined) return item;
+				const w = Math.min(Math.max(item.w, min.w), cols);
+				return {
+					...item,
+					w,
+					x: Math.min(item.x, cols - w),
+					h: Math.max(item.h, min.h),
+					minW: Math.min(min.w, cols),
+					minH: min.h,
+				};
+			});
+			result[name] = Number.isFinite(cols)
+				? [...verticalCompactor.compact(sized, cols)]
+				: sized;
+		}
+		return result;
+	}, [layout]);
 
   // The grid container stays mounted so its width is measured from the first render.
   const definitionToAdd = findWidget(toAdd);
 
-  return (
-    <main className="dashboard">
-      <header className="dashboard-bar">
-        <button type="button" aria-pressed={editing} onClick={() => setEditing((now) => !now)}>
-          {editing ? '편집 끝내기' : '배치 편집'}
-        </button>
-      </header>
-      <div className="dashboard-search"><SearchBox /></div>
-      {editing && (
-        <form
-          className="dashboard-add"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (definitionToAdd !== undefined) dashboard.add(definitionToAdd);
-          }}
-        >
-          <select aria-label="추가할 위젯" value={toAdd} onChange={(event) => setToAdd(event.target.value)}>
-            {widgetDefinitions.map((definition) => (
-              <option key={definition.type} value={definition.type}>
-                {definition.title}
-              </option>
-            ))}
-          </select>
-          <button type="submit">위젯 추가</button>
-          <span>
-            제목 줄을 끌어 옮기고 오른쪽 아래 모서리로 크기를 바꿉니다. 키보드로는 ‘조정’ 버튼에서 방향키로 옮기고
-            Shift+방향키로 크기를 바꿉니다. 삭제는 배치와 위젯 설정만 지웁니다.
-          </span>
-        </form>
-      )}
-      <LayoutStatus state={dashboard.state} onRetry={() => void dashboard.retry()} />
-      <CacheStatus cached={cached} label="배치" />
-      {cached.data === null && cached.error === null && (
-        <p>서버에 저장된 배치가 없어 기본 배치를 보여줍니다. 배치를 편집하면 서버에 저장합니다.</p>
-      )}
-      <div ref={containerRef}>
-        {mounted && (
-          <ResponsiveGridLayout
-            width={width}
-            breakpoint={breakpoint}
-            breakpoints={BREAKPOINTS}
-            cols={COLS}
-            layouts={gridLayouts}
-            rowHeight={ROW_HEIGHT}
-            margin={[12, 12]}
-            dragConfig={{ enabled: editing, handle: '.widget-handle' }}
-            resizeConfig={{ enabled: editing }}
-            onDragStop={(items) => dashboard.setPositions(breakpoint, items)}
-            onResizeStop={(items) => dashboard.setPositions(breakpoint, items)}
-          >
-            {layout.widgets.map((widget) => (
-              <div key={widget.id} className="widget">
-                <WidgetFrame
-                  widget={widget}
-                  editing={editing}
-                  onRemove={() => dashboard.remove(widget.id)}
-                  onStep={(step) =>
-                    dashboard.setPositions(
-                      breakpoint,
-                      stepItem(gridLayouts[breakpoint] ?? [], widget.id, step, COLS[breakpoint]),
-                    )
-                  }
-                  onConfigChange={(config) => dashboard.setConfig(widget.id, config)}
-                />
-              </div>
-            ))}
-          </ResponsiveGridLayout>
-        )}
-      </div>
-    </main>
-  );
+	return (
+		<main className="dashboard">
+			<header className="dashboard-bar">
+				<button
+					type="button"
+					className="dashboard-edit"
+					aria-pressed={editing}
+					aria-label={editing ? "편집 끝내기" : "배치 편집"}
+					title={editing ? "편집 끝내기" : "배치 편집"}
+					onClick={() => setEditing((now) => !now)}
+				>
+					<svg
+						viewBox="0 0 24 24"
+						width="20"
+						height="20"
+						aria-hidden="true"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="2"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					>
+						{editing ? (
+							<path d="M5 12.5l4.5 4.5L19 7.5" />
+						) : (
+							<path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />
+						)}
+					</svg>
+				</button>
+			</header>
+			<div className="dashboard-search">
+				<SearchBox />
+			</div>
+			{editing && (
+				<form
+					className="dashboard-add"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (definitionToAdd !== undefined) dashboard.add(definitionToAdd);
+					}}
+				>
+					<select
+						aria-label="추가할 위젯"
+						value={toAdd}
+						onChange={(event) => setToAdd(event.target.value)}
+					>
+						{widgetDefinitions.map((definition) => (
+							<option key={definition.type} value={definition.type}>
+								{definition.title}
+							</option>
+						))}
+					</select>
+					<button type="submit">위젯 추가</button>
+					<span>
+						제목 줄을 끌어 옮기고 오른쪽 아래 모서리로 크기를 바꿉니다.
+						키보드로는 ‘조정’ 버튼에서 방향키로 옮기고 Shift+방향키로 크기를
+						바꿉니다. 삭제는 배치와 위젯 설정만 지웁니다.
+					</span>
+				</form>
+			)}
+			<LayoutStatus
+				state={dashboard.state}
+				onRetry={() => void dashboard.retry()}
+			/>
+			<CacheStatus cached={cached} label="배치" />
+			{cached.data === null && cached.error === null && (
+				<p>
+					서버에 저장된 배치가 없어 기본 배치를 보여줍니다. 배치를 편집하면
+					서버에 저장합니다.
+				</p>
+			)}
+			<div ref={containerRef}>
+				{mounted && (
+					<ResponsiveGridLayout
+						width={width}
+						breakpoint={breakpoint}
+						breakpoints={BREAKPOINTS}
+						cols={COLS}
+						layouts={gridLayouts}
+						rowHeight={ROW_HEIGHT}
+						margin={[12, 12]}
+						dragConfig={{ enabled: editing, handle: ".widget-handle" }}
+						resizeConfig={{ enabled: editing }}
+						onDragStop={(items) => dashboard.setPositions(breakpoint, items)}
+						onResizeStop={(items) => dashboard.setPositions(breakpoint, items)}
+					>
+						{layout.widgets.map((widget) => (
+							<div key={widget.id} className="widget">
+								<WidgetFrame
+									widget={widget}
+									editing={editing}
+									onRemove={() => dashboard.remove(widget.id)}
+									onStep={(step) =>
+										dashboard.setPositions(
+											breakpoint,
+											stepItem(
+												gridLayouts[breakpoint] ?? [],
+												widget.id,
+												step,
+												COLS[breakpoint],
+											),
+										)
+									}
+									onConfigChange={(config) =>
+										dashboard.setConfig(widget.id, config)
+									}
+								/>
+							</div>
+						))}
+					</ResponsiveGridLayout>
+				)}
+			</div>
+		</main>
+	);
 }
 
 function LayoutStatus({ state, onRetry }: { state: LayoutSaveState; onRetry: () => void }) {
