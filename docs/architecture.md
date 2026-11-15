@@ -131,3 +131,7 @@ Windows에서 `powershell -ExecutionPolicy Bypass -File scripts/deploy.ps1`을 �
 3. `<RemoteDir>/<Binary>.new`, `<RemoteDir>/web/dist.new`로 올린 뒤 한 번의 ssh에서 교체하고 `sudo systemctl restart <Unit>`을 실행한다. 직전 웹 빌드는 `web/dist.old`에 남는다.
 
 systemd 유닛은 `WorkingDirectory=<RemoteDir>`, `ExecStart=<RemoteDir>/<Binary>`이고 비밀값은 `EnvironmentFile=<RemoteDir>/server.env`로만 주입한다. 스크립트는 `server.env`와 `dashboard.db`를 건드리지 않는다.
+
+## Google Calendar 토큰 재발급
+
+OAuth 앱이 "테스트" 상태이면 refresh token이 7일 뒤 만료되어 `/api/calendar/events`가 502를 낸다. 이때 콘솔의 Google Auth Platform > Clients에서 데스크톱 앱 클라이언트 JSON을 내려받고 `node scripts/google-calendar-auth.mjs`를 실행해 출력된 주소에서 허용하면, 스크립트가 세 변수를 ser8의 `server.env`에 ssh로 넣는다(값은 출력하지 않음). 이어서 `sudo systemctl restart dashboard`를 실행하고 내려받은 JSON은 지운다. 앱을 프로덕션으로 게시하려면 본인 소유 도메인의 홈페이지·개인정보처리방침이 필요하다.
