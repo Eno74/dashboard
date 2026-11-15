@@ -737,6 +737,133 @@ button:disabled {
   font-size: 0.68rem;
 }
 
+/* A course linked to Orca eclass is a real button. The long selector outranks the start screen's
+   `.dashboard .widget-body button:not(...)` pill so the pastel block keeps its look. */
+.dashboard .widget-body .timetable-widget .timetable-grid button.timetable-block-link {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: auto;
+  padding: 0.25rem 0.35rem;
+  border: 1px solid hsl(var(--tt-hue) 85% 82% / 0.42);
+  border-radius: 0.6rem;
+  background: hsl(var(--tt-hue) 80% 76% / 0.2);
+  color: hsl(var(--tt-hue) 90% 93%);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.dashboard .widget-body .timetable-widget .timetable-grid button.timetable-block-link:hover:not(:disabled) {
+  background: hsl(var(--tt-hue) 80% 76% / 0.32);
+  border-color: hsl(var(--tt-hue) 85% 82% / 0.7);
+}
+
+.dashboard .widget-body .timetable-widget .timetable-grid button.timetable-block-link[aria-disabled='true'] {
+  cursor: progress;
+}
+
+.dashboard .widget-body .timetable-widget .timetable-grid button.timetable-block-link[aria-busy='true'] {
+  opacity: 0.65;
+}
+
+.timetable-orca-note,
+.timetable-orca-hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: #a7b4cc;
+}
+
+.timetable-orca-note[role='alert'] {
+  color: #e8a0a0;
+}
+
+/* ---- Orca eclass connection ---- */
+
+.orca-eclass {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.orca-eclass h3,
+.orca-eclass p {
+  margin: 0;
+}
+
+.orca-eclass p {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: #c8d4ee;
+}
+
+.orca-eclass p[role='alert'] {
+  color: #e8a0a0;
+}
+
+.orca-eclass-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.orca-eclass-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.orca-eclass-row,
+.orca-eclass-row label {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.3rem 0.6rem;
+  align-items: center;
+  min-width: 0;
+}
+
+.orca-eclass-row {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid #dbe8ff1f;
+  border-radius: 1rem;
+  background: #ffffff08;
+  font-size: 0.8rem;
+}
+
+.orca-eclass-course {
+  min-width: 0;
+  font-weight: 600;
+  color: #e6ecf5;
+}
+
+.orca-eclass-state {
+  color: #a7b4cc;
+}
+
+.orca-eclass-row select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #dbe8ff26;
+  border-radius: 0.6rem;
+  color: #e6ecf5;
+}
+
+.timetable-block-link:focus-visible,
+.orca-eclass button:focus-visible,
+.orca-eclass select:focus-visible {
+  outline: 2px solid #9fb4dc;
+  outline-offset: 2px;
+}
+
 .timetable-grid-untimed ul {
   margin: 0;
   padding-left: 1.1rem;
@@ -1138,4 +1265,79 @@ button:disabled {
 }
 .calendar-month-detail h3 {
   margin-top: 0.4rem;
+}
+
+/* ---- meals widget ---- */
+.meal-widget {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+}
+.meal-dorms,
+.meal-days {
+  display: flex;
+  gap: 0.3rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.meal-dorms .meal-dorm,
+.meal-days .meal-day {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 0.3rem;
+}
+.meal-days .meal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+}
+.meal-day-number {
+  font-size: 0.75em;
+  opacity: 0.75;
+}
+.meal-days .meal-day.is-today {
+  border-color: color-mix(in srgb, var(--widget-accent, #f6c177) 70%, transparent);
+}
+.meal-dorms .meal-dorm[aria-pressed='true'],
+.meal-days .meal-day[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--widget-accent, #f6c177) 22%, transparent);
+  border-color: color-mix(in srgb, var(--widget-accent, #f6c177) 60%, transparent);
+}
+.meal-week {
+  margin: 0;
+  font-weight: 600;
+}
+.meal-sections {
+  flex: 1 1 0;
+  min-height: 3rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.meal-section {
+  padding: 0.3rem 0.5rem;
+  border-left: 3px solid transparent;
+  border-radius: 4px;
+}
+.meal-section.is-current {
+  border-left-color: var(--widget-accent, #f6c177);
+  background: color-mix(in srgb, var(--widget-accent, #f6c177) 12%, transparent);
+}
+.meal-section h3 {
+  margin: 0 0 0.15rem;
+  font-size: 0.85em;
+}
+.meal-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.meal-empty {
+  margin: 0;
+  opacity: 0.6;
 }

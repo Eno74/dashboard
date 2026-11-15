@@ -295,11 +295,6 @@
   padding-right: .6rem;
 }
 .dashboard-bar .dashboard-add-pill select option { color: #111c32; background: #fff; }
-.dashboard-hint {
-  margin: .6rem 0 0;
-  font-size: .85rem;
-  color: #a7a4bd;
-}
 .portal-returning .widget { overflow: visible; }
 .portal-returning { pointer-events: none; }
 .portal-returning .dashboard-bar { opacity: 0; }
@@ -342,6 +337,7 @@
 .dashboard .widget-frame[data-type='school'] { --widget-accent: #c9a2ff; }
 .dashboard .widget-frame[data-type='calendar'] { --widget-accent: #ff9aa8; }
 .dashboard .widget-frame[data-type='calendar-month'] { --widget-accent: #ffb07c; }
+.dashboard .widget-frame[data-type='meals'] { --widget-accent: #f6c177; }
 .dashboard .widget-frame:has(.widget-handle) {
   border-style: dashed;
   border-color: color-mix(in srgb, var(--widget-accent) 45%, transparent);
@@ -395,6 +391,9 @@
   transition: background .15s, border-color .15s;
 }
 .dashboard .widget-head button:hover { background: #ff9aa82e; border-color: #ff9aa880; }
+/* The delete pill only appears while editing; negative block margins keep it from
+   making the header taller, so titles do not shift when editing starts. */
+.dashboard .widget-head > button { margin-block: -.375rem; }
 .dashboard .widget-body input:not([type='checkbox']):not([type='radio']),
 .dashboard .widget-body textarea {
   border-radius: .6rem;

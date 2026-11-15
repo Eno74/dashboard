@@ -3,6 +3,7 @@ import type {
   CalendarEvent,
   CalendarView,
   DashboardLayout,
+  DormMenu,
   GeoLocation,
   Link,
   MemoSection,
@@ -54,6 +55,7 @@ export const caches = {
   timetable: defineCache<Timetable>('timetable'),
   weather: defineCache<Weather>('weather'),
   calendar: defineCache<CalendarEvent[]>('calendar'),
+  meals: defineCache<DormMenu>('meals'),
 };
 
 // ---- settings ----

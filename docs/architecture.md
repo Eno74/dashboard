@@ -26,14 +26,16 @@ flowchart LR
 - 홈페이지는 캐시를 먼저 표시하고 서버 리소스를 독립적으로 갱신한다. 저장 실패는 성공으로 표시하지 않는다.
 - 서비스 워커는 정적 앱을 캐시하며 API 응답과 개인정보를 가로채지 않는다. 최초 방문은 서버 연결이 필요하다.
 - WebGL2는 탭이 숨겨지면 정지하며 동작 줄이기 설정을 따른다. 일반 웹페이지는 Firefox 기본 검색엔진 API에 접근할 수 없다.
-- 일반 웹페이지의 교차 출처 제한 때문에 eclass와 FOR-S는 로그인된 실제 조회 응답과 부작용을 확인하기 전까지 미연동이다. 비밀번호·쿠키를 추출하거나 서버로 전송하지 않는다.
+- eclass 자료 수집·FOR-S 서버 직접 연동은 미구현이다. 시간표의 eclass 강의실 이동만 로컬 Orca 연결 프로그램을 통해 제공한다. 비밀번호·쿠키를 추출하거나 서버로 전송하지 않는다.
 - Google Calendar 연동은 서비스 배포 후 추가한다.
 
 자체 서버의 메모·링크 저장과 FOR-S 결과 저장은 허용한다. **외부 시스템에 대한 조회 전용**이라는 제한과 구분한다.
 
 ## 3. 모듈과 연동 격리
 
-`web/`은 홈페이지, 위젯, 브라우저 저장소 및 독립 서버·날씨 source를 포함한다. `cmd/server/`는 기존 API와 정적 파일을 제공한다. eclass와 FOR-S는 확인된 읽기 전용 경로가 생기기 전까지 구현하지 않는다.
+`web/`은 홈페이지, 위젯, 브라우저 저장소 및 독립 서버·날씨 source를 포함한다. `cmd/server/`는 기존 API와 정적 파일을 제공한다. FOR-S 저장 HTML은 브라우저에서 파싱한다. eclass 강의실 이동은 `scripts/orca-eclass-bridge.mjs`를 실행한 PC에서만 지원하며, 브라우저 → localhost 연결 프로그램 → Orca CLI → 로그인된 eclass 탭 순으로 동작한다. 학교 로그인 세션은 Orca 안에 유지한다.
+
+로컬 연결 프로그램은 `127.0.0.1:18743`에만 바인드하고 허용된 대시보드 Origin·로컬 Host·JSON 요청을 검사한다. `POST /courses`는 같은 작업공간의 eclass 탭에서 정규 과목 ID·이름·학기를 읽고, `POST /open`은 이전에 조회한 ID만 학교의 `eclassRoom` 동작으로 연다. 웹은 연결을 명시적으로 요청할 때만 과목 목록을 가져온다. CLI 호출은 쉘 문자열이 아닌 인자 배열로 실행하며 브라우저 조작은 직렬화한다. 학기별 과목명→ID 매핑은 기존 위젯의 불투명 config에 저장하므로 시간표 데이터·DB 스키마는 바꾸지 않는다. localhost 연결은 PC 전용 임시 기능이며 정식 학교 API나 모바일 연동을 대체하지 않는다.
 
 - 로그인 페이지가 HTTP 200으로 와도 정상 빈 데이터로 취급하지 않는다. 응답 형식 변경·필수 필드 누락도 수집 실패다.
 - 외부 조회가 메시지 읽음·출석 같은 상태를 바꾸는지 확인하고, 상태를 바꾸는 요청은 사용하지 않는다.
@@ -70,6 +72,7 @@ Todo, 링크, 메모, 배치와 시간표는 SQLite를 사용한다. 채팅은 �
 | GET | `/api/timetable/{semester}` | 없음 | 200 `TimetableEntry[]`, 미저장 학기도 빈 배열 |
 | PUT | `/api/timetable/{semester}` | `TimetableEntry[]` | 204, 해당 학기만 전체 교체 |
 | GET | `/api/calendar/events?days=14` | `days` 1~60(기본 14) | 200 `CalendarEvent[]`, 시작 시각 순, 반복 일정은 인스턴스로 펼침. 자격 증명 환경변수가 없으면 503, 상위 실패 502, `days` 오류 400 |
+| GET | `/api/meals?dorm=kb` | `dorm`은 `kb`·`sunglim`·`surim`(기본 `kb`) | 200 `DormMenu`, 생활관 사이트(`/livng/dining/?foodtype=`)의 이번 주 식단. 서버가 학사별로 30분 캐시한다. `dorm` 오류 400, 상위 실패·구조 변경(식단 행 없음) 502 |
 | POST | `/api/chat` | `{messages: [{role, content}], reasoning_effort?}` | 200 `{reply}` |
 
 `/`은 홈페이지를 제공하며 미구현 `/api/*`는 404다. Todo 오류는 입력 400·없음 404, 채팅은 입력 400·서버 설정 오류 500·상위 실패 502다.
@@ -107,6 +110,7 @@ Todo, 링크, 메모, 배치와 시간표는 SQLite를 사용한다. 채팅은 �
 | `GOOGLE_CALENDAR_ICS_URL` | 구글 캘린더 "iCal 형식의 비공개 주소"(https, 비밀값, 읽기 전용). Google 자격 증명 셋이 모두 없을 때만 사용. 둘 다 없으면 503 |
 | `DASHBOARD_DB` | SQLite 파일 경로. 비어 있으면 작업 디렉터리의 `dashboard.db` |
 | `DASHBOARD_WEB_DIR` | 정적 웹 빌드 경로. 비어 있으면 `web/dist` |
+| `DORM_MEAL_BASE_URL` | 생활관 사이트 주소 재정의(테스트용). 비어 있으면 `https://housing.seoultech.ac.kr` |
 
 Google Calendar는 읽기 전용(`calendar.readonly`)이다. 서버가 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`·`GOOGLE_REFRESH_TOKEN`으로 access token을 받아 메모리에만 두고 `primary` 캘린더를 조회한다. Google Cloud 없이 쓰려면 `GOOGLE_CALENDAR_ICS_URL`로 비공개 iCal 주소를 읽는다(`ical.go`: 반복 일정 펼치기, 응답·주소는 로그·응답에 남기지 않음). 테스트용 주소 재정의는 `GOOGLE_TOKEN_URL`(기본 `https://oauth2.googleapis.com/token`)과 `GOOGLE_CALENDAR_BASE_URL`(기본 `https://www.googleapis.com/calendar/v3`)이다.
 
@@ -132,6 +136,15 @@ Windows에서 `powershell -ExecutionPolicy Bypass -File scripts/deploy.ps1`을 �
 3. `<RemoteDir>/<Binary>.new`, `<RemoteDir>/web/dist.new`로 올린 뒤 한 번의 ssh에서 교체하고 `sudo systemctl restart <Unit>`을 실행한다. 직전 웹 빌드는 `web/dist.old`에 남는다.
 
 systemd 유닛은 `WorkingDirectory=<RemoteDir>`, `ExecStart=<RemoteDir>/<Binary>`이고 비밀값은 `EnvironmentFile=<RemoteDir>/server.env`로만 주입한다. 스크립트는 `server.env`와 `dashboard.db`를 건드리지 않는다.
+
+## Vaultwarden
+
+비밀번호 금고는 대시보드가 아니라 ser8의 Vaultwarden이 맡고, 대시보드에는 링크 목록의 바로가기 하나만 둔다. 구성은 `scripts/vaultwarden-setup.sh` 하나로 만든다. PowerShell에는 `<` 리디렉션이 없으므로 스크립트를 `scp`로 ser8 홈에 올린 뒤 `ssh -t dashboard@ser8 "sudo bash ~/vaultwarden-setup.sh"`로 실행하고, 끝나면 복사본을 지운다.
+
+- 로그인 셸이 없는 전용 계정 `vaultwarden`의 rootless podman 컨테이너다. Quadlet 사용자 유닛 `vaultwarden.service`이고, linger를 켜서 재부팅 후 자동으로 시작한다. 이미지는 `podman-auto-update`가 갱신한다.
+- `127.0.0.1:8222`에만 바인드하고, `tailscale serve`가 `https://ser8.tail2ba958.ts.net:8443`(tailnet 전용)으로 연결한다. tailnet ACL이 8443을 본인 기기에만 열어야 한다는 전제는 '6절' 인증 결정과 같다.
+- 데이터는 `/home/vaultwarden/data`(700)에 있다. 백업은 아직 없다.
+- 가입은 첫 계정을 만든 뒤 `SIGNUPS=false`로 다시 실행해 닫았다. 초대·비밀번호 힌트·관리자 페이지(`ADMIN_TOKEN`)는 쓰지 않는다.
 
 ## Google Calendar 토큰 재발급
 

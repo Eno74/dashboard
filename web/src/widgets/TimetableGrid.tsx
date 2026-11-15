@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { TimetableEntry } from '../lib/model.ts';
+import { type CourseIds, courseIdOf } from '../lib/orcaEclass.ts';
 
 const DAY_NAMES = ['', '월', '화', '수', '목', '금', '토', '일'];
 /** Row granularity in minutes; blocks snap outward to it so they never lose time. */
@@ -74,7 +75,20 @@ function layoutDay(entries: { entry: TimetableEntry; start: number; end: number 
 }
 
 /** Weekly timetable as a time grid: hour rail on the left, one column group per day. */
-export function TimetableGrid({ entries }: { entries: readonly TimetableEntry[] }) {
+export function TimetableGrid({
+  entries,
+  courseIds,
+  onOpenCourse,
+  opening = null,
+}: {
+  entries: readonly TimetableEntry[];
+  /** Course name → eclass course id. Only courses with an id become clickable. */
+  courseIds?: CourseIds;
+  /** Called with the course name; blocks stay plain text without it. */
+  onOpenCourse?: (course: string) => void;
+  /** Course name being opened; every linked block ignores clicks meanwhile. */
+  opening?: string | null;
+}) {
   const timed: { entry: TimetableEntry; start: number; end: number }[] = [];
   const untimed: TimetableEntry[] = [];
   for (const entry of entries) {
@@ -150,20 +164,15 @@ export function TimetableGrid({ entries }: { entries: readonly TimetableEntry[] 
         {days.flatMap(({ day, placed, column }) =>
           placed.map(({ entry, start, end, lane, span }, index) => {
             const details = [entry.room, entry.professor].filter((part) => part !== '');
-            return (
-              <div
-                // biome-ignore lint/suspicious/noArrayIndexKey: entries have no id; the list is replaced as a whole
-                key={`block-${day}-${index}`}
-                className="timetable-block"
-                style={
-                  {
-                    '--tt-hue': hue(entry.course),
-                    gridColumn: `${column + lane} / span ${span}`,
-                    gridRow: `${rowOf(start)} / ${Math.max(rowOf(end), rowOf(start) + 1)}`,
-                  } as CSSProperties
-                }
-                title={`${entry.course} ${entry.start}–${entry.end}`}
-              >
+            const linked = onOpenCourse !== undefined && courseIdOf(courseIds, entry.course) !== null;
+            const className = linked ? 'timetable-block timetable-block-link' : 'timetable-block';
+            const style = {
+              '--tt-hue': hue(entry.course),
+              gridColumn: `${column + lane} / span ${span}`,
+              gridRow: `${rowOf(start)} / ${Math.max(rowOf(end), rowOf(start) + 1)}`,
+            } as CSSProperties;
+            const content = (
+              <>
                 <span className="sr-only">{DAY_NAMES[day]}요일 </span>
                 <strong className="timetable-block-course">{entry.course}</strong>
                 {/* The hour rail shows the time; screen readers still get it. */}
@@ -175,7 +184,32 @@ export function TimetableGrid({ entries }: { entries: readonly TimetableEntry[] 
                     {detail}
                   </span>
                 ))}
-              </div>
+                {linked && <span className="sr-only"> Orca eclass 강의실 열기</span>}
+              </>
+            );
+            const key = `block-${day}-${index}`;
+            if (!linked) {
+              return (
+                <div key={key} className={className} style={style} title={`${entry.course} ${entry.start}–${entry.end}`}>
+                  {content}
+                </div>
+              );
+            }
+            return (
+              <button
+                key={key}
+                type="button"
+                className={className}
+                style={style}
+                title={`${entry.course} ${entry.start}–${entry.end} · Orca eclass에서 열기`}
+                aria-busy={opening === entry.course}
+                aria-disabled={opening !== null}
+                onClick={() => {
+                  if (opening === null) onOpenCourse?.(entry.course);
+                }}
+              >
+                {content}
+              </button>
             );
           }),
         )}

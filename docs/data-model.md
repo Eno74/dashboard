@@ -63,6 +63,7 @@ Google Calendar 연동은 배포 후 추가한다. OAuth 자격 증명은 서버
 | `dashboard:cache:timetable` | `Cached<Timetable>` | 서버에서 읽은 학기 한 개. |
 | `dashboard:cache:weather` | `Cached<Weather>` | Open-Meteo 직접 조회. 위치를 바꾸면 이전 위치 캐시는 초기화한다. |
 | `dashboard:cache:weatherOrigin` | `GeoLocation \| null` | 날씨 캐시의 좌표와 설정이 일치하는지 확인한다. |
+| `dashboard:cache:meals` | `Cached<DormMenu>` | 서버가 생활관 사이트에서 읽은 한 학사의 이번 주 식단. 학사를 바꾸면 다시 받는다. |
 
 현재 Todo 캐시 키는 없다. 기존 Todo API를 보존하되, 수동 할 일 위젯을 이번 범위에서 새로 추가하지 않는다.
 
@@ -86,6 +87,8 @@ Google Calendar 연동은 배포 후 추가한다. OAuth 자격 증명은 서버
 | `CurrentWeather` | `time: string`, `temperature: number`, `weatherCode: number`, `windSpeed: number` | 관측·예보 시각은 RFC 3339, 단위는 °C·km/h, 날씨는 WMO 코드다. |
 | `DailyForecast` | `date: string`, `weatherCode: number`, `min: number`, `max: number`, `precipitationProbability: number` | 날짜별 예보. 온도 °C, 강수확률 %. |
 | `CalendarEvent` | `id: string`, `title: string`, `start: string`, `end: string`, `allDay: boolean`, `location?: string` | 일정 한 건(반복 일정은 인스턴스별). 종일이면 `start`·`end`는 `YYYY-MM-DD`(`end`는 포함하지 않는 날), 아니면 RFC 3339. 서버가 Google API에서 조회해 `GET /api/calendar/events`로 주며 SQLite에 저장하지 않는다. 브라우저 캐시 키는 `calendar`. |
+| `DormMenu` | `dorm: 'kb' \| 'sunglim' \| 'surim'`, `week: string`, `days: DormMenuDay[]` | 생활관(KB·성림·수림학사) 한 곳의 한 주 식단. `week`는 사이트 표기(예: `2026년 11월 2주`). 서버가 `GET /api/meals`로 조회해 주며 SQLite에 저장하지 않는다. 브라우저 캐시 키는 `meals`. |
+| `DormMenuDay` | `date: string`, `breakfast: string[]`, `lunch: string[]`, `dinner: string[]` | `date`는 `YYYY-MM-DD`, 월요일부터 일요일 순. 메뉴는 사이트의 쉼표 구분 항목이며 비어 있으면 `[]`. |
 
 시계·검색·블랙홀 모션에는 영속 엔티티가 필요 없다.
 

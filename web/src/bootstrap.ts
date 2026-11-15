@@ -8,6 +8,7 @@ import {
   refreshCalendar,
   refreshLayout,
   refreshLinks,
+  refreshMealsFor,
   refreshMemo,
   refreshServer,
   refreshTimetableFor,
@@ -31,6 +32,7 @@ export function startApp(): () => void {
     layout: refreshLayout,
     timetable: refreshTimetableFor,
     calendar: refreshCalendar,
+    meals: refreshMealsFor,
   });
 
   let serverAt = 0;

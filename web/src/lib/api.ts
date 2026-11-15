@@ -5,6 +5,9 @@ import { isRecord } from './guards.ts';
 import type {
   CalendarEvent,
   DashboardLayout,
+  Dorm,
+  DormMenu,
+  DormMenuDay,
   GridItem,
   Link,
   MemoSection,
@@ -272,4 +275,39 @@ export async function getCalendarEvents(days = 14): Promise<CalendarEvent[]> {
   return body.map(({ id, title, start, end, allDay, location }) =>
     location === undefined ? { id, title, start, end, allDay } : { id, title, start, end, allDay, location },
   );
+}
+
+// ---- meals ----
+
+export function isDorm(value: unknown): value is Dorm {
+  return value === 'kb' || value === 'sunglim' || value === 'surim';
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+function isDormMenuDay(value: unknown): value is DormMenuDay {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value.date) &&
+    isStringArray(value.breakfast) &&
+    isStringArray(value.lunch) &&
+    isStringArray(value.dinner)
+  );
+}
+
+/** GET /api/meals?dorm=. The server answers 502 when the dormitory page failed or had no menu. */
+export async function getMeals(dorm: Dorm): Promise<DormMenu> {
+  if (!isDorm(dorm)) throw new Error('생활관 구분이 올바르지 않습니다.');
+  const body = await readJson(await request(`/api/meals?dorm=${encodeURIComponent(dorm)}`, { headers: JSON_HEADERS }));
+  if (!isRecord(body) || body.dorm !== dorm || typeof body.week !== 'string') throw new Error(BAD_SHAPE);
+  const { days } = body;
+  if (!Array.isArray(days) || days.length !== 7 || !days.every(isDormMenuDay)) throw new Error(BAD_SHAPE);
+  return {
+    dorm,
+    week: body.week,
+    days: days.map(({ date, breakfast, lunch, dinner }) => ({ date, breakfast, lunch, dinner })),
+  };
 }

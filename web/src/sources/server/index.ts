@@ -1,7 +1,8 @@
 // Refreshes the caches of data owned by this page's server. Each resource is
 // refreshed on its own, so one failing resource cannot stop the others.
-import { getCalendarEvents, getLayout, getLinks, getMemoSections, getTimetable } from '../../lib/api.ts';
+import { getCalendarEvents, getLayout, getLinks, getMeals, getMemoSections, getTimetable } from '../../lib/api.ts';
 import { caches, refreshCache } from '../../lib/cache.ts';
+import type { Dorm } from '../../lib/model.ts';
 import type { RefreshOptions } from '../../lib/refresh.ts';
 
 export function refreshLinks(): Promise<boolean> {
@@ -31,15 +32,27 @@ export function refreshCalendar(): Promise<boolean> {
   return refreshCache(caches.calendar, () => getCalendarEvents(60));
 }
 
+/** Fetches one dormitory menu. The cache holds a single dormitory; a failure keeps whatever it held. */
+export function refreshMeals(dorm: Dorm): Promise<boolean> {
+  return refreshCache(caches.meals, () => getMeals(dorm));
+}
+
+/** The refresher registered for the 'meals' target: the requested dormitory, else the cached one, else 'kb'. */
+export function refreshMealsFor(options: RefreshOptions): Promise<boolean> {
+  return refreshMeals(options.dorm ?? caches.meals.get().data?.dorm ?? 'kb');
+}
+
 /** Refresh of everything the server owns. Independent: one failure does not affect the rest. */
 export async function refreshServer(): Promise<void> {
   const semester = caches.timetable.get().data?.semester;
+  const dorm = caches.meals.get().data?.dorm;
   await Promise.allSettled([
     refreshLinks(),
     refreshMemo(),
     refreshLayout(),
     refreshCalendar(),
     ...(semester === undefined ? [] : [refreshTimetable(semester)]),
+    ...(dorm === undefined ? [] : [refreshMeals(dorm)]),
   ]);
 }
 

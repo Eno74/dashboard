@@ -138,11 +138,6 @@ export function Dashboard() {
           </form>
         )}
       </header>
-      {editing && (
-        <p className="dashboard-hint">
-          제목 줄을 끌어 옮기고 오른쪽 아래 모서리로 크기를 바꿉니다. 삭제는 배치와 위젯 설정만 지웁니다.
-        </p>
-      )}
       <div className="dashboard-search">
         <SearchBox />
       </div>

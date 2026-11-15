@@ -116,3 +116,23 @@ export interface CalendarEvent {
   allDay: boolean;
   location?: string;
 }
+
+/** Dormitory restaurant of SeoulTech housing (foodtype on housing.seoultech.ac.kr). */
+export type Dorm = 'kb' | 'sunglim' | 'surim';
+
+/** One week of a dormitory menu, scraped by the server from the housing site. */
+export interface DormMenu {
+  dorm: Dorm;
+  /** Heading as the site shows it, e.g. '2026년 11월 2주'. */
+  week: string;
+  /** Monday to Sunday in order; a meal the site leaves empty is []. */
+  days: DormMenuDay[];
+}
+
+export interface DormMenuDay {
+  /** 'YYYY-MM-DD' */
+  date: string;
+  breakfast: string[];
+  lunch: string[];
+  dinner: string[];
+}

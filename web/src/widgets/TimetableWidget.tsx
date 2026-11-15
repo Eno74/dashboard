@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { isSemester } from '../lib/api.ts';
 import { caches } from '../lib/cache.ts';
+import { courseIdOf, openEclassCourse, readCourseIds, withCourseIds } from '../lib/orcaEclass.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus, LastUpdated, RefreshButton } from './CacheStatus.tsx';
+import { OrcaEclassConnection } from './OrcaEclassConnection.tsx';
 import { TimetableEditor } from './TimetableEditor.tsx';
 import { TimetableGrid } from './TimetableGrid.tsx';
 import { TimetableImport } from './TimetableImport.tsx';
@@ -25,6 +27,43 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
   const [editing, setEditing] = useState(false);
   // Never expose another semester's singleton cache as the current editable timetable.
   const data = cached.data?.semester === semester ? cached.data : null;
+  const courseIds = readCourseIds(instance.config, semester);
+  const courseNames = [...new Set((data?.entries ?? []).map((entry) => entry.course).filter((name) => name !== ''))];
+  const unlinked = courseNames.filter((name) => courseIdOf(courseIds, name) === null);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [openNote, setOpenNote] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
+  const openingNow = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // A message about another semester's course must not linger.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the semester changes
+  useEffect(() => setOpenNote(null), [semester]);
+
+  async function openCourse(course: string) {
+    const id = courseIdOf(courseIds, course);
+    if (id === null || openingNow.current) return;
+    openingNow.current = true;
+    setOpening(course);
+    setOpenNote(null);
+    try {
+      await openEclassCourse(id);
+      if (mounted.current) setOpenNote({ kind: 'info', text: `Orca eclass에서 '${course}' 강의실을 열었습니다.` });
+    } catch (err) {
+      if (mounted.current) {
+        setOpenNote({ kind: 'error', text: err instanceof Error ? err.message : '강의실을 열지 못했습니다.' });
+      }
+    } finally {
+      openingNow.current = false;
+      if (mounted.current) setOpening(null);
+    }
+  }
 
   useEffect(() => {
     if (semester !== null) void requestRefresh('timetable', { semester });
@@ -55,12 +94,21 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
             setEditing(false);
           }} />
           {data !== null && semester !== null ? (
-            <TimetableEditor
-              key={semester}
-              semester={semester}
-              entries={data.entries}
-              onSaved={() => setEditing(false)}
-            />
+            <>
+              <TimetableEditor
+                key={semester}
+                semester={semester}
+                entries={data.entries}
+                onSaved={() => setEditing(false)}
+              />
+              <OrcaEclassConnection
+                key={`orca-${semester}`}
+                semester={semester}
+                courseNames={courseNames}
+                saved={courseIds}
+                onSave={(ids) => onConfigChange(withCourseIds(instance.config, semester, ids))}
+              />
+            </>
           ) : (
             <p>수강신청확인서를 가져온 뒤 과목을 수정할 수 있습니다.</p>
           )}
@@ -72,7 +120,26 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
       ) : data.entries.length === 0 ? (
         <p>저장된 과목이 없습니다. 연필을 눌러 과목을 추가하거나 HTML을 가져오세요.</p>
       ) : (
-        <TimetableGrid entries={data.entries} />
+        <>
+          <TimetableGrid
+            entries={data.entries}
+            courseIds={courseIds}
+            onOpenCourse={(course) => void openCourse(course)}
+            opening={opening}
+          />
+          {openNote !== null && (
+            <p className="timetable-orca-note" role={openNote.kind === 'error' ? 'alert' : 'status'}>
+              {openNote.text}
+            </p>
+          )}
+          {unlinked.length > 0 && (
+            <p className="timetable-orca-hint">
+              {unlinked.length === courseNames.length
+                ? '과목을 눌러 Orca eclass 강의실을 열려면 연필의 "Orca eclass 연결"에서 과목을 연결하세요.'
+                : `Orca eclass에 연결되지 않은 과목(${unlinked.length}개)은 눌러도 열리지 않습니다. 연필의 "Orca eclass 연결"에서 연결하세요.`}
+            </p>
+          )}
+        </>
       )}
       <CacheStatus cached={cached} label="시간표" />
       {semester !== null && (

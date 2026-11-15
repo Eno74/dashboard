@@ -7,6 +7,7 @@ import type { DashboardLayout, WidgetInstance } from '../lib/model.ts';
 import { CalendarMonthWidget } from './CalendarMonthWidget.tsx';
 import { CalendarWidget } from './CalendarWidget.tsx';
 import { LinksWidget } from './LinksWidget.tsx';
+import { MealWidget } from './MealWidget.tsx';
 import { MemoWidget } from './MemoWidget.tsx';
 import { SchoolWidget } from './SchoolWidget.tsx';
 import { TimetableWidget } from './TimetableWidget.tsx';
@@ -42,6 +43,7 @@ export const widgetDefinitions: readonly WidgetDefinition[] = [
     defaultSize: { w: 5, h: 8 },
     minSize: { w: 4, h: 6 },
   },
+  { type: 'meals', title: '식단', component: MealWidget, defaultSize: { w: 4, h: 7 }, minSize: { w: 3, h: 4 } },
 ];
 
 const FALLBACK_SIZE: Size = { w: 4, h: 4 };
