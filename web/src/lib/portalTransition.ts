@@ -1,8 +1,15 @@
 import { useLayoutEffect, type RefObject } from 'react';
 import { START_HASH } from './route.ts';
 
-let portal: { x: number; y: number; width: number; height: number; at: number } | null = null;
-let returning = false;
+interface SearchBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+let portal: (SearchBounds & { at: number }) | null = null;
+let returning: SearchBounds | null = null;
 /** How much larger than its resting size the search is while the camera pulls back. */
 const SEARCH_ENLARGE = 1.18;
 /** One widget's flight between its place and the search box, both directions (1.3x the original 780ms / 90ms). */
@@ -134,7 +141,7 @@ export async function returnThroughSearch(search: HTMLFormElement, signal: Abort
     ], { duration: receded + 600, fill: 'forwards' }));
     await Promise.all(animations.map((animation) => animation.finished));
     if (!signal.aborted) {
-      returning = true;
+      returning = destination;
       location.hash = START_HASH;
     }
   } catch {
@@ -176,12 +183,16 @@ export function useStartReturn(): void {
         easing: 'cubic-bezier(.55, 0, .25, 1)',
       }));
     }
-    // The search arrives enlarged and shrinks while the start elements fly in.
+    // Continue from the dashboard flight's actual endpoint. After a reload or
+    // resize it need not equal the newly laid-out start search's resting bounds.
+    const from = returning;
     animations.push(search.animate([
-      { transform: `scale(${SEARCH_ENLARGE})` },
-      { transform: 'scale(1)' },
+      {
+        transform: `translate(${from.x - x}px, ${from.y - y}px) scale(${from.width / rect.width * SEARCH_ENLARGE}, ${from.height / rect.height * SEARCH_ENLARGE})`,
+      },
+      { transform: 'translate(0, 0) scale(1)' },
     ], { duration: 950, easing: 'cubic-bezier(.55, 0, .25, 1)' }));
-    void Promise.all(animations.map((animation) => animation.finished)).then(() => { returning = false; }, () => {});
+    void Promise.all(animations.map((animation) => animation.finished)).then(() => { returning = null; }, () => {});
     return () => { for (const animation of animations) animation.cancel(); };
   }, []);
 }
