@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { type LayoutItem, ResponsiveGridLayout, useContainerWidth, verticalCompactor } from 'react-grid-layout';
+import { calcGridColWidth, calcGridItemWHPx } from 'react-grid-layout/core';
 import { BREAKPOINTS, breakpointFor, COLS } from '../lib/layout.ts';
 import type { WidgetInstance } from '../lib/model.ts';
 import { useWidgetEntrance } from '../lib/portalTransition.ts';
@@ -12,6 +13,7 @@ import { type GridStep, stepItem } from './keyboardLayout.ts';
 import { type LayoutSaveState, useDashboardLayout } from './useDashboardLayout.ts';
 
 const ROW_HEIGHT = 48;
+const MARGIN = [12, 12] as const;
 
 // Dashboard view, opened from the start screen.
 export function Dashboard() {
@@ -20,6 +22,19 @@ export function Dashboard() {
   const [toAdd, setToAdd] = useState(widgetDefinitions[0]?.type ?? '');
   const { width, containerRef, mounted } = useContainerWidth();
   const breakpoint = breakpointFor(width);
+  // While resizing, the grid item follows the pointer but the result snaps to
+  // grid cells; the frame is drawn at the snapped size so it matches the outline.
+  const [resized, setResized] = useState<{ i: string; w: number; h: number } | null>(null);
+  const trackResize = (_layout: unknown, _old: unknown, item: LayoutItem | null) =>
+    setResized(item === null ? null : { i: item.i, w: item.w, h: item.h });
+  const colWidth = calcGridColWidth({
+    margin: MARGIN,
+    containerPadding: MARGIN,
+    containerWidth: width,
+    cols: COLS[breakpoint],
+    rowHeight: ROW_HEIGHT,
+    maxRows: Number.POSITIVE_INFINITY,
+  });
   const { cached, layout } = dashboard;
   useWidgetEntrance(containerRef, mounted);
 
@@ -118,17 +133,30 @@ export function Dashboard() {
             cols={COLS}
             layouts={gridLayouts}
             rowHeight={ROW_HEIGHT}
-            margin={[12, 12]}
+            margin={MARGIN}
             dragConfig={{ enabled: editing, handle: '.widget-handle' }}
             resizeConfig={{ enabled: editing }}
             onDragStop={(items) => dashboard.setPositions(breakpoint, items)}
-            onResizeStop={(items) => dashboard.setPositions(breakpoint, items)}
+            onResizeStart={trackResize}
+            onResize={trackResize}
+            onResizeStop={(items) => {
+              setResized(null);
+              dashboard.setPositions(breakpoint, items);
+            }}
           >
             {layout.widgets.map((widget) => (
               <div key={widget.id} className="widget">
                 <WidgetFrame
                   widget={widget}
                   editing={editing}
+                  size={
+                    resized?.i === widget.id
+                      ? {
+                          width: calcGridItemWHPx(resized.w, colWidth, MARGIN[0]),
+                          height: calcGridItemWHPx(resized.h, ROW_HEIGHT, MARGIN[1]),
+                        }
+                      : undefined
+                  }
                   onRemove={() => dashboard.remove(widget.id)}
                   onStep={(step) =>
                     dashboard.setPositions(
@@ -168,18 +196,20 @@ function LayoutStatus({ state, onRetry }: { state: LayoutSaveState; onRetry: () 
 interface FrameProps {
   widget: WidgetInstance;
   editing: boolean;
+  /** Pixel size to draw at instead of filling the grid item (during a resize). */
+  size: { width: number; height: number } | undefined;
   onRemove: () => void;
   onStep: (step: GridStep) => void;
   onConfigChange: (config: Record<string, unknown>) => void;
 }
 
-function WidgetFrame({ widget, editing, onRemove, onStep, onConfigChange }: FrameProps) {
+function WidgetFrame({ widget, editing, size, onRemove, onStep, onConfigChange }: FrameProps) {
   const definition = findWidget(widget.type);
   const Content = definition?.component;
   const title = definition?.title ?? widget.type;
 
   return (
-    <article className="widget-frame" aria-label={title}>
+    <article className="widget-frame" style={size} aria-label={title}>
       <header className="widget-head">
         <h2 className={editing ? 'widget-handle' : undefined}>{title}</h2>
         {editing && (

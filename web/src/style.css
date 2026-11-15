@@ -312,6 +312,11 @@ button:disabled {
   overflow: hidden;
 }
 
+/* The frame is drawn at the snapped size, which can exceed the item mid-resize. */
+.widget.resizing {
+  overflow: visible;
+}
+
 .widget-frame {
   display: flex;
   flex-direction: column;
