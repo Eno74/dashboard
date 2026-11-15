@@ -53,9 +53,9 @@ export function useWidgetEntrance(container: RefObject<HTMLDivElement | null>, m
       const dx = launchX - (rect.left + rect.width / 2);
       const dy = launchY - (rect.top + rect.height / 2);
       animations.push(frame.animate([
-        { transform: `translate(${dx}px, ${dy}px) scale(.06)`, opacity: 0, filter: 'blur(8px)' },
-        { opacity: 1, filter: 'blur(0px)', offset: .65 },
-        { transform: 'translate(0, 0) scale(1)', opacity: 1, filter: 'blur(0px)' },
+        { transform: `translate(${dx}px, ${dy}px) scale(.06)`, opacity: 0 },
+        { opacity: 1, offset: .65 },
+        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
       ], { duration: 780, delay: 500 + Math.min(index, 8) * 90, easing: 'cubic-bezier(.16, 1, .3, 1)', fill: 'backwards' }));
     }
     void Promise.all(animations.map((animation) => animation.finished.catch(() => {})))
