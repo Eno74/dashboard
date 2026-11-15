@@ -1,0 +1,47 @@
+---
+name: deploy
+description: dashboard를 ser8에 배포할 때 사용. 사전 점검, scripts/deploy.ps1 실행, 배포 후 확인 절차.
+---
+
+# ser8 배포
+
+배포는 사용자가 요청할 때만 한다. 커밋·푸시도 요청이 있을 때만 한다(배포와 별개).
+
+## 사전 점검
+
+1. 변경 범위에 맞는 검증을 통과했는지 확인한다.
+   - `web/` 변경: `web-verify` skill의 네 가지.
+   - `cmd/server/` 변경: `gofmt -l .`(빈 출력), `go vet ./...`, `go test ./...`.
+2. `git status --short`로 배포될 작업 트리 상태를 사용자에게 알린다. 스크립트는 **커밋 여부와 관계없이 현재 작업 트리**를 빌드한다.
+3. 비밀값은 다루지 않는다. 스크립트는 `.env`를 읽거나 올리지 않고, ser8의 `server.env`·`dashboard.db`를 건드리지 않는다.
+
+## 실행
+
+Windows PowerShell에서 저장소 루트 기준:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/deploy.ps1
+# PowerShell 7: pwsh -File scripts/deploy.ps1
+```
+
+기본 인자(`docs/architecture.md` '배포' 절과 같음):
+`-SshHost dashboard@ser8 -RemoteDir /home/dashboard/dashboard-web-sZSNs3WV -Binary dashboard-web-ser8-linux-amd64 -Unit dashboard -GoArch amd64`
+
+스크립트 순서:
+1. `npm --prefix web run build` → `web/dist`
+2. `GOOS=linux CGO_ENABLED=0 go build ./cmd/server` (SQLite 드라이버가 순수 Go라 교차 빌드 가능)
+3. `<Binary>.new`, `web/dist.new`로 업로드 → ssh 한 번으로 교체 → `sudo -n systemctl restart dashboard` → `systemctl is-active`
+
+중간 단계가 실패하면 스크립트가 예외로 멈추고, 실행 중인 버전은 그대로다.
+
+## 배포 후
+
+- 성공 출력: `deployed to dashboard@ser8:<RemoteDir> (dashboard restarted)`.
+- 확인 주소: `https://ser8.tail2ba958.ts.net` (tailnet 내부). 정적 앱은 서비스 워커가 캐시하므로 새로고침 두 번 또는 강력 새로고침이 필요할 수 있다.
+- 웹을 되돌려야 하면 직전 빌드가 ser8의 `<RemoteDir>/web/dist.old`에 남아 있다. 서버 바이너리 이전 버전은 남지 않는다.
+
+## 문제
+
+- ssh/scp 실패: tailnet 연결과 `ssh dashboard@ser8` 키 인증을 먼저 확인한다.
+- `systemctl is-active` 실패: 사용자에게 `journalctl -u dashboard -n 50` 확인을 요청한다. 로그에 비밀값이 섞일 수 있으니 출력 전체를 보고에 붙이지 않는다.
+- 캘린더 502: refresh token 만료일 수 있다. `docs/architecture.md`의 'Google Calendar 토큰 재발급' 절을 따른다.
