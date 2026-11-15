@@ -6,8 +6,8 @@
 
 | 항목 | 확인한 현재 상태 / 설계와의 구분 |
 |---|---|
-| 서버 | `main.go`에 Todo, 링크, 메모, 배치, 시간표와 채팅 라우트가 있다. `net/http`, 단일 `package main`, 고정 바인드 `100.88.225.5:8090`이다. |
-| 영속화 | Todo, 링크, 메모, 배치와 시간표는 embed된 `schema.sql`을 적용한 SQLite에 저장한다. DB 경로는 `DASHBOARD_DB`, 기본값은 작업 디렉터리의 `dashboard.db`다. |
+| 서버 | `main.go`에 Todo, 링크, 메모, 시간표, 일정, 식단과 채팅 라우트가 있다. `net/http`, 단일 `package main`, 고정 바인드 `100.88.225.5:8090`이다. |
+| 영속화 | Todo, 링크, 메모와 시간표는 embed된 `schema.sql`을 적용한 SQLite에 저장한다. 대시보드 배치는 기기별 브라우저 저장소에 둔다. DB 경로는 `DASHBOARD_DB`, 기본값은 작업 디렉터리의 `dashboard.db`다. |
 | 웹 | 일반 홈페이지의 시작화면과 대시보드가 브라우저 캐시를 사용한다. 학교 연동은 아직 검증되지 않았다. |
 | 스택 | Vite·React·react-grid-layout·TypeScript·Vitest와 Go SQLite 드라이버를 사용한다. |
 | 운영 | `scripts/deploy.ps1`로 ser8에 배포한다('배포' 절). 접근 통제는 tailnet ACL에 맡긴다(6절). |
@@ -26,6 +26,7 @@ flowchart LR
 - 홈페이지는 캐시를 먼저 표시하고 서버 리소스를 독립적으로 갱신한다. 저장 실패는 성공으로 표시하지 않는다.
 - 서비스 워커는 정적 앱을 캐시하며 API 응답과 개인정보를 가로채지 않는다. 최초 방문은 서버 연결이 필요하다.
 - WebGL2는 탭이 숨겨지면 정지하며 동작 줄이기 설정을 따른다. 일반 웹페이지는 Firefox 기본 검색엔진 API에 접근할 수 없다.
+- 대시보드에서 시작화면으로 복귀할 때 검색바의 최종 도착 좌표·크기를 다음 화면의 첫 애니메이션 프레임에 전달한다. 새로고침으로 진입 좌표가 사라지거나 화면 크기가 바뀌어도, 새 시작화면의 실제 배치로 연속해서 이동한다.
 - eclass 자료 수집·FOR-S 서버 직접 연동은 미구현이다. 시간표의 eclass 강의실 이동만 로컬 Orca 연결 프로그램을 통해 제공한다. 비밀번호·쿠키를 추출하거나 서버로 전송하지 않는다.
 - Google Calendar 연동은 서비스 배포 후 추가한다.
 
@@ -53,7 +54,7 @@ SQLite 스키마에 `oauth_tokens`는 포함하지 않는다. DB·상위 API가 
 
 ### 구현된 서버 API
 
-Todo, 링크, 메모, 배치와 시간표는 SQLite를 사용한다. 채팅은 기존 기능으로 보존한다.
+Todo, 링크, 메모와 시간표는 SQLite를 사용한다. 대시보드 배치 API는 없다(배치는 기기별 브라우저 저장소). 채팅은 기존 기능으로 보존한다.
 
 | 메서드 | 경로 | 요청 | 응답 |
 |---|---|---|---|
@@ -67,18 +68,18 @@ Todo, 링크, 메모, 배치와 시간표는 SQLite를 사용한다. 채팅은 �
 | POST | `/api/memo/sections` | `{name}` | 201 `MemoSection`, 빈 본문으로 맨 뒤에 추가 |
 | PATCH | `/api/memo/sections/{id}` | `{name?, body?, position?}` | 200 `MemoSection`, 순서 변경도 원자적으로 반영 |
 | DELETE | `/api/memo/sections/{id}` | 없음 | 204 |
-| GET | `/api/layout` | 없음 | 200 `DashboardLayout`, 미저장 상태는 404 |
-| PUT | `/api/layout` | `DashboardLayout` | 204, 문서 전체 교체 |
+| GET | `/api/timetable` | 없음 | 200 `string[]`, 저장된 수업이 있는 학기 목록을 최신 학기부터 반환. 내용은 변경하지 않음 |
 | GET | `/api/timetable/{semester}` | 없음 | 200 `TimetableEntry[]`, 미저장 학기도 빈 배열 |
 | PUT | `/api/timetable/{semester}` | `TimetableEntry[]` | 204, 해당 학기만 전체 교체 |
-| GET | `/api/calendar/events?days=14` | `days` 1~60(기본 14) | 200 `CalendarEvent[]`, 시작 시각 순, 반복 일정은 인스턴스로 펼침. 자격 증명 환경변수가 없으면 503, 상위 실패 502, `days` 오류 400 |
+| GET | `/api/calendar/events?days=14` | `days` 1~60(기본 14) | 200 `CalendarEvent[]`, 서울 날짜별 종일 일정 우선·시간 일정은 실제 시작 시각 순. 반복 일정은 인스턴스로 펼침. 미설정 503, 상위 실패 502, `days` 오류 400 |
 | GET | `/api/meals?dorm=kb` | `dorm`은 `kb`·`sunglim`·`surim`(기본 `kb`) | 200 `DormMenu`, 생활관 사이트(`/livng/dining/?foodtype=`)의 이번 주 식단. 서버가 학사별로 30분 캐시한다. `dorm` 오류 400, 상위 실패·구조 변경(식단 행 없음) 502 |
 | POST | `/api/chat` | `{messages: [{role, content}], reasoning_effort?}` | 200 `{reply}` |
 
-`/`은 홈페이지를 제공하며 미구현 `/api/*`는 404다. Todo 오류는 입력 400·없음 404, 채팅은 입력 400·서버 설정 오류 500·상위 실패 502다.
+`/`은 홈페이지를 제공하며 미구현 `/api/*`는 404다. 제거된 `/api/layout`은 410 Gone으로 응답해 구버전 탭이 이를 정상 빈 배치로 해석하지 않게 한다. 배치 읽기·쓰기 기능은 제공하지 않는다. Todo 입력은 본문 1MiB 제한을 포함해 오류 시 400, 없음 404다. 채팅은 입력 400·서버 설정 오류 500·상위 실패 502다.
 
 
 - 수집 실패와 달리 검증된 빈 시간표 저장은 유효하다. 단순한 기본값으로 서버는 미저장 학기와 저장된 빈 학기를 구분하지 않고 `[]`를 반환한다. 별도 학기 상태 테이블은 만들지 않으며, 수집 실패는 배열이 아니라 오류로 전달한다.
+- `GET /api/timetable` 목록에서 고르는 동작은 브라우저의 표시 학기만 바꾸며, 시간표를 PUT하거나 재가져오지 않는다. 현재 스키마는 미저장 학기와 빈 학기를 구분하지 않으므로 수업을 모두 지운 학기는 목록에서 빠진다.
 - JSON 성공 응답은 `Content-Type: application/json`과 `json.NewEncoder`를 사용한다. 오류는 `http.Error`로 입력 400, 리소스 없음 404, 상위 실패 502를 반환한다.
 - 외부 응답 원문을 클라이언트나 로그에 전달하지 않는다. 로그에는 비밀값·개인정보를 제거한 진단 정보만 남긴다.
 - Google connect/callback·토큰 조회/저장 API, eclass 제출·발송 API, Calendar 쓰기 API는 이 설계에 없다.
@@ -101,7 +102,7 @@ Todo, 링크, 메모, 배치와 시간표는 SQLite를 사용한다. 채팅은 �
 
 - 서버와 홈페이지는 같은 출처를 사용한다. 학교 사이트는 CORS 및 세션 정책을 별도 확인해야 한다.
 - 개인 데이터는 브라우저 저장소와 SQLite에 저장되므로 OS·브라우저 프로필 접근 통제에 의존한다.
-- README의 접속 목표는 `tailscale serve` HTTPS다. 이는 **계획**이지 현재 서비스 확인 결과가 아니다. 현재 고정 바인드를 바꾸거나 serve를 구성하지 않는다.
+- 접속은 `tailscale serve` HTTPS(`https://ser8.tail2ba958.ts.net`)로 운영 중이다. 고정 바인드 `100.88.225.5:8090`과 serve 구성은 서로 의존하므로 함께 확인하고 임의로 바꾸지 않는다.
 
 | 환경변수 | 상태·역할 |
 |---|---|
@@ -116,14 +117,15 @@ Google Calendar는 읽기 전용(`calendar.readonly`)이다. 서버가 `GOOGLE_C
 
 현재 코드에는 애플리케이션 인증·인가 미들웨어가 없다. 2026-11-15 검토 결과, 본인 tailnet 기기만 접근하는 동안에는 앱 자체 인증을 두지 않고 tailnet ACL로 접근을 통제하기로 했다. Tailscale IP 바인드 자체는 사용자 인증을 대신하지 않으므로 이 결정은 ACL이 8090(과 HTTPS를 열 경우 443)을 본인 기기에만 허용한다는 전제에 의존한다. tailnet을 다른 사람과 공유하거나 노드를 추가로 공유하게 되면 인증을 다시 검토한다. 웹 클라이언트에 공통 비밀 키를 내장하지 않는다.
 
-## 7. 새 위젯 추가 절차 — 향후 구현 계약
+## 7. 새 위젯 추가 절차 — 현재 구현 계약
 
 1. `widgets/<type>`에 표시 컴포넌트를 둔다. 기존 캐시를 사용하면 source나 API를 추가하지 않는다.
 2. `widgets/registry.ts`에 `{ type, title, component, defaultSize, minSize }`를 등록한다. 시계처럼 데이터 수집이 없는 위젯은 표시 파일과 등록만으로 추가한다.
-3. 새 인스턴스에 UUID를 발급하고 `WidgetInstance`·화면 구간별 `GridItem`을 기존 배치 문서에 추가한다. 위젯마다 자체 캐시 복사본을 만들지 않는다.
+3. 새 인스턴스에 UUID를 발급하고 `WidgetInstance`·화면 구간별 `GridItem`을 이 기기의 배치 문서(`dashboard:layout`)에 추가한다. 위젯 설정(달력 보기, 생활관, 학기, 외부 연결)은 `instance.config`에 둔다. 위젯마다 자체 캐시 복사본을 만들지 않으며 데이터 대상(학기·생활관)이 다르면 캐시 키를 분리한다.
 4. 새 데이터 연동이 필요한 경우에만 독립 source와 모델·캐시 키를 정의한다.
 5. 권한·외부 조회 부작용·비밀값 경계와 미수집/오래된 캐시/연동 실패/렌더링 실패를 확인한다. README 밖 의존성이 필요하면 추가 전에 묻는다.
-6. 구현 시 문서·스키마·타입을 함께 동기화한다. 웹 compile·test와 실제 UI를 확인하고, Go 변경은 gofmt·vet 및 존재하는 테스트를 `httptest`로 검증한다.
+6. 일반 버튼은 `.pill` 계열을 명시한다. 달력·식단 탭·시간표 블록처럼 독자 모양이 필요한 버튼은 클래스를 붙이지 않고 위젯 CSS에서 꾸민다. 끌기 동작은 `usePointerDrag`로 포인터 수명주기만 공유하고 재정렬·크기 조절 판단은 위젯에 둔다.
+7. 구현 시 문서·스키마·타입을 함께 동기화한다. 웹 compile·test와 실제 UI를 확인하고, Go 변경은 gofmt·vet 및 존재하는 테스트를 `httptest`로 검증한다.
 
 서버 인증, 외부 사이트 파서, OAuth 발급 절차, 위젯 시스템과 배포는 구현·운영 단계와 구분한다.
 

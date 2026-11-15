@@ -11,7 +11,7 @@ description: dashboard에 새 위젯을 추가하거나 기존 위젯을 크게 
 
 | 경우 | 할 일 |
 |---|---|
-| 기존 캐시만 읽음 (`caches.links`·`memo`·`layout`·`timetable`·`weather`·`calendar`) | 위젯 파일 + `registry.ts` 한 줄 |
+| 기존 캐시만 읽음 (`caches.links`·`memo`·`timetable`·`weather`·`calendar`·`meals`) | 위젯 파일 + `registry.ts` 한 줄 |
 | 새 서버 리소스 | 계약 먼저: `docs/data-model.md`, `docs/architecture.md` API 표, `cmd/server/schema.sql`, `web/src/lib/model.ts`. 그다음 `cmd/server/<resource>.go`+테스트, `lib/api.ts` 함수, `lib/cache.ts`의 `caches`, `lib/refresh.ts`의 `REFRESH_TARGETS`, `sources/server/index.ts` 갱신기 |
 | 외부 조회 (서버 거치지 않음) | `sources/<연동>/`에 격리. README 기술 스택에 없으면 사용자에게 먼저 묻는다 |
 
@@ -93,16 +93,16 @@ async function commit(next: T): Promise<boolean> {
 
 | 값 | 저장 위치 | 예 |
 |---|---|---|
-| 기기 사이에 공유해야 함 | `instance.config` → `onConfigChange({...instance.config, key})` (배치 문서와 함께 서버 저장, 배치 저장 알림이 뜸) | 시간표 학기 |
-| 이 브라우저에서만 의미 있음, 자주 바뀜 | `settings`(`dashboard:settings`)에 위젯 id별로: `updateSettings({ x: { ...x, [instance.id]: v } })` | 달력 보기(`calendarViews`) |
+| 위젯 인스턴스의 설정 (학기, 학사, 달력 보기 등) | `instance.config` → `onConfigChange({...instance.config, key})`. 배치 문서와 함께 이 기기 브라우저(`dashboard:layout`)에 저장되며 서버로 가지 않는다 | 시간표 학기, 식단 학사, 달력 보기 |
+| 기기 사이에 공유해야 하는 자료 | 서버 리소스(SQLite)와 캐시. `config`에 두지 않는다 | 링크, 메모, 시간표 내용 |
 
 `settings`에 필드를 추가하면 `lib/model.ts`의 `Settings`, `lib/cache.ts`의 기본값·파서(잘못된 값은 버림), `docs/data-model.md` 4절, `lib/cache.test.ts`를 같이 고친다. `config`에 비밀값을 넣지 않는다.
 
 ## 6. 스타일
 
-- 위젯 본문 클래스는 `<type>-widget`, 하위는 `<type>-widget-*` (예: `links-widget-row`). 공용 규칙은 `web/src/style.css`, 대시보드 테마는 `web/src/start/start.css`.
-- 강조색: `start.css`에 `.dashboard .widget-frame[data-type='<type>'] { --widget-accent: #...; }` 한 줄. 없으면 기본 `#9fb4dc`.
-- `.widget-body` 안 버튼은 자동으로 알약 모양(`submit`은 짙은 남색 주 버튼, `.actions`의 `type="button"`은 고스트). 독자 모양이 필요한 버튼은 그 셀렉터의 `:not(...)` 제외 목록에 넣는다.
+- 위젯 본문 클래스는 `<type>-widget`, 하위는 `<type>-widget-*` (예: `links-widget-row`). 위젯 내부 규칙은 `web/src/widgets/widgets.css`, 대시보드 프레임·공통 버튼은 `web/src/dashboard/dashboard.css`다.
+- 강조색: `dashboard.css`에 `.widget-frame[data-type='<type>'] { --widget-accent: #...; }` 한 줄. 없으면 기본 `#9fb4dc`.
+- 버튼은 기본 모양이 없다. 일반 버튼에는 `pill`을 명시하고(제출 `pill pill-primary`, `.actions`의 보조 `pill pill-quiet`), 독자 모양이 필요한 버튼은 클래스 없이 위젯 CSS로 꾸민다. 제외 선택자를 늘리지 않는다.
 - 위젯 프레임에 `backdrop-filter`를 쓰지 않는다(사진 배경 위에서 프레임마다 GPU 비용, `firefox-profile` 분석 결과). 배경은 `#0a0f1c80`.
 - 애니메이션은 `transform`·`opacity`만. `filter`·색 전환은 컴포지터 밖이라 매 프레임 다시 그린다.
 

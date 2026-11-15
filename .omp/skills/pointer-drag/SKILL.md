@@ -5,7 +5,13 @@ description: dashboard 웹에서 포인터로 끌어 순서를 바꾸거나 값�
 
 # 포인터 끌기
 
-기존 구현: `widgets/LinksWidget.tsx`(손잡이 `=`), `widgets/LinkList.tsx`(시작화면 아이콘, 2차원), `widgets/MemoWidget.tsx`, `widgets/CalendarMonthWidget.tsx`(분할 바). 라이브러리를 추가하지 않고 Pointer Events로 만든다.
+기존 구현: `widgets/LinksWidget.tsx`(손잡이 `=`), `widgets/LinkList.tsx`(시작화면 아이콘, 2차원), `widgets/MemoWidget.tsx`, `widgets/CalendarMonthWidget.tsx`(분할 바). 네 곳 모두 `lib/usePointerDrag.ts`로 포인터 소유·임계값·캡처 시점·취소·정리·클릭 삼키기를 공유한다. 놓을 위치 계산, 재정렬 저장, 분할 바 높이 판단은 호출한 위젯에 둔다. 라이브러리를 추가하지 않고 Pointer Events로 만든다.
+
+## 공통 훅
+
+- `usePointerDrag({ threshold, axis, capture, onMove, onEnd })`의 `capture: 'threshold'`는 시작화면 링크처럼 임계값을 넘은 뒤에만 캡처해 일반 클릭을 보존하고, `'down'`은 손잡이·분할 바처럼 누르는 즉시 캡처한다.
+- 취소·`lostpointercapture`·언마운트는 `onEnd`를 호출하지 않고 정리하며, 끌기 직후 click은 `consumeClick`으로 삼킨다. 새 끌기 위젯도 같은 훅을 쓴다.
+- 아래 상태·규칙 절은 훅이 지키는 계약이다.
 
 ## 상태
 

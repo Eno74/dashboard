@@ -9,8 +9,9 @@
   - `chat.go`: `POST /api/chat` → Deploy의 DeepSeek 프록시. 환경변수 `DEPLOY_API_KEY`(필수), `DEPLOY_BASE_URL`(선택)
   - `schema.sql`: embed해 적용하는 SQLite 스키마.
 - `web/`: Vite + React + TypeScript 홈페이지 (npm, Node 22.12 이상).
-  - `src/start/`: 시작화면, `src/dashboard/`: 대시보드, `src/widgets/`: 위젯.
-  - `src/lib/model.ts`: 데이터 모델 타입, `src/lib/cache.ts`: 브라우저 캐시.
+  - `src/start/`: 시작화면, `src/dashboard/`: 대시보드, `src/widgets/`: 위젯, `src/styles/shared.css`: 시작화면과 대시보드가 같이 쓰는 하늘·검색·전환 연출.
+  - CSS 소유권: `src/style.css` 전역 기본, `start/start.css` 시작화면, `dashboard/dashboard.css` 대시보드 프레임·공통 알약(`.pill`, `.pill-primary`, `.pill-quiet`, `.pill-danger`), `widgets/widgets.css` 위젯 내부. 같은 선택자를 두 파일에서 덮어쓰지 않는다.
+  - `src/lib/model.ts`: 데이터 모델 타입, `src/lib/cache.ts`: 브라우저 캐시와 설정, `src/lib/usePointerDrag.ts`: 끌기 포인터 수명주기(재정렬·크기 조절 로직은 각 위젯에 둔다).
   - `public/sw.js`: 오프라인 정적 앱 캐시. 서버 API는 캐시하지 않는다.
 - `.env.example`: 서버 환경변수 목록. 실제 값은 ser8에만 둔다.
 
@@ -47,7 +48,7 @@
 
 - 파일이 겹치는 작업은 동시에 돌리지 않는다. 등록 지점(`cmd/server/main.go` 라우트, `web/src/widgets/registry.ts`, `web/src/lib/api.ts`·`cache.ts`, `web/src/sources/server/index.ts`, `web/src/bootstrap.ts`)에 각자 줄을 추가하는 것만 예외다. 그 밖의 범위 밖 파일이나 등록 지점의 기존 줄을 바꿔야 하면 멈추고 부모에게 보고한다.
 - 데이터 모델·API 계약 범위의 파일은 계약 작업만 고친다. 구현 중 계약이 바뀌어야 하면 멈추고 보고한다.
-- 기존 테스트 위치: `server_test.go`(할 일·링크, 공용 헬퍼), `resources_test.go`(메모·배치·시간표), `chat_test.go`, `static_test.go`(정적 제공·origin). 새 리소스 테스트는 `cmd/server/<resource>_test.go`에 둔다.
+- 기존 테스트 위치: `server_test.go`(할 일·링크, 공용 헬퍼), `resources_test.go`(메모·시간표), `chat_test.go`, `static_test.go`(정적 제공·origin), `meals_test.go`. 새 리소스 테스트는 `cmd/server/<resource>_test.go`에 둔다.
 - 의존성 추가(`go.mod`, `web/package.json`)나 README 범위 밖 기능이 필요하면 서브에이전트는 멈추고 보고한다. 사용자에게 묻는 것은 부모다.
 - 서브에이전트는 검증 명령을 실행하지 않는다. 같은 worktree에서 `go vet`·`go test`(`package main`)와 `tsc`는 다른 에이전트가 작성 중인 파일까지 컴파일한다. 부모가 통합 후 한 번 실행한다: `cmd/server`를 바꿨으면 `gofmt -l .`(빈 출력), `go vet ./...`, `go test ./...`, `web`을 바꿨으면 '검증'의 웹 명령 네 개.
 - 지시와 결과 보고에 비밀값, 실제 계정 응답, 쿠키를 넣지 않는다.
@@ -60,9 +61,9 @@ skill을 쓰는 작업은 아래 에이전트가 맡는다. skill 안의 절차�
 |`web-verify`|부모|서브에이전트는 실행하지 않는다('작업 분담'). Orca worker는 자기 worktree에서 직접 실행한다.|
 |`deploy`|부모|사용자가 요청할 때만. 서브에이전트·Orca worker에 넘기지 않는다. 보안 검토 대상 파일이 바뀌었으면 배포 전에 `security-reviewer`를 돌린다.|
 |`firefox-profile`|부모 또는 `task` 1개|분석만 하고 코드는 고치지 않는다. 수정은 결과를 받아 부모가 '작업 분담'대로 나눈다. 기록 파일 경로만 넘기고 내용·URL은 지시에 넣지 않는다.|
-|`add-widget`|위젯 `task` (리소스가 새로 필요하면 계약 작업 → 서버 리소스 `task` → 위젯 `task` 순)|부모는 지시에 이 skill 이름과 계약(타입·API·캐시 키)을 넣는다. 등록 지점(`registry.ts`, `start.css` 강조색 한 줄)은 줄 추가만.|
+|`add-widget`|위젯 `task` (리소스가 새로 필요하면 계약 작업 → 서버 리소스 `task` → 위젯 `task` 순)|부모는 지시에 이 skill 이름과 계약(타입·API·캐시 키)을 넣는다. 등록 지점(`registry.ts`, `dashboard/dashboard.css` 강조색 한 줄)은 줄 추가만.|
 |`pointer-drag`|해당 위젯·화면 `task`|끌기 상호작용을 넣거나 고치는 작업에 함께 지정한다.|
-|`portal-animation`|부모 또는 `task` 1개 (`portalTransition.ts`·`start.css` 전환 부분 단독 소유)|다른 화면 작업과 동시에 돌리지 않는다. 확인은 부모가 브라우저로 중간 정지 화면을 본다.|
+|`portal-animation`|부모 또는 `task` 1개 (`portalTransition.ts`·`styles/shared.css` 전환 부분 단독 소유)|다른 화면 작업과 동시에 돌리지 않는다. 확인은 부모가 브라우저로 중간 정지 화면을 본다.|
 
 ## 병렬 작업 (Orca)
 - 기본은 같은 세션의 서브에이전트다. 다른 에이전트가 필요하거나 별도 브랜치에서 따로 끝낼 작업만 Orca worker로 넘긴다.
