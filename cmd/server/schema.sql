@@ -25,13 +25,6 @@ CREATE TABLE IF NOT EXISTS memo_sections (
   updated_at INTEGER NOT NULL
 ) STRICT;
 
--- One row holding the dashboard layout document. The server does not interpret it.
-CREATE TABLE IF NOT EXISTS layout (
-  id         INTEGER PRIMARY KEY CHECK (id = 1),
-  body       TEXT    NOT NULL CHECK (json_valid(body)),
-  updated_at INTEGER NOT NULL
-) STRICT;
-
 -- semester: '{year}-{term}', term is 1, 2, summer or winter (e.g. '2026-2').
 -- day: ISO weekday, 1 = Monday. start_time, end_time: 'HH:MM'.
 CREATE TABLE IF NOT EXISTS timetable_entries (

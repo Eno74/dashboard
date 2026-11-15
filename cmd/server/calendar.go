@@ -203,19 +203,31 @@ func listCalendarEvents(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(events)
 }
 
-// eventLess orders by calendar day as written in the event, all-day events
-// first within a day, then by start instant.
+// eventLess groups events by their Asia/Seoul calendar day, all-day events
+// first within a day, then timed events by start instant. Invalid starts sort
+// last and retain their input order, as do events with equivalent starts.
 func eventLess(a, b CalendarEvent) bool {
-	if len(a.Start) >= 10 && len(b.Start) >= 10 && a.Start[:10] != b.Start[:10] {
-		return a.Start[:10] < b.Start[:10]
+	loc := loadICSZone("Asia/Seoul")
+	layoutA, layoutB := time.RFC3339, time.RFC3339
+	if a.AllDay {
+		layoutA = outDateLayout
+	}
+	if b.AllDay {
+		layoutB = outDateLayout
+	}
+	ta, errA := time.ParseInLocation(layoutA, a.Start, loc)
+	tb, errB := time.ParseInLocation(layoutB, b.Start, loc)
+	if errA != nil || errB != nil {
+		return errA == nil && errB != nil
+	}
+	ya, ma, da := ta.In(loc).Date()
+	yb, mb, db := tb.In(loc).Date()
+	dayA, dayB := ya*10000+int(ma)*100+da, yb*10000+int(mb)*100+db
+	if dayA != dayB {
+		return dayA < dayB
 	}
 	if a.AllDay != b.AllDay {
 		return a.AllDay
-	}
-	ta, errA := time.Parse(time.RFC3339, a.Start)
-	tb, errB := time.Parse(time.RFC3339, b.Start)
-	if errA != nil || errB != nil {
-		return false
 	}
 	return ta.Before(tb)
 }

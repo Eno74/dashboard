@@ -10,6 +10,8 @@ import (
 	"strings"
 )
 
+const maxTodoBody = 1 << 20
+
 type Todo struct {
 	ID    int64  `json:"id"`
 	Title string `json:"title"`
@@ -56,7 +58,7 @@ func (s *server) createTodo(w http.ResponseWriter, r *http.Request) {
 		Title string `json:"title"`
 		Done  bool   `json:"done"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTodoBody)).Decode(&in); err != nil {
 		http.Error(w, "invalid JSON body", http.StatusBadRequest)
 		return
 	}
@@ -89,7 +91,7 @@ func (s *server) updateTodo(w http.ResponseWriter, r *http.Request) {
 		Title *string `json:"title"`
 		Done  *bool   `json:"done"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTodoBody)).Decode(&in); err != nil {
 		http.Error(w, "invalid JSON body", http.StatusBadRequest)
 		return
 	}

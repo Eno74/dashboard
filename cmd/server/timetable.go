@@ -27,6 +27,34 @@ func validTimetableEntry(e TimetableEntry) bool {
 		hhmmRe.MatchString(e.Start) && hhmmRe.MatchString(e.End) && e.Start < e.End
 }
 
+// listTimetableSemesters lists only semesters that contain saved classes.
+func (s *server) listTimetableSemesters(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.db.QueryContext(r.Context(), `SELECT DISTINCT semester
+		FROM timetable_entries ORDER BY substr(semester, 1, 4) DESC,
+		CASE substr(semester, 6)
+			WHEN 'winter' THEN 4 WHEN '2' THEN 3 WHEN 'summer' THEN 2 ELSE 1 END DESC`)
+	if err != nil {
+		internalError(w, "list timetable semesters", err)
+		return
+	}
+	defer rows.Close()
+
+	semesters := []string{}
+	for rows.Next() {
+		var semester string
+		if err := rows.Scan(&semester); err != nil {
+			internalError(w, "scan timetable semester", err)
+			return
+		}
+		semesters = append(semesters, semester)
+	}
+	if err := rows.Err(); err != nil {
+		internalError(w, "list timetable semesters", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, semesters)
+}
+
 func (s *server) getTimetable(w http.ResponseWriter, r *http.Request) {
 	sem := r.PathValue("semester")
 	if !semesterRe.MatchString(sem) {

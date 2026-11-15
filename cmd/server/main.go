@@ -65,17 +65,20 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("PATCH /api/memo/sections/{id}", s.updateMemoSection)
 	mux.HandleFunc("DELETE /api/memo/sections/{id}", s.deleteMemoSection)
 
-	// dashboard layout
-	mux.HandleFunc("GET /api/layout", s.getLayout)
-	mux.HandleFunc("PUT /api/layout", s.putLayout)
-
 	// timetable per semester
+	mux.HandleFunc("GET /api/timetable", s.listTimetableSemesters)
 	mux.HandleFunc("GET /api/timetable/{semester}", s.getTimetable)
 	mux.HandleFunc("PUT /api/timetable/{semester}", s.putTimetable)
 
 	// Google Calendar (read-only)
 	mux.HandleFunc("GET /api/calendar/events", listCalendarEvents)
 	mux.HandleFunc("GET /api/meals", listMeals)
+
+	// A removed resource is gone, not a successfully read empty layout.
+	// Old open tabs must retain their cached layout until the next page load.
+	mux.HandleFunc("/api/layout", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "layouts are stored in this browser", http.StatusGone)
+	})
 
 	// unimplemented API paths must not fall through to the "/" greeting
 	mux.HandleFunc("/api/", http.NotFound)

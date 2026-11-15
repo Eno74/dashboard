@@ -79,7 +79,8 @@ func TestCalendarEventsMappingAndTokenReuse(t *testing.T) {
 		_, _ = w.Write([]byte(`{"items":[
 			{"id":"b","status":"confirmed","summary":"Lecture","location":"Room 1","start":{"dateTime":"2026-11-16T09:00:00+09:00"},"end":{"dateTime":"2026-11-16T10:00:00+09:00"}},
 			{"id":"c","status":"cancelled","summary":"Gone","start":{"dateTime":"2026-11-16T11:00:00+09:00"},"end":{"dateTime":"2026-11-16T12:00:00+09:00"}},
-			{"id":"a","status":"confirmed","start":{"date":"2026-11-16"},"end":{"date":"2026-11-17"}}
+			{"id":"a","status":"confirmed","start":{"date":"2026-11-16"},"end":{"date":"2026-11-17"}},
+			{"id":"utc","status":"confirmed","summary":"Early","start":{"dateTime":"2026-11-15T23:30:00Z"},"end":{"dateTime":"2026-11-16T00:00:00Z"}}
 		]}`))
 	}))
 	defer cal.Close()
@@ -112,12 +113,15 @@ func TestCalendarEventsMappingAndTokenReuse(t *testing.T) {
 		t.Fatalf("unexpected upstream query: %v", q)
 	}
 
-	if len(events) != 2 {
-		t.Fatalf("events = %+v, want 2 (cancelled skipped)", events)
+	if len(events) != 3 {
+		t.Fatalf("events = %+v, want 3 (cancelled skipped)", events)
 	}
-	allDay, timed := events[0], events[1]
+	allDay, early, timed := events[0], events[1], events[2]
 	if allDay.ID != "a" || !allDay.AllDay || allDay.Title != "(제목 없음)" || allDay.Start != "2026-11-16" || allDay.End != "2026-11-17" {
 		t.Fatalf("all-day event = %+v", allDay)
+	}
+	if early.ID != "utc" || early.AllDay || early.Start != "2026-11-15T23:30:00Z" || early.End != "2026-11-16T00:00:00Z" {
+		t.Fatalf("early UTC event = %+v", early)
 	}
 	if timed.ID != "b" || timed.AllDay || timed.Title != "Lecture" || timed.Location != "Room 1" || timed.Start != "2026-11-16T09:00:00+09:00" {
 		t.Fatalf("timed event = %+v", timed)
@@ -153,5 +157,56 @@ func TestCalendarUpstreamErrorDoesNotExposeResponse(t *testing.T) {
 	rec := getCalendar("")
 	if rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "private upstream detail") {
 		t.Fatalf("status = %d body = %q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestEventLessSeoulDayAndInstant(t *testing.T) {
+	// Equal ranks must compare equivalent; every lower rank must sort first.
+	// UTC dates can differ from the Seoul day used for all-day precedence.
+	cases := []struct {
+		name   string
+		start  string
+		allDay bool
+		rank   int
+	}{
+		{"previous day", "2026-11-15T23:30:00+09:00", false, 0},
+		{"all day", "2026-11-16", true, 1},
+		{"same all day", "2026-11-16", true, 1},
+		{"midnight UTC", "2026-11-15T15:00:00Z", false, 2},
+		{"midnight KST", "2026-11-16T00:00:00+09:00", false, 2},
+		{"early UTC", "2026-11-15T23:30:00Z", false, 3},
+		{"morning KST", "2026-11-16T09:00:00+09:00", false, 4},
+		{"late morning UTC", "2026-11-16T01:00:00Z", false, 5},
+		{"late KST", "2026-11-16T23:30:00+09:00", false, 6},
+		{"next all day", "2026-11-17", true, 7},
+		{"next midnight UTC", "2026-11-16T15:00:00Z", false, 8},
+		{"empty", "", false, 9},
+		{"short", "bad", false, 9},
+		{"invalid timestamp", "2026-11-16Tinvalid", false, 9},
+		{"invalid day", "2026-02-30", true, 9},
+		{"timestamp marked all day", "2026-11-16T09:00:00+09:00", true, 9},
+		{"date marked timed", "2026-11-16", false, 9},
+	}
+	for _, zone := range []*time.Location{
+		time.UTC,
+		time.FixedZone("test-west", -8*60*60),
+		time.FixedZone("test-east", 14*60*60),
+	} {
+		t.Run(zone.String(), func(t *testing.T) {
+			previous := time.Local
+			time.Local = zone
+			t.Cleanup(func() { time.Local = previous })
+			for _, a := range cases {
+				for _, b := range cases {
+					got := eventLess(
+						CalendarEvent{Start: a.start, AllDay: a.allDay},
+						CalendarEvent{Start: b.start, AllDay: b.allDay},
+					)
+					if want := a.rank < b.rank; got != want {
+						t.Errorf("eventLess(%s, %s) = %t, want %t", a.name, b.name, got, want)
+					}
+				}
+			}
+		})
 	}
 }

@@ -91,50 +91,6 @@ func TestMemoOrderAndPersistence(t *testing.T) {
 	}
 }
 
-const goodLayout = `{"version":1,"widgets":[{"id":"w1","type":"clock","config":{"x":1}},{"id":"w2","type":"memo","config":{}}],` +
-	`"layouts":{"lg":[{"i":"w1","x":0,"y":0,"w":2,"h":1},{"i":"w2","x":2,"y":0,"w":1,"h":3}],"sm":[]}}`
-
-func TestLayout(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "d.db")
-	s, h := newTestServer(t, path)
-
-	expect(t, do(h, "GET", "/api/layout", ""), 404)
-	expect(t, do(h, "PUT", "/api/layout", goodLayout), 204)
-	got := body(t, h, "GET", "/api/layout", "", 200)
-	if !strings.Contains(got, `"id":"w2"`) || !strings.Contains(got, `"version":1`) {
-		t.Fatalf("layout = %s", got)
-	}
-
-	bad := map[string]string{
-		"version":    strings.Replace(goodLayout, `"version":1`, `"version":2`, 1),
-		"no widgets": `{"version":1,"layouts":{}}`,
-		"dup widget": strings.Replace(goodLayout, `"id":"w2"`, `"id":"w1"`, 1),
-		"unknown i":  strings.Replace(goodLayout, `"i":"w2"`, `"i":"nope"`, 1),
-		"dup i":      strings.Replace(goodLayout, `"i":"w2"`, `"i":"w1"`, 1),
-		"neg x":      strings.Replace(goodLayout, `"x":0`, `"x":-1`, 1),
-		"zero w":     strings.Replace(goodLayout, `"w":2`, `"w":0`, 1),
-		"frac h":     strings.Replace(goodLayout, `"h":3`, `"h":1.5`, 1),
-		"no config":  strings.Replace(goodLayout, `,"config":{"x":1}`, ``, 1),
-		"not json":   `nope`,
-	}
-	for name, in := range bad {
-		if rec := do(h, "PUT", "/api/layout", in); rec.Code != 400 {
-			t.Errorf("%s: status %d, want 400", name, rec.Code)
-		}
-	}
-	// Rejected documents leave the saved one untouched.
-	if after := body(t, h, "GET", "/api/layout", "", 200); after != got {
-		t.Fatalf("layout changed by rejected PUT: %s", after)
-	}
-
-	expect(t, do(h, "PUT", "/api/layout", `{"version":1,"widgets":[],"layouts":{}}`), 204)
-	_ = s.db.Close()
-	_, h = newTestServer(t, path)
-	if got := body(t, h, "GET", "/api/layout", "", 200); got != `{"version":1,"widgets":[],"layouts":{}}` {
-		t.Fatalf("after reopen = %s", got)
-	}
-}
-
 func TestTimetableSemesterIsolation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.db")
 	s, h := newTestServer(t, path)
