@@ -111,6 +111,7 @@ Google Calendar 연동은 배포 후 추가한다. OAuth 자격 증명은 서버
 |---|---|---|
 | 기존 `DEPLOY_API_KEY` | 서버 프로세스가 환경변수로 읽음 | 코드·문서의 실제 값, 커밋, 로그, 브라우저, DB |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | 서버 환경변수로 주입(운영자가 ser8의 `server.env`에 설정) | 저장소의 실제 값, SQLite `oauth_tokens`, 브라우저, API 응답·로그 |
+| `GOOGLE_CALENDAR_ICS_URL` | 서버 환경변수(`server.env`). 주소 자체가 비밀이므로 저장소·로그·응답에 넣지 않음 | 저장소의 실제 값, SQLite, 브라우저, API 응답·로그 |
 | Google access token | 서버 메모리에서만 사용 | 파일·DB·브라우저·로그 |
 | eclass·FOR-S 세션 | Firefox가 관리하는 로그인 세션을 요청에 사용. 앱이 쿠키 값을 추출·직접 보관하지 않음 | 서버 전송, 프로젝트 파일, 앱 캐시·DB·로그 |
 | 학교 비밀번호·복구키 | 프로젝트가 입력·보관하지 않음. Vaultwarden/Bitwarden을 사용 | 프로젝트의 모든 저장소 |

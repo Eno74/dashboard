@@ -115,7 +115,7 @@ describe('refreshCalendar', () => {
     expect(await refreshCalendar()).toBe(true);
 
     expect(caches.calendar.get().data).toEqual(events);
-    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/calendar/events?days=14');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/calendar/events?days=60');
   });
 
   it('keeps the cached events and records an error when the server fails', async () => {

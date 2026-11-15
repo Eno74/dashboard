@@ -110,8 +110,9 @@ func accessToken(r *http.Request, clientID, clientSecret, refreshToken string) (
 }
 
 // listCalendarEvents serves upcoming primary-calendar events (read-only).
-// Env: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN (all required).
-// Overrides: GOOGLE_TOKEN_URL, GOOGLE_CALENDAR_BASE_URL.
+// Source: the Google Calendar API when GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and
+// GOOGLE_REFRESH_TOKEN are all set (overrides: GOOGLE_TOKEN_URL, GOOGLE_CALENDAR_BASE_URL);
+// otherwise a Google Calendar secret iCal address in GOOGLE_CALENDAR_ICS_URL (see ical.go).
 func listCalendarEvents(w http.ResponseWriter, r *http.Request) {
 	days := defaultCalendarDays
 	if v := r.URL.Query().Get("days"); v != "" {
@@ -127,6 +128,10 @@ func listCalendarEvents(w http.ResponseWriter, r *http.Request) {
 	clientSecret := os.Getenv("GOOGLE_CLIENT_SECRET")
 	refreshToken := os.Getenv("GOOGLE_REFRESH_TOKEN")
 	if clientID == "" || clientSecret == "" || refreshToken == "" {
+		if icsURL := os.Getenv("GOOGLE_CALENDAR_ICS_URL"); icsURL != "" {
+			serveICSCalendar(w, r, icsURL, days)
+			return
+		}
 		http.Error(w, "calendar not configured", http.StatusServiceUnavailable)
 		return
 	}

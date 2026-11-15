@@ -26,9 +26,9 @@ export function refreshTimetable(semester: string): Promise<boolean> {
   return refreshCache(caches.timetable, async () => ({ semester, entries: await getTimetable(semester) }));
 }
 
-/** Upcoming events of the next 14 days (the server default). A 503 means Google is not configured. */
+/** Upcoming events of the next 60 days (the server maximum), enough for the month widget. A 503 means no calendar source is configured. */
 export function refreshCalendar(): Promise<boolean> {
-  return refreshCache(caches.calendar, () => getCalendarEvents());
+  return refreshCache(caches.calendar, () => getCalendarEvents(60));
 }
 
 /** Refresh of everything the server owns. Independent: one failure does not affect the rest. */

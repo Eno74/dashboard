@@ -293,19 +293,6 @@ button:disabled {
   font-size: 1.4rem;
 }
 
-.dashboard-add {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0.75rem 0;
-}
-
-.dashboard-add span {
-  font-size: 0.85rem;
-  color: #a7a4bd;
-}
-
 /* ---- widget frame ---- */
 
 .widget {
@@ -571,4 +558,90 @@ button:disabled {
   font-size: 0.8rem;
   color: #b9b5d6;
   overflow-wrap: anywhere;
+}
+
+/* ---- calendar-month widget ---- */
+.calendar-month {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 0.35rem;
+}
+.calendar-month-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.calendar-month-nav button {
+  padding: 0 0.6rem;
+  line-height: 1.6;
+}
+.calendar-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  flex: none;
+}
+.calendar-month-weekday {
+  text-align: center;
+  font-size: 0.75rem;
+  color: #a7a4bd;
+}
+.calendar-month-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 1px;
+  min-width: 0;
+  min-height: 2.1rem;
+  padding: 0.1rem 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 0.8rem;
+  line-height: 1.2;
+}
+.calendar-month-day.is-outside {
+  opacity: 0.4;
+}
+.calendar-month-day.is-today {
+  border-color: #8f8bd0;
+  font-weight: 700;
+}
+.calendar-month-day[aria-pressed='true'] {
+  background: #2a2a4a;
+  border-color: #b9b5d6;
+}
+.calendar-month-day:focus-visible {
+  outline: 2px solid #b9b5d6;
+  outline-offset: 1px;
+}
+.calendar-month-marks {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.65rem;
+  color: #b9b5d6;
+}
+.calendar-month-dots {
+  display: inline-flex;
+  gap: 2px;
+}
+.calendar-month-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #8f8bd0;
+}
+.calendar-month-detail {
+  flex: 1 1 0;
+  min-height: 3rem;
+  overflow-y: auto;
+  border-top: 1px solid #2a2a40;
+}
+.calendar-month-detail h3 {
+  margin-top: 0.4rem;
 }

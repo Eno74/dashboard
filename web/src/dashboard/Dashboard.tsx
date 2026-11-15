@@ -92,29 +92,33 @@ export function Dashboard() {
             {editing ? <path d="M5 12.5l4.5 4.5L19 7.5" /> : <path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />}
           </svg>
         </button>
+        {editing && (
+          <form
+            className="dashboard-add-pill"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (definitionToAdd !== undefined) dashboard.add(definitionToAdd);
+            }}
+          >
+            <button type="submit">위젯 추가</button>
+            <select aria-label="추가할 위젯 종류" value={toAdd} onChange={(event) => setToAdd(event.target.value)}>
+              {widgetDefinitions.map((definition) => (
+                <option key={definition.type} value={definition.type}>
+                  {definition.title}
+                </option>
+              ))}
+            </select>
+          </form>
+        )}
       </header>
+      {editing && (
+        <p className="dashboard-hint">
+          제목 줄을 끌어 옮기고 오른쪽 아래 모서리로 크기를 바꿉니다. 삭제는 배치와 위젯 설정만 지웁니다.
+        </p>
+      )}
       <div className="dashboard-search">
         <SearchBox />
       </div>
-      {editing && (
-        <form
-          className="dashboard-add"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (definitionToAdd !== undefined) dashboard.add(definitionToAdd);
-          }}
-        >
-          <select aria-label="추가할 위젯" value={toAdd} onChange={(event) => setToAdd(event.target.value)}>
-            {widgetDefinitions.map((definition) => (
-              <option key={definition.type} value={definition.type}>
-                {definition.title}
-              </option>
-            ))}
-          </select>
-          <button type="submit">위젯 추가</button>
-          <span>제목 줄을 끌어 옮기고 오른쪽 아래 모서리로 크기를 바꿉니다. 삭제는 배치와 위젯 설정만 지웁니다.</span>
-        </form>
-      )}
       <LayoutStatus state={dashboard.state} onRetry={() => void dashboard.retry()} />
       <CacheStatus cached={cached} label="배치" />
       {cached.data === null && cached.error === null && (

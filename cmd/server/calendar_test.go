@@ -40,6 +40,7 @@ func TestCalendarNotConfigured(t *testing.T) {
 	t.Setenv("GOOGLE_CLIENT_ID", "")
 	t.Setenv("GOOGLE_CLIENT_SECRET", "")
 	t.Setenv("GOOGLE_REFRESH_TOKEN", "")
+	t.Setenv("GOOGLE_CALENDAR_ICS_URL", "")
 	if rec := getCalendar(""); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", rec.Code)
 	}

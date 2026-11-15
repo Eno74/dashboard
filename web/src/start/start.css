@@ -255,7 +255,7 @@
   .search-expansion { animation-duration: .01ms; }
 }
 
-.dashboard-bar { justify-content: flex-end; }
+.dashboard-bar { justify-content: flex-start; gap: .6rem; }
 .dashboard-edit {
   display: grid;
   place-items: center;
@@ -269,6 +269,37 @@
 }
 .dashboard-edit:hover { background: #ffffff15; }
 .dashboard-edit[aria-pressed='true'] { border-color: #ffffff; }
+.dashboard-add-pill {
+  display: flex;
+  align-items: stretch;
+  height: 2.5rem;
+  border-radius: 1.25rem;
+  border: 1px solid #dbe8ff26;
+  background: #111c3280;
+  overflow: hidden;
+}
+.dashboard-bar .dashboard-add-pill button,
+.dashboard-bar .dashboard-add-pill select {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #e6ecf5;
+  padding: 0 1rem;
+  font: inherit;
+}
+.dashboard-bar .dashboard-add-pill button:hover,
+.dashboard-bar .dashboard-add-pill select:hover { background: #ffffff15; }
+.dashboard-bar .dashboard-add-pill select {
+  border-left: 1px solid #dbe8ff26;
+  padding-right: .6rem;
+}
+.dashboard-bar .dashboard-add-pill select option { color: #111c32; background: #fff; }
+.dashboard-hint {
+  margin: .6rem 0 0;
+  font-size: .85rem;
+  color: #a7a4bd;
+}
 .portal-returning .widget { overflow: visible; }
 .portal-returning { pointer-events: none; }
 .portal-returning .dashboard-bar { opacity: 0; }
