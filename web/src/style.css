@@ -346,6 +346,22 @@ button:disabled {
   overflow: auto;
 }
 
+/* Every widget fills its body so its footer (refresh, last update) can sit at the bottom. */
+.widget-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.widget-body > * {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.widget-body > * > :is(.last-updated, .actions:has(.last-updated)) {
+  margin-top: auto;
+}
+
 .widget-body h3 {
   margin: 0.75rem 0 0.25rem;
   font-size: 0.9rem;
@@ -1268,26 +1284,59 @@ button:disabled {
 }
 
 /* ---- meals widget ---- */
+/* The widget body scrolls as a whole; an inner scrolling list clipped the last meal. */
 .meal-widget {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  min-height: 0;
 }
+/* Dorm and day pickers: one pill each, segments split by a thin '|' line. */
 .meal-dorms,
 .meal-days {
   display: flex;
-  gap: 0.3rem;
   min-width: 0;
   margin: 0;
-  padding: 0;
-  border: 0;
+  padding: 2px;
+  border: 1px solid #dbe8ff26;
+  border-radius: 999px;
+  background: #ffffff0a;
 }
 .meal-dorms .meal-dorm,
 .meal-days .meal-day {
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
-  padding-inline: 0.3rem;
+  padding: 0.35rem 0.3rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #c8d4ee;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.meal-dorms .meal-dorm + .meal-dorm::before,
+.meal-days .meal-day + .meal-day::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 25%;
+  bottom: 25%;
+  width: 1px;
+  background: #dbe8ff33;
+}
+/* The line next to a selected segment would cut into its highlight. */
+.meal-dorms .meal-dorm[aria-pressed='true']::before,
+.meal-dorms .meal-dorm[aria-pressed='true'] + .meal-dorm::before,
+.meal-days .meal-day[aria-pressed='true']::before,
+.meal-days .meal-day[aria-pressed='true'] + .meal-day::before {
+  opacity: 0;
+}
+.meal-dorms .meal-dorm:hover:not([aria-pressed='true']),
+.meal-days .meal-day:hover:not([aria-pressed='true']) {
+  background: #ffffff12;
+  color: #fff;
 }
 .meal-days .meal-day {
   display: flex;
@@ -1300,24 +1349,46 @@ button:disabled {
   opacity: 0.75;
 }
 .meal-days .meal-day.is-today {
-  border-color: color-mix(in srgb, var(--widget-accent, #f6c177) 70%, transparent);
+  color: var(--widget-accent, #f6c177);
 }
 .meal-dorms .meal-dorm[aria-pressed='true'],
 .meal-days .meal-day[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--widget-accent, #f6c177) 22%, transparent);
-  border-color: color-mix(in srgb, var(--widget-accent, #f6c177) 60%, transparent);
+  background: color-mix(in srgb, var(--widget-accent, #f6c177) 30%, transparent);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--widget-accent, #f6c177) 60%, transparent);
 }
 .meal-week {
   margin: 0;
   font-weight: 600;
 }
 .meal-sections {
-  flex: 1 1 0;
-  min-height: 3rem;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
+}
+/* Short widget: breakfast, lunch and dinner side by side so all three fit at once;
+   tall widget: one column. The body's own height decides (size container). */
+.widget-body:has(> .meal-widget) {
+  container: meal-body / size;
+}
+@container meal-body (max-height: 26rem) {
+  .meal-sections {
+    flex-direction: row;
+    align-items: stretch;
+  }
+  .meal-sections .meal-section {
+    flex: 1 1 0;
+    min-width: 0;
+    border-left: 0;
+    border-top: 3px solid transparent;
+  }
+  .meal-sections .meal-section.is-current {
+    border-top-color: var(--widget-accent, #f6c177);
+  }
+  .meal-sections .meal-items {
+    font-size: 0.82rem;
+  }
 }
 .meal-section {
   padding: 0.3rem 0.5rem;

@@ -343,7 +343,7 @@
   border-color: color-mix(in srgb, var(--widget-accent) 45%, transparent);
 }
 /* Widget buttons: translucent pills. Drag handle and the month calendar keep their own styles. */
-.dashboard .widget-body button:not(.links-widget-handle):not(.calendar-month button) {
+.dashboard .widget-body button:not(.links-widget-handle, .meal-dorm, .meal-day):not(.calendar-month button) {
   border: 1px solid #dbe8ff26;
   border-radius: 999px;
   background: #ffffff0d;
@@ -353,27 +353,27 @@
   font-size: .85rem;
   transition: background .15s, border-color .15s;
 }
-.dashboard .widget-body button:not(.links-widget-handle):not(.calendar-month button):hover:not(:disabled) {
+.dashboard .widget-body button:not(.links-widget-handle, .meal-dorm, .meal-day):not(.calendar-month button):hover:not(:disabled) {
   background: #ffffff1c;
   border-color: #dbe8ff40;
 }
-.dashboard .widget-body button[type='submit']:not(.links-widget-handle):not(.calendar-month button) {
+.dashboard .widget-body button[type='submit']:not(.links-widget-handle, .meal-dorm, .meal-day):not(.calendar-month button) {
   background: #0a0f1e;
   border-color: #dbe8ff1f;
   color: #e6ecf5;
   font-weight: 600;
   box-shadow: inset 0 1px 0 #ffffff1f;
 }
-.dashboard .widget-body button[type='submit']:not(.links-widget-handle):not(.calendar-month button):hover:not(:disabled) {
+.dashboard .widget-body button[type='submit']:not(.links-widget-handle, .meal-dorm, .meal-day):not(.calendar-month button):hover:not(:disabled) {
   background: #111830;
   border-color: #dbe8ff33;
 }
-.dashboard .widget-body .actions button[type='button']:not(.links-widget-handle):not(.calendar-month button) {
+.dashboard .widget-body .actions button[type='button']:not(.links-widget-handle, .meal-dorm, .meal-day):not(.calendar-month button) {
   background: transparent;
   border-color: transparent;
   color: #a7b4cc;
 }
-.dashboard .widget-body .actions button[type='button']:not(.links-widget-handle):not(.calendar-month button):hover:not(:disabled) {
+.dashboard .widget-body .actions button[type='button']:not(.links-widget-handle, .meal-dorm, .meal-day):not(.calendar-month button):hover:not(:disabled) {
   background: #ffffff12;
   border-color: transparent;
   color: #e6ecf5;
