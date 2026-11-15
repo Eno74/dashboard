@@ -1,0 +1,100 @@
+// Data model of the web app. Spec: docs/data-model.md.
+// Timestamps are RFC 3339 strings unless noted.
+
+// ---- ser8 server resources ----
+
+/** One start-screen link. The list order is the display order. */
+export interface Link {
+  title: string;
+  url: string;
+}
+
+export interface MemoSection {
+  id: number;
+  name: string;
+  body: string;
+  /** 0-based display order. */
+  position: number;
+  updatedAt: string;
+}
+
+/** ISO weekday: 1 = Monday … 7 = Sunday. */
+export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+export interface TimetableEntry {
+  course: string;
+  day: Weekday;
+  /** 'HH:MM' */
+  start: string;
+  /** 'HH:MM' */
+  end: string;
+  room: string;
+  professor: string;
+}
+
+export interface Timetable {
+  /** '{year}-{term}', term is 1, 2, summer or winter, e.g. '2026-2'. */
+  semester: string;
+  entries: TimetableEntry[];
+}
+
+/** Dashboard widget placement. The server stores it as an opaque document. */
+export interface DashboardLayout {
+  version: 1;
+  widgets: WidgetInstance[];
+  /** Breakpoint name (lg, md, sm, ...) → grid positions, in react-grid-layout form. */
+  layouts: Record<string, GridItem[]>;
+}
+
+export interface WidgetInstance {
+  id: string;
+  /** Widget registry key. */
+  type: string;
+  config: Record<string, unknown>;
+}
+
+export interface GridItem {
+  /** WidgetInstance.id */
+  i: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+// ---- this browser only ----
+
+/** Per-browser settings kept in localStorage. Not synced to the server. */
+export interface Settings {
+  weatherLocation: GeoLocation | null;
+}
+
+export interface GeoLocation {
+  name: string;
+  latitude: number;
+  longitude: number;
+}
+
+/** Open-Meteo forecast: °C, km/h, WMO weather codes. */
+export interface Weather {
+  location: string;
+  current: CurrentWeather;
+  daily: DailyForecast[];
+}
+
+export interface CurrentWeather {
+  time: string;
+  temperature: number;
+  weatherCode: number;
+  windSpeed: number;
+}
+
+export interface DailyForecast {
+  /** 'YYYY-MM-DD' */
+  date: string;
+  weatherCode: number;
+  min: number;
+  max: number;
+  /** Percent. */
+  precipitationProbability: number;
+}

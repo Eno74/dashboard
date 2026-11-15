@@ -1,0 +1,489 @@
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #05050a;
+  color: #e6e3f5;
+  font-family: sans-serif;
+}
+
+a {
+  color: #a9b8ff;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  background: #14141f;
+  border: 1px solid #3a3a52;
+  border-radius: 4px;
+  padding: 0.25rem 0.5rem;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cache-error,
+[role='alert'] {
+  color: #e8a0a0;
+}
+
+.cache-error {
+  margin: 0.75rem 0 0;
+  font-size: 0.85rem;
+}
+
+/* ---- start screen ---- */
+
+.start {
+  display: grid;
+  min-height: 100vh;
+  grid-template-rows: auto 1fr auto;
+  box-sizing: border-box;
+  color: #c8c4e0;
+}
+
+.top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: 2rem 1.5rem 0;
+}
+
+.clock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.clock-time {
+  font-size: 3.5rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.clock-date {
+  color: #9b97b8;
+}
+
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+  width: min(36rem, 100%);
+}
+
+.search input[type='search'] {
+  flex: 1 1 14rem;
+}
+
+.search input,
+.search select,
+.search button,
+.weather-form input,
+.weather-form button {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #3b2f6b;
+  border-radius: 0.5rem;
+  background: #0d0b1a;
+  color: #e4e1f5;
+  font: inherit;
+}
+
+.search-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: #e8a0a0;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.center {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2rem 4rem;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.black-hole {
+  position: relative;
+  flex: none;
+  width: min(22rem, 70vmin);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, #000 0 10%, transparent 11%);
+  cursor: pointer;
+}
+
+.black-hole canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.black-hole:focus-visible {
+  outline: 2px solid #a99bff;
+  outline-offset: 4px;
+}
+
+/* Without WebGL2: a static disc. */
+.black-hole-static {
+  width: 12rem;
+  background: #000;
+  box-shadow: 0 0 4rem 0.5rem #3b2f6b;
+}
+
+.black-hole-static canvas {
+  display: none;
+}
+
+.weather {
+  min-width: 15rem;
+  max-width: 24rem;
+}
+
+.weather-place {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+  font-weight: normal;
+  color: #9b97b8;
+}
+
+.weather-now {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+.weather-now strong {
+  font-size: 1.8rem;
+}
+
+.weather-wind,
+.weather-rain,
+.weather-updated,
+.weather-empty,
+.weather-form-note {
+  color: #9b97b8;
+  font-size: 0.85rem;
+}
+
+.weather-days {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.weather-days li {
+  display: grid;
+  grid-template-columns: 3rem 2rem 1fr auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.weather-updated,
+.weather-empty {
+  margin: 0.5rem 0 0;
+}
+
+.weather-settings {
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.weather-settings summary {
+  cursor: pointer;
+  color: #9b97b8;
+}
+
+.weather-form {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.weather-form label {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.weather-form-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.weather-form-note,
+.weather-form-ok {
+  margin: 0;
+}
+
+.weather-form-ok {
+  color: #a0e8b8;
+  font-size: 0.85rem;
+}
+
+.links {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.links ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.links a {
+  color: #c8c4e0;
+}
+
+/* ---- dashboard ---- */
+
+.dashboard {
+  max-width: 96rem;
+  margin: 0 auto;
+  padding: 1rem 1.5rem 2rem;
+}
+
+.dashboard-bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.dashboard-bar h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+.dashboard-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.dashboard-add span {
+  font-size: 0.85rem;
+  color: #a7a4bd;
+}
+
+/* ---- widget frame ---- */
+
+.widget {
+  overflow: hidden;
+}
+
+.widget-frame {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  background: #0d0d16;
+  border: 1px solid #2a2a40;
+  border-radius: 8px;
+}
+
+.widget-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.75rem;
+  border-bottom: 1px solid #2a2a40;
+}
+
+.widget-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.widget-head h2.widget-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.widget-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0.5rem 0.75rem;
+  overflow: auto;
+}
+
+.widget-body h3 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.9rem;
+  color: #b9b5d6;
+}
+
+.widget-body h4 {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.85rem;
+}
+
+.widget-body ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.widget-body .links {
+  padding: 0;
+  text-align: left;
+}
+
+.widget-body .links ul {
+  justify-content: flex-start;
+  padding-left: 0;
+  list-style: none;
+}
+
+.widget-body .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.widget-error {
+  color: #e8a0a0;
+}
+
+.react-grid-item > .react-resizable-handle {
+  opacity: 1;
+}
+
+.react-grid-item.react-grid-placeholder {
+  background: #5a5ad6;
+}
+
+/* ---- widget content ---- */
+
+.link-editor ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link-editor li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.link-editor li input:first-child {
+  flex: 1 1 8rem;
+}
+
+.link-editor li input:nth-child(2) {
+  flex: 3 1 12rem;
+}
+
+.memo-section {
+  margin-bottom: 1rem;
+}
+
+.memo-section-head,
+.memo-add,
+.semester-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.memo-section-head input,
+.memo-add input {
+  flex: 1 1 8rem;
+}
+
+.memo-section textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.semester-form input[type='number'] {
+  width: 6rem;
+}
+
+.timetable-days {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0 1rem;
+}
+
+.timetable-days ul {
+  list-style: none;
+  padding: 0;
+}
+
+.event-time {
+  font-variant-numeric: tabular-nums;
+  color: #b9b5d6;
+}
+
+.event-location,
+.last-updated {
+  color: #a7a4bd;
+  font-size: 0.85rem;
+}
+
+.last-updated {
+  margin: 0;
+}
+
+.link-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-right: .5rem;
+  flex: none;
+  border-radius: .35rem;
+  background: #ffffff0d;
+  font-size: .85rem;
+  vertical-align: middle;
+}
+.link-icon img { object-fit: contain; }

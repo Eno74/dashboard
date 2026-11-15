@@ -1,0 +1,131 @@
+// Pure operations on the dashboard layout document (docs/data-model.md).
+// Widget kinds are unknown here: callers pass sizes in, and widgets of an
+// unknown type stay in the document untouched.
+import type { DashboardLayout, GridItem, WidgetInstance } from './model.ts';
+
+/** Grid columns per screen-width range. Keys are the breakpoint names used in DashboardLayout.layouts. */
+export const COLS = { lg: 12, md: 8, sm: 4 } as const;
+
+/** Minimum container width in pixels of each range. */
+export const BREAKPOINTS = { lg: 1000, md: 640, sm: 0 } as const;
+
+export interface Size {
+  w: number;
+  h: number;
+}
+
+type SizeOf = (widget: WidgetInstance) => Size;
+
+const BREAKPOINT_NAMES = Object.keys(COLS) as (keyof typeof COLS)[];
+
+/** The breakpoint a container of this pixel width falls in. */
+export function breakpointFor(width: number): keyof typeof COLS {
+  if (width >= BREAKPOINTS.lg) return 'lg';
+  return width >= BREAKPOINTS.md ? 'md' : 'sm';
+}
+
+export function emptyLayout(): DashboardLayout {
+  return { version: 1, widgets: [], layouts: {} };
+}
+
+function clamp(item: GridItem, cols: number): GridItem {
+  const w = Math.max(1, Math.min(item.w, cols));
+  const x = Math.max(0, Math.min(item.x, cols - w));
+  return { i: item.i, x, y: Math.max(0, item.y), w, h: Math.max(1, item.h) };
+}
+
+/** Places items left to right in rows, starting at startY. */
+function flow(items: readonly { i: string; w: number; h: number }[], cols: number, startY: number): GridItem[] {
+  const placed: GridItem[] = [];
+  let x = 0;
+  let y = startY;
+  let rowHeight = 0;
+  for (const item of items) {
+    const w = Math.max(1, Math.min(item.w, cols));
+    const h = Math.max(1, item.h);
+    if (x + w > cols) {
+      x = 0;
+      y += rowHeight;
+      rowHeight = 0;
+    }
+    placed.push({ i: item.i, x, y, w, h });
+    x += w;
+    rowHeight = Math.max(rowHeight, h);
+  }
+  return placed;
+}
+
+/**
+ * Returns a layout with a grid position in every known breakpoint for every
+ * widget. A missing breakpoint is derived from the widest saved one in reading
+ * order; widgets without a position are appended below the others. Positions
+ * of widgets that are not in the document are dropped. Other breakpoint keys
+ * are kept as they are.
+ */
+export function normalizeLayout(layout: DashboardLayout, sizeOf: SizeOf): DashboardLayout {
+  const known = new Set(layout.widgets.map((widget) => widget.id));
+  const saved = new Map<string, GridItem[]>();
+  for (const [name, items] of Object.entries(layout.layouts)) {
+    const seen = new Set<string>();
+    saved.set(
+      name,
+      items.filter((item) => {
+        if (!known.has(item.i) || seen.has(item.i)) return false;
+        seen.add(item.i);
+        return true;
+      }),
+    );
+  }
+  const reference = BREAKPOINT_NAMES.map((name) => saved.get(name)).find((items) => items !== undefined);
+
+  const layouts: Record<string, GridItem[]> = { ...layout.layouts };
+  for (const name of BREAKPOINT_NAMES) {
+    const cols = COLS[name];
+    const own = saved.get(name);
+    // A derived breakpoint keeps the reference's reading order; only the width fits the new column count.
+    const base = own ?? [...(reference ?? [])].sort((a, b) => a.y - b.y || a.x - b.x);
+    const placed = new Set(base.map((item) => item.i));
+    const missing = layout.widgets
+      .filter((widget) => !placed.has(widget.id))
+      .map((widget) => ({ i: widget.id, ...sizeOf(widget) }));
+    if (own === undefined) {
+      layouts[name] = flow([...base, ...missing], cols, 0);
+    } else {
+      const kept = own.map((item) => clamp(item, cols));
+      const belowKept = kept.reduce((max, item) => Math.max(max, item.y + item.h), 0);
+      layouts[name] = [...kept, ...flow(missing, cols, belowKept)];
+    }
+  }
+  return { version: 1, widgets: layout.widgets, layouts };
+}
+
+/** Appends a widget; it is placed below the existing ones in every breakpoint. */
+export function addWidget(layout: DashboardLayout, instance: WidgetInstance, sizeOf: SizeOf): DashboardLayout {
+  return normalizeLayout({ ...layout, widgets: [...layout.widgets, instance] }, sizeOf);
+}
+
+/** Removes a widget and its positions in every breakpoint. */
+export function removeWidget(layout: DashboardLayout, id: string): DashboardLayout {
+  const layouts: Record<string, GridItem[]> = {};
+  for (const [name, items] of Object.entries(layout.layouts)) {
+    layouts[name] = items.filter((item) => item.i !== id);
+  }
+  return { version: 1, widgets: layout.widgets.filter((widget) => widget.id !== id), layouts };
+}
+
+/** Replaces one widget's config. */
+export function setWidgetConfig(layout: DashboardLayout, id: string, config: Record<string, unknown>): DashboardLayout {
+  return {
+    ...layout,
+    widgets: layout.widgets.map((widget) => (widget.id === id ? { ...widget, config } : widget)),
+  };
+}
+
+/** Stores the positions the grid reports after a drag or resize for one breakpoint. */
+export function setGrid(layout: DashboardLayout, breakpoint: string, items: readonly GridItem[]): DashboardLayout {
+  const known = new Set(layout.widgets.map((widget) => widget.id));
+  const positions = items
+    .filter((item) => known.has(item.i))
+    .map(({ i, x, y, w, h }) => ({ i, x, y, w, h }));
+  return { ...layout, layouts: { ...layout.layouts, [breakpoint]: positions } };
+}
