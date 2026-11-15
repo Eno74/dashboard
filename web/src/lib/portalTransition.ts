@@ -89,10 +89,15 @@ export async function returnThroughSearch(search: HTMLFormElement, signal: Abort
         { transform: `translate(${x - bounds.left - bounds.width / 2}px, ${y - bounds.top - bounds.height / 2}px) scale(.04)`, opacity: 0 },
       ], { duration: 450, delay: Math.min(index, 8) * 45, fill: 'forwards', easing: 'cubic-bezier(.6, 0, .8, .4)' }));
     }
+    // Shrink, travel to the start position, then grow to the start size.
+    const move = `translate(${destination.x - x}px, ${destination.y - y}px)`;
+    const fit = `scale(${destination.width / rect.width}, ${destination.height / rect.height})`;
     animations.push(search.animate([
-      { transform: 'translate(0, 0) scale(1)' },
-      { transform: `translate(${destination.x - x}px, ${destination.y - y}px) scale(${destination.width / rect.width}, ${destination.height / rect.height})` },
-    ], { duration: 600, delay: 450 + Math.min(frames.length, 8) * 45, fill: 'forwards', easing: 'cubic-bezier(.22, 1, .36, 1)' }));
+      { transform: 'translate(0, 0) scale(1)', offset: 0 },
+      { transform: 'translate(0, 0) scale(.68)', offset: 0.28 },
+      { transform: `${move} scale(.68)`, offset: 0.68 },
+      { transform: `${move} ${fit}`, offset: 1 },
+    ], { duration: 950, delay: 450 + Math.min(frames.length, 8) * 45, fill: 'forwards', easing: 'cubic-bezier(.55, 0, .25, 1)' }));
     await Promise.all(animations.map((animation) => animation.finished));
     if (!signal.aborted) {
       returning = true;
@@ -137,12 +142,6 @@ export function useStartReturn(): void {
         easing: 'cubic-bezier(.55, 0, .25, 1)',
       }));
     }
-    // Same dip as on entry: the search shrinks, then grows back to full size.
-    animations.push(search.animate([
-      { transform: 'scale(1)', offset: 0 },
-      { transform: 'scale(.68)', offset: 0.28 },
-      { transform: 'scale(1)', offset: 1 },
-    ], { duration: 950, easing: 'cubic-bezier(.55, 0, .25, 1)' }));
     void Promise.all(animations.map((animation) => animation.finished)).then(() => { returning = false; }, () => {});
     return () => { for (const animation of animations) animation.cancel(); };
   }, []);
