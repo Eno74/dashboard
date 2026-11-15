@@ -2,9 +2,10 @@
 // The orca CLI is replaced by a fake; nothing here touches Orca or the network
 // beyond a loopback listener on an ephemeral port.
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import { afterEach, describe, it } from 'node:test';
-import { createBridge } from './orca-eclass-bridge.mjs';
+import { createBridge, createCliRunner } from './orca-eclass-bridge.mjs';
 
 const ORIGIN = 'http://localhost:5173';
 const PAGE = 'a6ade093-792f-4e46-9644-3c6aa2aaec41';
@@ -36,9 +37,13 @@ function makeFake(overrides = {}) {
     wrongRoom: false,
     gate: null,
     calls: [],
+    options: [],
     ...overrides,
   };
-  const fake = async (args) => {
+  const fake = async (args, options) => {
+    state.options.push(options);
+    assert.ok(options.signal instanceof AbortSignal);
+    assert.ok(options.timeoutMs > 0 && options.timeoutMs <= 45_000);
     state.calls.push(args);
     assert.ok(Array.isArray(args), 'args must be an array');
     const [cmd, sub] = args;
@@ -77,19 +82,57 @@ function makeFake(overrides = {}) {
   return { fake, state };
 }
 
+function deferred() {
+  return Promise.withResolvers();
+}
+
+describe('CLI cancellation lifecycle', () => {
+  it('passes the signal and remaining timeout to execFile and waits for process close', async () => {
+    const controller = new AbortController();
+    const child = new EventEmitter();
+    let callback;
+    const run = createCliRunner({
+      exec: (_command, _args, options, done) => {
+        assert.equal(options.signal, controller.signal);
+        assert.equal(options.timeout, 1234);
+        assert.equal(options.shell, false);
+        assert.equal(options.killSignal, 'SIGKILL');
+        callback = done;
+        return child;
+      },
+    });
+    let settled = false;
+    const pending = run(['tab', 'list'], { signal: controller.signal, timeoutMs: 1234 });
+    const rejected = assert.rejects(pending, { kind: 'cancelled' });
+    void pending.then(() => { settled = true; }, () => { settled = true; });
+    controller.abort();
+    callback(Object.assign(new Error('raw abort detail'), { name: 'AbortError' }), '');
+    await Promise.resolve();
+    assert.equal(settled, false, 'abort callback alone must not release the bridge');
+    child.emit('close', null, 'SIGKILL');
+    await rejected;
+    assert.equal(settled, true);
+  });
+
+  it('does not launch a command with an already cancelled signal', async () => {
+    const run = createCliRunner({ exec: () => assert.fail('must not launch') });
+    await assert.rejects(run([], { signal: AbortSignal.abort() }), { kind: 'cancelled' });
+  });
+});
+
 const servers = [];
 afterEach(async () => {
   while (servers.length) await new Promise((resolve) => servers.pop().close(resolve));
 });
 
-async function start(fake) {
-  const server = createBridge({ runOrca: fake, allowedOrigins: [ORIGIN], log: () => {} });
+async function start(fake, options = {}) {
+  const server = createBridge({ runOrca: fake, allowedOrigins: [ORIGIN], log: () => {}, ...options });
   servers.push(server);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return server.address().port;
 }
 
-function request(port, { method = 'POST', path = '/courses', headers = {}, body = '{}' } = {}) {
+function request(port, { method = 'POST', path = '/courses', headers = {}, body = '{}', signal, end = true } = {}) {
   return new Promise((resolve, reject) => {
     const payload = body === undefined ? undefined : Buffer.from(body);
     const req = http.request(
@@ -99,6 +142,7 @@ function request(port, { method = 'POST', path = '/courses', headers = {}, body 
         method,
         path,
         agent: false,
+        signal,
         headers: Object.fromEntries(
           Object.entries({
             Host: `127.0.0.1:${port}`,
@@ -120,7 +164,8 @@ function request(port, { method = 'POST', path = '/courses', headers = {}, body 
     );
     req.on('error', reject);
     if (payload) req.write(payload);
-    req.end();
+    if (end) req.end();
+    else req.flushHeaders();
   });
 }
 
@@ -253,14 +298,18 @@ describe('course sync and open', () => {
   });
 
   it('rejects an overlapping operation with 409', async () => {
-    let release;
-    const { fake, state } = makeFake({ gate: new Promise((resolve) => (release = resolve)) });
-    const port = await start(fake);
+    const entered = deferred();
+    const gate = deferred();
+    const { fake } = makeFake({ gate: gate.promise });
+    const port = await start((args, options) => {
+      entered.resolve();
+      return fake(args, options);
+    });
     const first = request(port);
-    while (state.calls.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    await entered.promise;
     const second = await request(port);
     assert.equal(second.status, 409);
-    release();
+    gate.resolve();
     assert.equal((await first).status, 200);
     assert.equal((await request(port)).status, 200);
   });
@@ -320,5 +369,92 @@ describe('browser failures', () => {
       throw Object.assign(new Error('x'), { kind: 'missing' });
     });
     assert.equal((await request(port)).status, 503);
+  });
+});
+
+describe('one operation deadline and cancellation', () => {
+  it('passes only the remaining budget to each command and wait, without follow-up after expiry', async () => {
+    let time = 0;
+    let advance = true;
+    const { fake, state } = makeFake();
+    const port = await start(async (args, options) => {
+      const result = await fake(args, options);
+      if (advance) time += args[0] === 'wait' ? 5_000 : 20_000;
+      return result;
+    }, { now: () => time });
+    const response = await request(port);
+    assert.equal(response.status, 504);
+    assert.deepEqual(state.calls.map((args) => args[0]), ['tab', 'goto', 'wait']);
+    assert.deepEqual(state.options.map(({ timeoutMs }) => timeoutMs), [45_000, 25_000, 5_000]);
+    assert.equal(state.calls[2][state.calls[2].indexOf('--timeout') + 1], '5000');
+    assert.ok(state.options.every(({ signal }) => signal === state.options[0].signal));
+    assert.equal(state.options[0].signal.aborted, true);
+    advance = false;
+    assert.equal((await request(port)).status, 200, 'deadline failure releases the lock');
+  });
+
+  for (const cancellation of ['disconnect', 'deadline']) {
+    it(`${cancellation} stops the active CLI and retains busy until it settles`, async () => {
+      const entered = deferred();
+      const aborted = deferred();
+      const stopped = deferred();
+      const logged = deferred();
+      const { fake, state } = makeFake();
+      let first = true;
+      let expire;
+      const port = await start(async (args, options) => {
+        const result = await fake(args, options);
+        if (args[0] !== 'wait' || !first) return result;
+        first = false;
+        options.signal.addEventListener('abort', () => aborted.resolve(options.signal.reason), { once: true });
+        entered.resolve();
+        await stopped.promise;
+        // Even a command returning success after cancellation must never yield HTTP 200.
+        return result;
+      }, {
+        setTimer: (callback) => { expire ??= callback; return callback; },
+        clearTimer: () => {},
+        log: (line) => {
+          if (line.includes(cancellation === 'disconnect' ? '499' : '504')) logged.resolve(line);
+        },
+      });
+      const controller = new AbortController();
+      const pending = request(port, { signal: controller.signal });
+      const response = cancellation === 'disconnect'
+        ? assert.rejects(pending, { name: 'AbortError' })
+        : pending;
+      await entered.promise;
+      if (cancellation === 'disconnect') controller.abort();
+      else expire();
+      assert.equal((await aborted.promise).status, cancellation === 'disconnect' ? 499 : 504);
+      assert.equal((await request(port)).status, 409);
+      assert.deepEqual(state.calls.map((args) => args[0]), ['tab', 'goto', 'wait']);
+      stopped.resolve();
+      await logged.promise;
+      if (cancellation === 'deadline') {
+        const result = await response;
+        assert.equal(result.status, 504);
+        assert.equal(result.json.ok, undefined);
+      } else {
+        await response;
+      }
+      assert.deepEqual(state.calls.map((args) => args[0]), ['tab', 'goto', 'wait']);
+      assert.equal((await request(port)).status, 200, 'lock releases only after CLI settles');
+    });
+  }
+
+  it('reports an incomplete request budget as 408 without starting the CLI', async () => {
+    const scheduled = deferred();
+    const { fake, state } = makeFake();
+    const port = await start(fake, {
+      setTimer: (callback) => { scheduled.resolve(callback); return callback; },
+      clearTimer: () => {},
+    });
+    const pending = request(port, { body: '{', headers: { 'Content-Length': 10 }, end: false });
+    const expire = await scheduled.promise;
+    expire();
+    const response = await pending;
+    assert.equal(response.status, 408);
+    assert.deepEqual(state.calls, []);
   });
 });

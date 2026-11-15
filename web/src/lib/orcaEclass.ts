@@ -4,7 +4,7 @@
 import { isRecord } from './guards.ts';
 
 const BRIDGE_URL = 'http://127.0.0.1:18743';
-/** The bridge shells out to the Orca CLI, which can take ~30 s; leave headroom. */
+/** One user operation, including reconnect retries; the bridge has a 45 s budget. */
 const TIMEOUT_MS = 60_000;
 const MAX_MESSAGE_LENGTH = 200;
 /** Regular eclass course ids, e.g. A2026310982911001. */
@@ -46,7 +46,31 @@ function sanitize(text: string): string {
   return text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_MESSAGE_LENGTH);
 }
 
-async function post(path: '/courses' | '/open', body: Record<string, string>): Promise<unknown> {
+interface Operation {
+  signal: AbortSignal;
+  check: () => void;
+}
+
+async function withBudget<T>(run: (operation: Operation) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const deadline = performance.now() + TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const operation = {
+    signal: controller.signal,
+    check() {
+      if (performance.now() >= deadline) controller.abort();
+      if (controller.signal.aborted) throw new OrcaEclassError('timeout', TIMEOUT_MESSAGE);
+    },
+  };
+  try {
+    return await run(operation);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function post(path: '/courses' | '/open', body: Record<string, string>, operation: Operation): Promise<unknown> {
+  operation.check();
   let response: Response;
   try {
     response = await fetch(BRIDGE_URL + path, {
@@ -58,26 +82,31 @@ async function post(path: '/courses' | '/open', body: Record<string, string>): P
       mode: 'cors',
       redirect: 'error',
       referrerPolicy: 'no-referrer',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: operation.signal,
     });
   } catch (err) {
+    operation.check();
     if (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
       throw new OrcaEclassError('timeout', TIMEOUT_MESSAGE);
     }
     throw new OrcaEclassError('unavailable', UNAVAILABLE_MESSAGE);
   }
+  operation.check();
 
   let payload: unknown = null;
   try {
     payload = await response.json();
   } catch (err) {
+    operation.check();
     if (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
       throw new OrcaEclassError('timeout', TIMEOUT_MESSAGE);
     }
     // Not JSON: judged by the status below.
   }
+  operation.check();
 
   if (!response.ok) {
+    if (response.status === 408 || response.status === 504) throw new OrcaEclassError('timeout', TIMEOUT_MESSAGE);
     const detail = isRecord(payload) && typeof payload.error === 'string' ? sanitize(payload.error) : '';
     const failure: OrcaFailure = path === '/open' && response.status === 404 ? 'unknown-course' : 'rejected';
     throw new OrcaEclassError(failure, detail !== '' ? detail : `Orca eclass 연결 서비스가 오류를 반환했습니다. (HTTP ${response.status})`);
@@ -109,11 +138,11 @@ function parseCourses(payload: unknown): EclassCourse[] {
 
 /** Courses on the eclass main page of the tab open in Orca. */
 export async function listEclassCourses(): Promise<EclassCourse[]> {
-  return parseCourses(await post('/courses', {}));
+  return withBudget(async (operation) => parseCourses(await post('/courses', {}, operation)));
 }
 
-async function open(id: string): Promise<void> {
-  const payload = await post('/open', { id });
+async function open(id: string, operation: Operation): Promise<void> {
+  const payload = await post('/open', { id }, operation);
   if (!isRecord(payload) || payload.ok !== true) throw new OrcaEclassError('invalid', INVALID_MESSAGE);
 }
 
@@ -124,15 +153,17 @@ async function open(id: string): Promise<void> {
  */
 export async function openEclassCourse(id: string): Promise<void> {
   if (!COURSE_ID.test(id)) throw new OrcaEclassError('rejected', RECONNECT_MESSAGE);
-  try {
-    await open(id);
-    return;
-  } catch (err) {
-    if (!(err instanceof OrcaEclassError) || err.failure !== 'unknown-course') throw err;
-  }
-  const courses = await listEclassCourses();
-  if (!courses.some((course) => course.id === id)) throw new OrcaEclassError('unknown-course', RECONNECT_MESSAGE);
-  await open(id);
+  await withBudget(async (operation) => {
+    try {
+      await open(id, operation);
+      return;
+    } catch (err) {
+      if (!(err instanceof OrcaEclassError) || err.failure !== 'unknown-course') throw err;
+    }
+    const courses = parseCourses(await post('/courses', {}, operation));
+    if (!courses.some((course) => course.id === id)) throw new OrcaEclassError('unknown-course', RECONNECT_MESSAGE);
+    await open(id, operation);
+  });
 }
 
 // ---- mapping stored in WidgetInstance.config.eclassCourses: { [semester]: { [courseName]: id } } ----

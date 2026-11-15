@@ -37,7 +37,7 @@ const SUBMAIN_MARK = 'submain_form.acl';
 
 const MAX_BODY_BYTES = 4096;
 const CLI_MAX_BUFFER = 1024 * 1024;
-const CLI_TIMEOUT_MS = 25_000;
+const OPERATION_TIMEOUT_MS = 45_000;
 const WAIT_MS = 15_000;
 const MAX_COURSES = 300;
 const COURSE_ID = /^A\d{1,40}$/;
@@ -64,6 +64,8 @@ const MSG = {
   mismatch: '이동한 강의실이 요청한 과목과 일치하지 않습니다.',
   cliMissing: 'Orca CLI를 실행할 수 없습니다. Orca가 설치되어 있는지 확인하세요.',
   cliTimeout: 'Orca 응답 시간이 초과되었습니다.',
+  requestTimeout: '요청 수신 시간이 초과되었습니다.',
+  cancelled: '요청이 취소되었습니다.',
   cliFailed: 'Orca 명령이 실패했습니다. Orca가 실행 중인지 확인하세요.',
   cliBadOutput: 'Orca 응답을 해석하지 못했습니다.',
   internal: '브리지 내부 오류입니다.',
@@ -88,23 +90,33 @@ export function resolveCliCommand(value) {
 
 // Resolves with stdout (orca prints a JSON error envelope on stdout for most
 // failures, even with a non-zero exit). Rejects only when nothing usable ran.
-export function createCliRunner({ command = resolveCliCommand(process.env.ORCA_CLI_COMMAND), cwd } = {}) {
-  return (args, { timeoutMs = CLI_TIMEOUT_MS } = {}) =>
-    new Promise((resolve, reject) => {
-      execFile(
-        command,
-        args,
-        { cwd, timeout: timeoutMs, maxBuffer: CLI_MAX_BUFFER, windowsHide: true, shell: false, encoding: 'utf8' },
-        (err, stdout) => {
-          if (!err) return resolve(stdout);
-          if (err.code === 'ENOENT') return reject(cliError('missing'));
-          if (err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return reject(cliError('output'));
-          if (err.killed || err.signal) return reject(cliError('timeout'));
-          if (typeof stdout === 'string' && stdout.trim()) return resolve(stdout);
-          return reject(cliError('failed'));
-        },
-      );
+export function createCliRunner({ command = resolveCliCommand(process.env.ORCA_CLI_COMMAND), cwd, exec = execFile } = {}) {
+  return (args, { timeoutMs = OPERATION_TIMEOUT_MS, signal } = {}) => {
+    if (signal?.aborted) return Promise.reject(cliError('cancelled'));
+    const { promise, resolve, reject } = Promise.withResolvers();
+    let outcome;
+    const child = exec(
+      command,
+      args,
+      { cwd, timeout: timeoutMs, signal, killSignal: 'SIGKILL', maxBuffer: CLI_MAX_BUFFER, windowsHide: true, shell: false, encoding: 'utf8' },
+      (err, stdout) => {
+        outcome = { err, stdout };
+      },
+    );
+    // AbortSignal can invoke execFile's callback before the process exits.
+    // Keep the bridge lock until close confirms the command has really stopped.
+    child.once('close', () => {
+      if (signal?.aborted) return reject(cliError('cancelled'));
+      const { err, stdout } = outcome ?? {};
+      if (!err && outcome) return resolve(stdout);
+      if (err?.code === 'ENOENT') return reject(cliError('missing'));
+      if (err?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return reject(cliError('output'));
+      if (err?.killed || err?.signal) return reject(cliError('timeout'));
+      if (typeof stdout === 'string' && stdout.trim()) return resolve(stdout);
+      return reject(cliError('failed'));
     });
+    return promise;
+  };
 }
 
 // ------------------------------------------------------------------- helpers
@@ -159,21 +171,68 @@ export function createBridge({
   runOrca = createCliRunner({ cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..') }),
   allowedOrigins = DEFAULT_ALLOWED_ORIGINS,
   log = (line) => console.error(line),
+  now = () => performance.now(),
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
 } = {}) {
   const origins = new Set(allowedOrigins);
   /** @type {Map<string, {title: string, semester: string | null}>} */
   let known = new Map();
   let busy = false;
 
+  function operation(req, res) {
+    const controller = new AbortController();
+    const deadline = now() + OPERATION_TIMEOUT_MS;
+    let running = false;
+    const expire = () => controller.abort(new BridgeError(
+      running ? 504 : 408,
+      running ? MSG.cliTimeout : MSG.requestTimeout,
+      running ? 'operation-timeout' : 'request-timeout',
+    ));
+    const disconnect = () => controller.abort(new BridgeError(499, MSG.cancelled, 'cancelled'));
+    const responseClosed = () => {
+      if (!res.writableEnded) disconnect();
+    };
+    req.once('aborted', disconnect);
+    res.once('close', responseClosed);
+    const timer = setTimer(expire, OPERATION_TIMEOUT_MS);
+    if (req.aborted || res.destroyed) disconnect();
+    return {
+      signal: controller.signal,
+      expire,
+      remaining() {
+        if (req.aborted || res.destroyed) disconnect();
+        const remaining = Math.ceil(deadline - now());
+        if (remaining <= 0 && !controller.signal.aborted) expire();
+        if (controller.signal.aborted) throw controller.signal.reason;
+        return remaining;
+      },
+      start() {
+        this.remaining();
+        running = true;
+      },
+      dispose() {
+        clearTimer(timer);
+        req.off('aborted', disconnect);
+        res.off('close', responseClosed);
+      },
+    };
+  }
+
   // One orca invocation; returns the success envelope's `result`.
-  async function cli(args, timeoutMs) {
+  async function cli(op, args) {
     let out;
     try {
-      out = await runOrca(args, { timeoutMs: timeoutMs ?? CLI_TIMEOUT_MS });
+      out = await runOrca(args, { timeoutMs: op.remaining(), signal: op.signal });
+      op.remaining();
     } catch (err) {
+      op.remaining();
       const kind = err && typeof err === 'object' ? err.kind : undefined;
       if (kind === 'missing') throw new BridgeError(503, MSG.cliMissing, 'cli-missing');
-      if (kind === 'timeout') throw new BridgeError(504, MSG.cliTimeout, 'cli-timeout');
+      if (kind === 'timeout') {
+        op.expire();
+        op.remaining();
+      }
       throw new BridgeError(502, MSG.cliFailed, `cli-${typeof kind === 'string' ? kind : 'failed'}`);
     }
     const env = typeof out === 'string' ? parseJson(out) : out;
@@ -186,52 +245,54 @@ export function createBridge({
   }
 
   // eval payloads arrive as result.result, usually a JSON string.
-  async function evalPage(page, expectUrl, expression) {
-    const result = await cli([
+  async function evalPage(op, page, expectUrl, expression) {
+    const result = await cli(op, [
       'eval', '--page', page, '--expect-url', expectUrl, '--worktree', 'current', '--expression', expression, '--json',
     ]);
     const raw = result.result;
     return typeof raw === 'string' ? parseJson(raw) : raw;
   }
 
-  async function listEclassTabs() {
-    const result = await cli(['tab', 'list', '--worktree', 'current', '--json']);
+  async function listEclassTabs(op) {
+    const result = await cli(op, ['tab', 'list', '--worktree', 'current', '--json']);
     const tabs = Array.isArray(result.tabs) ? result.tabs : [];
     return tabs.filter((t) => t && typeof t === 'object' && PAGE_ID.test(String(t.browserPageId)) && isEclassUrl(t.url));
   }
 
-  async function pinTab() {
-    const tabs = await listEclassTabs();
+  async function pinTab(op) {
+    const tabs = await listEclassTabs(op);
     if (tabs.length === 0) throw new BridgeError(503, MSG.noTab, 'no-tab');
     if (tabs.length > 1) throw new BridgeError(503, MSG.manyTabs, 'many-tabs');
     return { page: String(tabs[0].browserPageId), url: String(tabs[0].url) };
   }
 
-  async function currentUrl(page) {
-    const tab = (await listEclassTabs()).find((t) => t.browserPageId === page);
+  async function currentUrl(op, page) {
+    const tab = (await listEclassTabs(op)).find((t) => t.browserPageId === page);
     return tab ? String(tab.url) : null;
   }
 
   // Loads the main page and waits for course cards; a non-main landing page
   // after navigation means the session is gone (we never log in ourselves).
-  async function loadMain(page, { navigate }) {
-    if (navigate) await cli(['goto', '--page', page, '--url', MAIN_URL, '--worktree', 'current', '--json']);
+  async function loadMain(op, page, { navigate }) {
+    if (navigate) await cli(op, ['goto', '--page', page, '--url', MAIN_URL, '--worktree', 'current', '--json']);
     try {
-      await cli(
-        ['wait', '--page', page, '--selector', 'a[kj]', '--timeout', String(WAIT_MS), '--worktree', 'current', '--json'],
-        WAIT_MS + 10_000,
+      await cli(op,
+        ['wait', '--page', page, '--selector', 'a[kj]', '--timeout', String(Math.min(WAIT_MS, op.remaining())), '--worktree', 'current', '--json'],
       );
     } catch (err) {
-      const url = await currentUrl(page).catch(() => null);
+      op.remaining();
+      const url = await currentUrl(op, page).catch(() => null);
+      op.remaining();
       if (url !== null && !isMainUrl(url)) throw new BridgeError(401, MSG.login, 'login-required');
       throw err;
     }
   }
 
-  async function syncCourses() {
-    const { page } = await pinTab();
-    await loadMain(page, { navigate: true });
+  async function syncCourses(op) {
+    const { page } = await pinTab(op);
+    await loadMain(op, page, { navigate: true });
     const payload = await evalPage(
+      op,
       page,
       MAIN_URL,
       `JSON.stringify(Array.from(document.querySelectorAll('a[kj]')).slice(0, ${MAX_COURSES}).map(a => ({ id: a.getAttribute('kj'), year: a.getAttribute('kj_year'), term: a.getAttribute('kj_term'), title: a.getAttribute('title') })))`,
@@ -251,32 +312,31 @@ export function createBridge({
     return { courses: Array.from(next, ([id, c]) => ({ id, title: c.title, semester: c.semester })) };
   }
 
-  async function openCourse(id) {
-    const { page, url } = await pinTab();
+  async function openCourse(op, id) {
+    const { page, url } = await pinTab(op);
     if (!isEclassUrl(url)) throw new BridgeError(503, MSG.noTab, 'no-tab');
-    await loadMain(page, { navigate: url !== MAIN_URL });
+    await loadMain(op, page, { navigate: url !== MAIN_URL });
     const started = await evalPage(
+      op,
       page,
       MAIN_URL,
       `(() => { if (typeof window.eclassRoom !== 'function') return JSON.stringify({ started: false }); window.eclassRoom(${JSON.stringify(id)}); return JSON.stringify({ started: true }); })()`,
     );
     if (!started || started.started !== true) throw new BridgeError(502, MSG.noRoomFn, 'no-room-fn');
 
-    await cli(
-      ['wait', '--page', page, '--url', SUBMAIN_MARK, '--timeout', String(WAIT_MS), '--worktree', 'current', '--json'],
-      WAIT_MS + 10_000,
+    await cli(op,
+      ['wait', '--page', page, '--url', SUBMAIN_MARK, '--timeout', String(Math.min(WAIT_MS, op.remaining())), '--worktree', 'current', '--json'],
     );
     const check = `Array.from(document.querySelectorAll('input[name="KJ_KEY"]')).some(i => i.value === ${JSON.stringify(id)})`;
     try {
-      await cli(
-        ['wait', '--page', page, '--fn', check, '--timeout', String(WAIT_MS), '--worktree', 'current', '--json'],
-        WAIT_MS + 10_000,
+      await cli(op,
+        ['wait', '--page', page, '--fn', check, '--timeout', String(Math.min(WAIT_MS, op.remaining())), '--worktree', 'current', '--json'],
       );
     } catch (err) {
       if (err instanceof BridgeError && err.code.startsWith('cli-error')) throw new BridgeError(502, MSG.mismatch, 'mismatch');
       throw err;
     }
-    const matched = await evalPage(page, SUBMAIN_URL, `JSON.stringify(${check})`);
+    const matched = await evalPage(op, page, SUBMAIN_URL, `JSON.stringify(${check})`);
     if (matched !== true) throw new BridgeError(502, MSG.mismatch, 'mismatch');
     return { ok: true };
   }
@@ -284,6 +344,7 @@ export function createBridge({
   // ------------------------------------------------------------ HTTP layer
 
   function send(res, status, body, extra = {}) {
+    if (res.destroyed || res.writableEnded) return;
     const text = JSON.stringify(body);
     res.writeHead(status, {
       'Content-Type': 'application/json; charset=utf-8',
@@ -295,8 +356,12 @@ export function createBridge({
     res.end(text);
   }
 
-  function readBody(req) {
+  function readBody(req, signal) {
+    let abort;
     return new Promise((resolve, reject) => {
+      abort = () => reject(signal.reason);
+      if (signal.aborted) return abort();
+      signal.addEventListener('abort', abort, { once: true });
       const declared = req.headers['content-length'];
       if (declared !== undefined && Number(declared) > MAX_BODY_BYTES) {
         req.resume();
@@ -323,6 +388,8 @@ export function createBridge({
       req.on('error', () => {
         if (!failed) reject(new BridgeError(400, '요청을 읽지 못했습니다.', 'read-error'));
       });
+    }).finally(() => {
+      signal.removeEventListener('abort', abort);
     });
   }
 
@@ -331,6 +398,7 @@ export function createBridge({
     const method = req.method ?? '';
     const origin = req.headers.origin;
     let corsHeaders = {};
+    let op;
 
     try {
       if (req.headers.host !== `${DEFAULT_HOST}:${port}`) throw new BridgeError(403, '허용되지 않은 호스트입니다.', 'bad-host');
@@ -375,7 +443,9 @@ export function createBridge({
       const contentType = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
       if (contentType !== 'application/json') throw new BridgeError(415, 'Content-Type은 application/json이어야 합니다.', 'bad-type');
 
-      const text = await readBody(req);
+      op = operation(req, res);
+      const text = await readBody(req, op.signal);
+      op.remaining();
       const body = parseJson(text);
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BridgeError(400, '본문은 JSON 객체여야 합니다.', 'bad-json');
 
@@ -387,9 +457,11 @@ export function createBridge({
       }
 
       if (busy) throw new BridgeError(409, MSG.busy, 'busy');
+      op.start();
       busy = true;
       try {
-        const result = route === '/courses' ? await syncCourses() : await openCourse(id);
+        const result = route === '/courses' ? await syncCourses(op) : await openCourse(op, id);
+        op.remaining();
         send(res, 200, result, corsHeaders);
       } finally {
         busy = false;
@@ -398,8 +470,10 @@ export function createBridge({
       const e = err instanceof BridgeError ? err : new BridgeError(500, MSG.internal, 'internal');
       log(`[orca-eclass-bridge] ${method} ${req.url?.split('?')[0] ?? ''} -> ${e.status} ${e.code ?? ''}`);
       const extra = { ...corsHeaders };
-      if (e.status === 413) extra.Connection = 'close';
+      if (e.status === 413 || e.status === 408) extra.Connection = 'close';
       send(res, e.status, { error: e.message }, extra);
+    } finally {
+      op?.dispose();
     }
   }
 
