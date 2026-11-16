@@ -141,9 +141,6 @@ func (s *server) routes() http.Handler {
 	// unimplemented API paths must not fall through to the "/" greeting
 	mux.HandleFunc("/api/", http.NotFound)
 
-	// DeepSeek via Deploy
-	mux.HandleFunc("POST /api/chat", chat)
-
 	return sameOriginWrites(mux)
 }
 

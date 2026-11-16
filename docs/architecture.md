@@ -6,7 +6,7 @@
 
 | 항목 | 확인한 현재 상태 / 설계와의 구분 |
 |---|---|
-| 서버 | `main.go`에 Todo, 링크, 메모, 시간표, 일정, 식단과 채팅 라우트가 있다. `net/http`, 단일 `package main`, 고정 바인드 `100.88.225.5:8090`이다. |
+| 서버 | `main.go`에 Todo, 링크, 메모, 시간표, 일정, 식단 라우트가 있다. `net/http`, 단일 `package main`, 고정 바인드 `100.88.225.5:8090`이다. |
 | 영속화 | Todo, 링크, 메모와 시간표는 계정별로 embed된 `schema.sql`을 적용한 SQLite에 저장한다. 대시보드 배치는 계정별·기기별 브라우저 저장소에 둔다. DB 경로는 `DASHBOARD_DB`, 기본값은 작업 디렉터리의 `dashboard.db`다. |
 | 웹 | 일반 홈페이지의 시작화면과 대시보드가 브라우저 캐시를 사용한다. 학교 연동은 아직 검증되지 않았다. |
 | 스택 | Vite·React·react-grid-layout·TypeScript·Vitest와 Go SQLite 드라이버를 사용한다. |
@@ -54,7 +54,7 @@ DB·상위 API가 꺼져도 다른 리소스의 요청을 불필요하게 묶어
 
 ### 구현된 서버 API
 
-Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수정은 세션의 계정으로 한정한다. 이 리소스와 캘린더·`/api/auth/me`는 유효한 세션이 없으면 401 `login required`를 반환한다. 다른 계정의 Todo·메모 ID는 404로 처리한다. 대시보드 배치 API는 없다(배치는 계정별·기기별 브라우저 저장소). 식단·채팅·제거된 `/api/layout`은 로그인 없이 기존 동작을 유지한다.
+Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수정은 세션의 계정으로 한정한다. 이 리소스와 캘린더·`/api/auth/me`는 유효한 세션이 없으면 401 `login required`를 반환한다. 다른 계정의 Todo·메모 ID는 404로 처리한다. 대시보드 배치 API는 없다(배치는 계정별·기기별 브라우저 저장소). 식단·제거된 `/api/layout`은 로그인 없이 기존 동작을 유지한다.
 
 | 메서드 | 경로 | 요청 | 응답 |
 |---|---|---|---|
@@ -77,9 +77,8 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | PUT | `/api/timetable/{semester}` | `TimetableEntry[]` | 204, 해당 학기만 전체 교체 |
 | GET | `/api/calendar/events?days=14` | `days` 1~60(기본 14), 세션 쿠키 | 200 `CalendarEvent[]`, 해당 계정의 `primary` 캘린더를 서울 날짜별 종일 일정 우선·시간 일정은 실제 시작 시각 순으로 반환. 반복 일정은 인스턴스로 펼침. 캘린더 미연결·권한 만료 403, 상위 실패 502, `days` 오류 400 |
 | GET | `/api/meals?dorm=kb` | `dorm`은 `kb`·`sunglim`·`surim`(기본 `kb`) | 200 `DormMenu`, 생활관 사이트(`/livng/dining/?foodtype=`)의 이번 주 식단. 서버가 학사별로 30분 캐시한다. `dorm` 오류 400, 상위 실패·구조 변경(식단 행 없음) 502 |
-| POST | `/api/chat` | `{messages: [{role, content}], reasoning_effort?}` | 200 `{reply}` |
 
-`/`은 홈페이지를 제공하며 미구현 `/api/*`는 404다. 제거된 `/api/layout`은 410 Gone으로 응답해 구버전 탭이 이를 정상 빈 배치로 해석하지 않게 한다. 배치 읽기·쓰기 기능은 제공하지 않는다. Todo 입력은 본문 1MiB 제한을 포함해 오류 시 400, 없음 404다. 채팅은 입력 400·서버 설정 오류 500·상위 실패 502다.
+`/`은 홈페이지를 제공하며 미구현 `/api/*`는 404다. 제거된 `/api/layout`은 410 Gone으로 응답해 구버전 탭이 이를 정상 빈 배치로 해석하지 않게 한다. 배치 읽기·쓰기 기능은 제공하지 않는다. Todo 입력은 본문 1MiB 제한을 포함해 오류 시 400, 없음 404다.
 
 
 - 수집 실패와 달리 검증된 빈 시간표 저장은 유효하다. 단순한 기본값으로 서버는 미저장 학기와 저장된 빈 학기를 구분하지 않고 `[]`를 반환한다. 별도 학기 상태 테이블은 만들지 않으며, 수집 실패는 배열이 아니라 오류로 전달한다.
@@ -110,7 +109,6 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 
 | 환경변수 | 상태·역할 |
 |---|---|
-| `DEPLOY_API_KEY`, `DEPLOY_BASE_URL` | 현재 `chat.go`에서 읽음. API 키는 필수, base URL은 선택 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 필수. Google 웹 애플리케이션 OAuth 클라이언트 자격 증명 |
 | `GOOGLE_REDIRECT_URL` | 필수. HTTPS·호스트·`/api/auth/callback` 경로가 필요. 예: `https://dash.eno74.party/api/auth/callback` |
 | `DASHBOARD_TOKEN_KEY` | 필수. `openssl rand -base64 32`로 생성한 32바이트 키의 base64 값. 계정별 refresh token을 AES-256-GCM으로 암호화 |
@@ -122,7 +120,7 @@ Google 인증 환경변수 4개가 없거나 형식이 잘못되면 DB를 열기
 
 앱 인증은 Google 로그인과 세션 쿠키로 처리한다. 시작화면의 시계·검색·날씨는 로그인 없이 동작하며 링크는 로그인한 계정의 것만 표시한다. 대시보드는 로그인 패널을 제공하고 계정 자료는 서버에서 세션으로 제한한다. 별도 로그인 허용 목록은 없으며 Google 콘솔 테스트 사용자(게시 후에는 모든 계정)가 로그인할 수 있다. 로그인은 state·PKCE와 확인된 이메일을 사용한다. 세션 쿠키는 `__Host-dashboard_session`, OAuth 임시 쿠키는 `__Host-dashboard_oauth`이며 둘 다 `Secure`·`HttpOnly`·`SameSite=Lax`·`Path=/`, Domain 없음으로 설정·삭제한다. 세션은 30일, OAuth 쿠키는 10분이며 세션은 15일 미만 남았을 때 연장한다. DB에는 세션 쿠키의 SHA-256 해시만 저장한다. 쓰기 요청은 기존 동일 출처 검사와 SameSite로 보호한다.
 
-네트워크 접근 경계는 tailnet ACL과 공개 주소 앞의 Cloudflare Access이며, IP 바인드 자체가 사용자 인증을 대신하지 않는다. 계정 자료가 없는 식단·채팅은 앱 로그인 없이 제공하므로 Access 정책과 ACL의 허용 범위를 확인한다. 웹 클라이언트에 공통 비밀 키를 내장하지 않는다. 계정 전환·로그아웃·401에서는 계정 캐시만 지우고 계정별·기기별 배치는 보존한다.
+네트워크 접근 경계는 tailnet ACL과 공개 주소 앞의 Cloudflare Access이며, IP 바인드 자체가 사용자 인증을 대신하지 않는다. 계정 자료가 없는 식단은 앱 로그인 없이 제공하므로 Access 정책과 ACL의 허용 범위를 확인한다. 웹 클라이언트에 공통 비밀 키를 내장하지 않는다. 계정 전환·로그아웃·401에서는 계정 캐시만 지우고 계정별·기기별 배치는 보존한다.
 
 ## 7. 새 위젯 추가 절차 — 현재 구현 계약
 

@@ -6,7 +6,6 @@
 - `cmd/server/`: `package main` 하나로 된 HTTP 서버 (ser8, Linux, systemd). SQLite는 `modernc.org/sqlite`를 사용한다. 리소스 1개 = 파일 1개.
   - `main.go`: 라우트 등록 (Go 1.22+ 패턴 `"PATCH /api/todos/{id}"`), `100.88.225.5:8090`(ser8 Tailscale IP)에서 대기
   - `todo.go`: SQLite 기반 할 일 CRUD.
-  - `chat.go`: `POST /api/chat` → Deploy의 DeepSeek 프록시. 환경변수 `DEPLOY_API_KEY`(필수), `DEPLOY_BASE_URL`(선택)
   - `schema.sql`: embed해 적용하는 SQLite 스키마.
 - `web/`: Vite + React + TypeScript 홈페이지 (npm, Node 22.12 이상).
   - `src/start/`: 시작화면, `src/dashboard/`: 대시보드, `src/widgets/`: 위젯, `src/styles/shared.css`: 시작화면과 대시보드가 같이 쓰는 하늘·검색·전환 연출.
@@ -26,7 +25,7 @@
 
 ## 검증
 - 컴파일 확인은 `go build` 대신 `go vet ./...`로 한다 (산출물 없음).
-- 핸들러 테스트는 `cmd/server/*_test.go`에서 `httptest.NewRecorder()`로 핸들러를 직접 호출하고, 경로 값은 `req.SetPathValue`로 넣는다. 상위 API는 `httptest.NewServer`를 띄우고 `DEPLOY_BASE_URL`로 연결한다.
+- 핸들러 테스트는 `cmd/server/*_test.go`에서 `httptest.NewRecorder()`로 핸들러를 직접 호출하고, 경로 값은 `req.SetPathValue`로 넣는다. 상위 API는 `httptest.NewServer`를 띄우고 각 연동의 base-URL 환경변수 재정의(예: `GOOGLE_TOKEN_URL`, `DORM_MEAL_BASE_URL`)로 연결한다.
 - 웹: `npm --prefix web run compile`, `npm --prefix web test`, `npm --prefix web run lint`, `npm --prefix web run build` (결과물 `web/dist/`). 테스트는 코드 옆 `*.test.ts`에 둔다.
 
 ## 작업 분담 (서브에이전트)
@@ -44,11 +43,11 @@
 | 갱신 조정·오프라인 캐시 | `task` | `web/src/bootstrap.ts`, `web/src/registerServiceWorker.ts`, `web/public/sw.js` |
 | 내용이 정해진 기계적 수정 (이름 변경, 문서 동기화) | `sonic` | 지시한 파일 |
 | 여러 작업을 통합한 뒤 검토 | `reviewer` | 바뀐 파일 |
-| 보안 검토 | `security-reviewer` | 비밀값·환경변수, `chat.go`·캘린더 OAuth, `origin.go`, `static.go`, `web/public/sw.js`, 학교 세션, 바인드 주소를 바꾼 경우 |
+| 보안 검토 | `security-reviewer` | 비밀값·환경변수, 캘린더 OAuth, `origin.go`, `static.go`, `web/public/sw.js`, 학교 세션, 바인드 주소를 바꾼 경우 |
 
 - 파일이 겹치는 작업은 동시에 돌리지 않는다. 등록 지점(`cmd/server/main.go` 라우트, `web/src/widgets/registry.ts`, `web/src/lib/api.ts`·`cache.ts`, `web/src/sources/server/index.ts`, `web/src/bootstrap.ts`)에 각자 줄을 추가하는 것만 예외다. 그 밖의 범위 밖 파일이나 등록 지점의 기존 줄을 바꿔야 하면 멈추고 부모에게 보고한다.
 - 데이터 모델·API 계약 범위의 파일은 계약 작업만 고친다. 구현 중 계약이 바뀌어야 하면 멈추고 보고한다.
-- 기존 테스트 위치: `server_test.go`(할 일·링크, 공용 헬퍼), `resources_test.go`(메모·시간표), `chat_test.go`, `static_test.go`(정적 제공·origin), `meals_test.go`. 새 리소스 테스트는 `cmd/server/<resource>_test.go`에 둔다.
+- 기존 테스트 위치: `server_test.go`(할 일·링크, 공용 헬퍼), `resources_test.go`(메모·시간표), `static_test.go`(정적 제공·origin), `meals_test.go`. 새 리소스 테스트는 `cmd/server/<resource>_test.go`에 둔다.
 - 의존성 추가(`go.mod`, `web/package.json`)나 README 범위 밖 기능이 필요하면 서브에이전트는 멈추고 보고한다. 사용자에게 묻는 것은 부모다.
 - 서브에이전트는 검증 명령을 실행하지 않는다. 같은 worktree에서 `go vet`·`go test`(`package main`)와 `tsc`는 다른 에이전트가 작성 중인 파일까지 컴파일한다. 부모가 통합 후 한 번 실행한다: `cmd/server`를 바꿨으면 `gofmt -l .`(빈 출력), `go vet ./...`, `go test ./...`, `web`을 바꿨으면 '검증'의 웹 명령 네 개.
 - 지시와 결과 보고에 비밀값, 실제 계정 응답, 쿠키를 넣지 않는다.

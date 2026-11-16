@@ -104,4 +104,4 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 - 로컬 `dev`·`preview`는 `/api`를 ser8 HTTPS로 프록시한다. `DASHBOARD_API_PROXY`로 대상을 바꿀 수 있으며, 로컬 동일 출처 요청만 서버 출처로 변환하고 외부 출처는 그대로 거부한다.
 - 로컬에서는 Google 로그인을 완료할 수 없으므로 ser8에서 로그인한 브라우저의 세션 쿠키 값을 `web/.env.local`의 `DASHBOARD_DEV_SESSION`에 넣으면 `/api` 프록시가 사용한다. 이 파일은 커밋하지 않으며 값은 브라우저 번들에 포함되지 않는다.
 - 웹 빌드 결과는 `web/dist`다. 서버의 `DASHBOARD_WEB_DIR`로 위치를 변경할 수 있다. SQLite 경로는 `DASHBOARD_DB`로 설정하며 비우면 작업 디렉터리의 `dashboard.db`를 사용한다.
-- 앱 인증은 Google 로그인과 세션 쿠키를 사용한다. 로그인 없이 제공하는 식단·채팅도 있으므로 배포 전 tailnet ACL의 허용 기기를 확인한다.
+- 앱 인증은 Google 로그인과 세션 쿠키를 사용한다. 로그인 없이 제공하는 식단도 있으므로 배포 전 tailnet ACL의 허용 기기를 확인한다.

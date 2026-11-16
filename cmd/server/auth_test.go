@@ -311,9 +311,7 @@ func TestAccountRoutesRequireSession(t *testing.T) {
 		expect(t, do(s.routes(), tc.method, tc.path, `{}`), 401)
 	}
 	// Public resources still reach their own validators without a session.
-	t.Setenv("DEPLOY_API_KEY", "test-key")
 	expect(t, do(s.routes(), "GET", "/api/meals?dorm=invalid", ""), 400)
-	expect(t, do(s.routes(), "POST", "/api/chat", "not json"), 400)
 	expect(t, do(s.routes(), "GET", "/api/layout", ""), 410)
 }
 

@@ -123,7 +123,6 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 
 | 값 | 허용 위치·읽기 방법 | 금지 위치 |
 |---|---|---|
-| 기존 `DEPLOY_API_KEY` | 서버 프로세스가 환경변수로 읽음 | 코드·문서의 실제 값, 커밋, 로그, 브라우저, DB |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 서버 환경변수로 주입(운영자가 ser8의 `server.env`에 설정) | 저장소의 실제 값, SQLite, 브라우저 저장소, API 응답·로그 |
 | `DASHBOARD_TOKEN_KEY` | 서버 환경변수. base64로 인코딩한 32바이트 AES-256-GCM 키 | 저장소의 실제 값, SQLite, 브라우저, API 응답·로그 |
 | Google refresh token | SQLite `google_tokens.refresh_token`의 계정별 암호문만 영속 저장 | 평문 파일·DB, 브라우저, API 응답·로그 |
@@ -134,7 +133,7 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 
 **설계 선택:** Google 로그인은 state·PKCE를 사용하는 `/api/auth/login`·`/api/auth/callback`에서 처리한다. 로그인 범위는 `openid email https://www.googleapis.com/auth/calendar.events.readonly`이며, 캘린더 권한 없이도 로그인할 수 있다. refresh token 만료·폐기 또는 암호화 키 교체로 캘린더를 읽지 못하면 위젯의 'Google 캘린더 연결'에서 다시 동의한다. OAuth 앱이 테스트 상태이면 refresh token이 7일 뒤 만료될 수 있다. 쿠키 원문·OAuth 코드·토큰·상위 응답 본문은 로그에 남기지 않는다.
 
-`DASHBOARD_DB`(DB 경로), `DASHBOARD_WEB_DIR`(정적 파일 경로), `DEPLOY_BASE_URL`(기존 상위 API 주소)은 비밀값이 아니다. 실제 비밀값이 든 `.env`나 발급 스크립트를 저장소에 만들지 않는다.
+`DASHBOARD_DB`(DB 경로)와 `DASHBOARD_WEB_DIR`(정적 파일 경로)은 비밀값이 아니다. 실제 비밀값이 든 `.env`나 발급 스크립트를 저장소에 만들지 않는다.
 
 ## 7. 남은 확인 사항
 
