@@ -10,6 +10,7 @@ import { LinksWidget } from './LinksWidget.tsx';
 import { MealWidget } from './MealWidget.tsx';
 import { MemoWidget } from './MemoWidget.tsx';
 import { TimetableWidget } from './TimetableWidget.tsx';
+import { TodoWidget } from './TodoWidget.tsx';
 import type { WidgetProps } from './types.ts';
 
 export interface WidgetDefinition {
@@ -42,6 +43,7 @@ export const widgetDefinitions: readonly WidgetDefinition[] = [
     minSize: { w: 4, h: 6 },
   },
   { type: 'meals', title: '식단', component: MealWidget, defaultSize: { w: 4, h: 7 }, minSize: { w: 3, h: 4 } },
+  { type: 'todos', title: '할 일', component: TodoWidget, defaultSize: { w: 4, h: 6 }, minSize: { w: 3, h: 4 } },
 ];
 
 /** Removed widget kinds. Saved instances are dropped instead of shown as unsupported. */

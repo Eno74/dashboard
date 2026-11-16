@@ -18,6 +18,13 @@ export interface MemoSection {
   updatedAt: string;
 }
 
+/** One to-do item. The server lists them in id (creation) order. */
+export interface Todo {
+  id: number;
+  title: string;
+  done: boolean;
+}
+
 /** ISO weekday: 1 = Monday … 7 = Sunday. */
 export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 

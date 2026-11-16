@@ -58,13 +58,14 @@ Google Calendar 연동은 배포 후 추가한다. OAuth 자격 증명은 서버
 | `dashboard:settings` | `Settings { weatherLocation: GeoLocation \| null }` | 기기별 날씨 좌표(권한을 받은 현재 위치 또는 수동 입력). 서버에 올리지 않는다. 예전 `calendarViews`가 있으면 해당 달력 위젯의 `config.view`(`'month'`/`'agenda'`)로 옮기고, 새 배치 저장이 성공한 뒤에만 지운다. |
 | `dashboard:cache:links` | `Cached<Link[]>` | 서버 링크 목록. 오프라인 시작화면에서도 사용한다. |
 | `dashboard:cache:memo` | `Cached<MemoSection[]>` | 서버 메모 목록. 오프라인에는 마지막 저장본을 읽는다. |
+| `dashboard:cache:todos` | `Cached<Todo[]>` | 서버 할 일 목록(`GET /api/todos`, id 순). 할 일 위젯이 먼저 표시하고 기기 사이 공유는 서버가 기준이다. |
 | `dashboard:layout` | `DashboardLayout` | 이 기기의 대시보드 배치와 위젯 설정. 서버에 올리지 않는다. 예전 서버 배치 캐시(`dashboard:cache:layout`)가 있으면 이전하며, 새 저장에 성공한 뒤에만 유효한 원본을 지운다. |
 | `dashboard:cache:timetable:<semester>` | `Cached<Timetable>` | 학기별 서버 시간표. 다른 학기 위젯의 데이터·오류·갱신 시각과 분리한다. |
 | `dashboard:cache:weather` | `Cached<Weather>` | Open-Meteo 직접 조회. 위치를 바꾸면 이전 위치 캐시는 초기화한다. |
 | `dashboard:cache:weatherOrigin` | `GeoLocation \| null` | 날씨 캐시의 좌표와 설정이 일치하는지 확인한다. |
 | `dashboard:cache:meals:<dorm>` | `Cached<DormMenu>` | `kb`·`sunglim`·`surim`별 이번 주 식단. 각 생활관의 데이터·오류·갱신 시각을 별도로 보존한다. |
 
-현재 Todo 캐시 키는 없다. 기존 Todo API를 보존하되, 수동 할 일 위젯을 이번 범위에서 새로 추가하지 않는다.
+`Todo`는 3절의 기존 서버 엔티티를 그대로 캐시하며 브라우저 전용 엔티티를 따로 두지 않는다. 할 일 위젯은 추가(`POST`), 완료 전환(`PATCH`), 삭제(`DELETE`)를 서버에 먼저 반영하고 성공한 뒤 `todos` 캐시를 다시 받는다.
 
 기존 단일 시간표·식단 캐시는 그 값의 학기·생활관 키로 이전한다. 저장 실패 시 유효한 원본은 남겨 재시도할 수 있게 한다. 자동 갱신은 현재 배치에 설정된 대상과 화면에 마운트된 위젯의 대상을 합쳐 중복을 제거한다. 아직 배치를 저장하지 않은 기본 위젯과 최초 조회가 실패한 대상도 재시도한다.
 

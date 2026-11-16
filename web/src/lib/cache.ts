@@ -10,6 +10,7 @@ import type {
   MemoSection,
   Settings,
   Timetable,
+  Todo,
   Weather,
 } from './model.ts';
 import { defineStore, type Store } from './store.ts';
@@ -55,6 +56,7 @@ export const caches = {
   memo: defineCache<MemoSection[]>('memo'),
   weather: defineCache<Weather>('weather'),
   calendar: defineCache<CalendarEvent[]>('calendar'),
+  todos: defineCache<Todo[]>('todos'),
 };
 
 const timetableCaches = new Map<string, CacheItem<Timetable>>();

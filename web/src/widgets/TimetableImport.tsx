@@ -66,7 +66,11 @@ export function TimetableImport({
 
   return (
     <section className="timetable-import" aria-labelledby={titleId}>
-      <h3 id={titleId}>수강신청확인서 가져오기</h3>
+      <h3 id={titleId}>
+        <a href="https://for-s.seoultech.ac.kr/view/login.jsp" target="_blank" rel="noopener noreferrer">
+          수강신청확인서 가져오기
+        </a>
+      </h3>
       <p>HTM을 선택하세요. 최대 2MiB.</p>
       <div className="timetable-file-picker">
         <input

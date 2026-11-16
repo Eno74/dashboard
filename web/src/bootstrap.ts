@@ -11,6 +11,7 @@ import {
   refreshMemo,
   refreshServer,
   refreshTimetableFor,
+  refreshTodos,
 } from './sources/server/index.ts';
 import { refreshWeather, WEATHER_REFRESH_MINUTES } from './sources/weather/index.ts';
 
@@ -33,6 +34,7 @@ export function startApp(): () => void {
     timetable: refreshTimetableFor,
     calendar: refreshCalendar,
     meals: refreshMealsFor,
+    todos: refreshTodos,
   });
 
   let serverAt = 0;

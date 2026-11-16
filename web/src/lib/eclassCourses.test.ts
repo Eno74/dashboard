@@ -52,8 +52,12 @@ describe('buildCourseId', () => {
     expect(buildCourseId('2026-summer', '100166', '11002')).toBe('A2026210016611002');
   });
 
-  it('refuses an unknown term digit or malformed code and section', () => {
-    expect(buildCourseId('2026-winter', '100166', '11002')).toBeNull();
+  it('assumes 4 for the winter term', () => {
+    expect(buildCourseId('2026-winter', '100166', '11002')).toBe('A2026410016611002');
+  });
+
+  it('refuses an unknown term or malformed code and section', () => {
+    expect(buildCourseId('2026-spring', '100166', '11002')).toBeNull();
     expect(buildCourseId('2026-2', '10900', '11002')).toBeNull();
     expect(buildCourseId('2026-2', '109004', '1100x')).toBeNull();
     expect(buildCourseId('bad', '109004', '11002')).toBeNull();

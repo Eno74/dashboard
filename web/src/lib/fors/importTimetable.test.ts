@@ -193,7 +193,7 @@ describe('parseEclassCourseIds', () => {
     expect(parseEclassCourseIds(html)).toEqual({ 가: 'A2026310000111002', 나: 'A2026310000231008' });
   });
 
-  it('uses the digit of each term and leaves out semesters whose digit is unknown', () => {
+  it('uses the digit of each term', () => {
     const course = [{ name: '가', mon: '1교시', section: '11002' }];
     expect(parseEclassCourseIds(page(course, { term: '1', title: '2026/1학기 수강신청 확인 LIST' }))).toEqual({
       가: 'A2026110000111002',
@@ -201,7 +201,9 @@ describe('parseEclassCourseIds', () => {
     expect(parseEclassCourseIds(page(course, { term: '3', title: '2026/여름학기 수강신청 확인 LIST' }))).toEqual({
       가: 'A2026210000111002',
     });
-    expect(parseEclassCourseIds(page(course, { term: '4', title: '2026/겨울학기 수강신청 확인 LIST' }))).toEqual({});
+    expect(parseEclassCourseIds(page(course, { term: '4', title: '2026/겨울학기 수강신청 확인 LIST' }))).toEqual({
+      가: 'A2026410000111002',
+    });
   });
 
   it('skips courses without a section and course names that appear twice', () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getTimetable, getTimetableSemesters } from './api.ts';
+import { createTodo, deleteTodo, getTimetable, getTimetableSemesters, getTodos, ServerError, updateTodo } from './api.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -40,5 +40,64 @@ describe('saved timetable catalog', () => {
   it('does not expose a failing catalog response body', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('private upstream body', { status: 500 })));
     await expect(getTimetableSemesters()).rejects.toThrow('서버가 오류를 반환했습니다. (HTTP 500)');
+  });
+});
+
+describe('todos', () => {
+  it('lists todos and keeps only the known fields', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json([
+        { id: 1, title: '과제', done: false, extra: 'x' },
+        { id: 2, title: '장보기', done: true },
+      ]),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await getTodos()).toEqual([
+      { id: 1, title: '과제', done: false },
+      { id: 2, title: '장보기', done: true },
+    ]);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/todos');
+    expect(fetchMock.mock.calls[0]?.[1]?.method ?? 'GET').toBe('GET');
+  });
+
+  it('creates, updates and deletes with the matching method, path and body', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') return Response.json({ id: 3, title: '운동', done: false }, { status: 201 });
+      if (init?.method === 'PATCH') return Response.json({ id: 3, title: '운동', done: true });
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await createTodo({ title: '운동' })).toEqual({ id: 3, title: '운동', done: false });
+    expect(await updateTodo(3, { done: true })).toEqual({ id: 3, title: '운동', done: true });
+    await deleteTodo(3);
+
+    expect(fetchMock.mock.calls.map(([input, init]) => [String(input), init?.method, init?.body])).toEqual([
+      ['/api/todos', 'POST', JSON.stringify({ title: '운동' })],
+      ['/api/todos/3', 'PATCH', JSON.stringify({ done: true })],
+      ['/api/todos/3', 'DELETE', undefined],
+    ]);
+  });
+
+  it.each([null, {}, [{ id: '1', title: 'a', done: false }], [{ id: 1, title: 'a' }], [{ id: 1, done: true }]].map(
+    (body) => ({ body }),
+  ))('rejects malformed lists: $body', async ({ body }) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(body)));
+    await expect(getTodos()).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');
+  });
+
+  it('rejects a malformed saved todo', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: 1, title: 'a', done: 'yes' }, { status: 201 })));
+    await expect(createTodo({ title: 'a' })).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');
+    await expect(updateTodo(1, { done: true })).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');
+  });
+
+  it('reports the HTTP status without the response body', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('private upstream body', { status: 404 })));
+    const failure = deleteTodo(9);
+    await expect(failure).rejects.toBeInstanceOf(ServerError);
+    await expect(failure).rejects.toMatchObject({ status: 404, message: '서버가 오류를 반환했습니다. (HTTP 404)' });
+    await expect(createTodo({ title: '' })).rejects.toMatchObject({ status: 404 });
   });
 });

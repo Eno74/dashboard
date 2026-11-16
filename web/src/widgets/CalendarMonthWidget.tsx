@@ -1,4 +1,13 @@
-import { type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { caches } from '../lib/cache.ts';
 import type { CalendarEvent, CalendarView } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
@@ -38,6 +47,24 @@ interface Drag {
   dy: number;
 }
 
+interface ZoomCard {
+  key: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** Where the clicked day sits inside the card, so the card grows out of that cell. */
+  originX: number;
+  originY: number;
+  closing: boolean;
+}
+
+const ZOOM_MAX_WIDTH = 280;
+const ZOOM_BASE_HEIGHT = 84;
+const ZOOM_EVENT_HEIGHT = 56;
+const ZOOM_MIN_HEIGHT = 130;
+const ZOOM_MAX_HEIGHT = 340;
+
 /**
  * Month calendar of the cached Google Calendar events. Read only. Dragging the
  * bar between the grid and the day list switches between the full month view and
@@ -51,6 +78,8 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
     return { year: today.getFullYear(), month: today.getMonth() };
   });
   const [selected, setSelected] = useState(todayKey);
+  // Month view: the clicked day grows into a card over the grid instead of collapsing the grid.
+  const [zoom, setZoom] = useState<ZoomCard | null>(null);
   const mode: CalendarView = instance.config.view === 'month' ? 'month' : 'agenda';
   const gridRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
@@ -97,6 +126,31 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
     );
   });
 
+  /** Plays the shrink-out animation, then the card unmounts (see onAnimationEnd). */
+  const closeZoom = useCallback(() => {
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setZoom((current) => (current === null || reduced ? null : { ...current, closing: true }));
+  }, []);
+
+  // The zoom card closes on Escape or a press outside it (a press on a day button toggles it itself).
+  useEffect(() => {
+    if (zoom === null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeZoom();
+    };
+    const onPress = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.calendar-month-zoom, .calendar-month-day') !== null) return;
+      closeZoom();
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPress);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPress);
+    };
+  }, [zoom, closeZoom]);
+
   useEffect(() => {
     void requestRefresh('calendar');
   }, []);
@@ -110,6 +164,7 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
   }, [weeks, events]);
 
   function setMode(next: CalendarView, timing: KeyframeAnimationOptions = SNAP) {
+    setZoom(null);
     if (next === mode) return;
     const from = gridRef.current?.getBoundingClientRect().height;
     if (pending.current === null && from !== undefined) pending.current = { from, timing };
@@ -124,18 +179,49 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
   }
 
   function shift(delta: number) {
+    setZoom(null);
     const next = shiftMonth(view.year, view.month, delta);
     showMonth(next.year, next.month);
   }
 
-  function selectDay(key: string, inMonth: boolean) {
+  function selectDay(key: string, inMonth: boolean, cell: HTMLElement) {
     if (!inMonth) {
       const date = parseKey(key);
       setView({ year: date.getFullYear(), month: date.getMonth() });
     }
     setSelected(key);
-    // Picking a day in the full month view opens its agenda.
-    setMode('agenda');
+    if (mode !== 'month' || !inMonth) {
+      closeZoom();
+      return;
+    }
+    const grid = gridRef.current;
+    if (grid === null) return;
+    if (zoom !== null && !zoom.closing && zoom.key === key) {
+      closeZoom();
+      return;
+    }
+    // Height follows the number of events, up to a cap (the card scrolls beyond it).
+    const count = byDay.get(key)?.length ?? 0;
+    const room = grid.clientHeight - 8;
+    const height = Math.min(
+      Math.max(ZOOM_BASE_HEIGHT + count * ZOOM_EVENT_HEIGHT, ZOOM_MIN_HEIGHT),
+      ZOOM_MAX_HEIGHT,
+      room,
+    );
+    const width = Math.min(grid.clientWidth - 8, ZOOM_MAX_WIDTH);
+    const centerX = cell.offsetLeft + cell.offsetWidth / 2;
+    const left = Math.min(Math.max(centerX - width / 2, 4), grid.clientWidth - width - 4);
+    const top = Math.min(Math.max(cell.offsetTop - 6, 4), Math.max(grid.clientHeight - height - 4, 4));
+    setZoom({
+      key,
+      left,
+      top,
+      width,
+      height,
+      originX: centerX - left,
+      originY: cell.offsetTop + cell.offsetHeight / 2 - top,
+      closing: false,
+    });
   }
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
@@ -151,6 +237,7 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
   }
 
   const selectedEvents = byDay.get(selected) ?? eventsOnDay(events, selected);
+  const zoomEvents = zoom === null ? [] : (byDay.get(zoom.key) ?? []);
   // While dragging, the grid follows the pointer; on release it snaps to a view.
   const gridStyle =
     drag !== null && Math.abs(drag.dy) > DRAG_THRESHOLD ? { flex: `0 0 ${drag.startHeight + drag.dy}px` } : undefined;
@@ -198,7 +285,7 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
               className={classes.join(' ')}
               aria-pressed={cell.key === selected}
               aria-label={`${dayHeading(cell.key)}${count > 0 ? `, 일정 ${count}개` : ''}`}
-              onClick={() => selectDay(cell.key, cell.inMonth)}
+              onClick={(event) => selectDay(cell.key, cell.inMonth, event.currentTarget)}
             >
               <span className="calendar-month-num">{cell.day}</span>
               {count > 0 &&
@@ -224,6 +311,47 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
             </button>
           );
         })}
+        {zoom !== null && (
+          <div
+            className={`calendar-month-zoom${zoom.closing ? ' is-closing' : ''}`}
+            role="dialog"
+            aria-label={dayHeading(zoom.key)}
+            onAnimationEnd={(event) => {
+              if (zoom.closing && event.target === event.currentTarget) setZoom(null);
+            }}
+            style={
+              {
+                left: zoom.left,
+                top: zoom.top,
+                width: zoom.width,
+                height: zoom.height,
+                transformOrigin: `${zoom.originX}px ${zoom.originY}px`,
+              } as CSSProperties
+            }
+          >
+            <div className="calendar-month-zoom-head">
+              <h3>{dayHeading(zoom.key)}</h3>
+              <button type="button" aria-label="닫기" onClick={closeZoom}>
+                ×
+              </button>
+            </div>
+            {zoomEvents.length === 0 ? (
+              <p>이 날은 일정이 없습니다.</p>
+            ) : (
+              <ul className="calendar-list">
+                {zoomEvents.map((event) => (
+                  <li key={event.id} className="calendar-event">
+                    <span className="calendar-time">{timeLabel(event)}</span>
+                    <span className="calendar-title">{event.title}</span>
+                    {event.location !== undefined && event.location !== '' && (
+                      <span className="calendar-location">{event.location}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
       {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter has no native element */}
       <div

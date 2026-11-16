@@ -2,7 +2,16 @@
 // carry only a fixed description and the HTTP status; the response body is
 // never read into an error or a log.
 import { isRecord } from './guards.ts';
-import type { CalendarEvent, Dorm, DormMenu, DormMenuDay, Link, MemoSection, TimetableEntry } from './model.ts';
+import type {
+  CalendarEvent,
+  Dorm,
+  DormMenu,
+  DormMenuDay,
+  Link,
+  MemoSection,
+  TimetableEntry,
+  Todo,
+} from './model.ts';
 
 const TIMEOUT_MS = 10_000;
 
@@ -142,6 +151,57 @@ export async function updateMemoSection(
 /** DELETE /api/memo/sections/{id}. Resolves only on a 204 success. */
 export async function deleteMemoSection(id: number): Promise<void> {
   await request(`/api/memo/sections/${encodeURIComponent(String(id))}`, { method: 'DELETE' });
+}
+
+// ---- todos ----
+
+function isTodo(value: unknown): value is Todo {
+  if (!isRecord(value)) return false;
+  return typeof value.id === 'number' && typeof value.title === 'string' && typeof value.done === 'boolean';
+}
+
+function toTodo({ id, title, done }: Todo): Todo {
+  return { id, title, done };
+}
+
+async function readTodo(response: Response): Promise<Todo> {
+  const body = await readJson(response);
+  if (!isTodo(body)) throw new Error(BAD_SHAPE);
+  return toTodo(body);
+}
+
+/** GET /api/todos, in id (creation) order. */
+export async function getTodos(): Promise<Todo[]> {
+  const body = await readJson(await request('/api/todos', { headers: JSON_HEADERS }));
+  if (!Array.isArray(body) || !body.every(isTodo)) throw new Error(BAD_SHAPE);
+  return body.map(toTodo);
+}
+
+/** POST /api/todos. The server rejects an empty title with 400. */
+export async function createTodo(item: { title: string; done?: boolean }): Promise<Todo> {
+  return readTodo(
+    await request('/api/todos', {
+      method: 'POST',
+      headers: JSON_BODY_HEADERS,
+      body: JSON.stringify(item),
+    }),
+  );
+}
+
+/** PATCH /api/todos/{id}. Only the given fields change. */
+export async function updateTodo(id: number, change: { title?: string; done?: boolean }): Promise<Todo> {
+  return readTodo(
+    await request(`/api/todos/${encodeURIComponent(String(id))}`, {
+      method: 'PATCH',
+      headers: JSON_BODY_HEADERS,
+      body: JSON.stringify(change),
+    }),
+  );
+}
+
+/** DELETE /api/todos/{id}. Resolves only on a 204 success. */
+export async function deleteTodo(id: number): Promise<void> {
+  await request(`/api/todos/${encodeURIComponent(String(id))}`, { method: 'DELETE' });
 }
 
 // ---- timetable ----

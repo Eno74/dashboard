@@ -1,6 +1,15 @@
 // Refreshes the caches of data owned by this page's server. Each resource is
 // refreshed on its own, so one failing resource cannot stop the others.
-import { getCalendarEvents, getLinks, getMeals, getMemoSections, getTimetable, isDorm, isSemester } from '../../lib/api.ts';
+import {
+  getCalendarEvents,
+  getLinks,
+  getMeals,
+  getMemoSections,
+  getTimetable,
+  getTodos,
+  isDorm,
+  isSemester,
+} from '../../lib/api.ts';
 import { caches, getMealsCache, getTimetableCache, layoutStore, refreshCache } from '../../lib/cache.ts';
 import type { Dorm } from '../../lib/model.ts';
 import { activeRefreshOptions, type RefreshOptions } from '../../lib/refresh.ts';
@@ -11,6 +20,10 @@ export function refreshLinks(): Promise<boolean> {
 
 export function refreshMemo(): Promise<boolean> {
   return refreshCache(caches.memo, getMemoSections);
+}
+
+export function refreshTodos(): Promise<boolean> {
+  return refreshCache(caches.todos, getTodos);
 }
 
 /** Fetches one semester without replacing another semester's last good data. */
@@ -53,6 +66,7 @@ export async function refreshServer(): Promise<void> {
     refreshLinks(),
     refreshMemo(),
     refreshCalendar(),
+    refreshTodos(),
     ...[...semesters].map(refreshTimetable),
     ...[...dorms].map(refreshMeals),
   ]);
