@@ -12,7 +12,7 @@ export function TimetableImport({
   onImported,
 }: {
   /** `courseIds`: eclass course ids derived from the file, by course name (may be empty). */
-  onImported: (semester: string, courseIds: Record<string, string>) => void;
+  onImported: (semester: string, courseIds: Record<string, string>) => Promise<boolean>;
 }) {
   const inputId = useId();
   const titleId = useId();
@@ -59,7 +59,10 @@ export function TimetableImport({
       return;
     }
     const refreshed = await requestRefresh('timetable', { semester: preview.semester });
-    onImported(preview.semester, courseIds);
+    if (!await onImported(preview.semester, courseIds)) {
+      setState({ kind: 'idle' });
+      return;
+    }
     setState({ kind: refreshed ? 'saved' : 'saved-not-refreshed' });
     setPreview(null);
   }

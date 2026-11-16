@@ -127,6 +127,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/timetable", s.authed(s.listTimetableSemesters))
 	mux.HandleFunc("GET /api/timetable/{semester}", s.authed(s.getTimetable))
 	mux.HandleFunc("PUT /api/timetable/{semester}", s.authed(s.putTimetable))
+	mux.HandleFunc("GET /api/timetable-settings", s.authed(s.getTimetableSettings))
+	mux.HandleFunc("PUT /api/timetable-settings", s.authed(s.putTimetableSettings))
 
 	// Google Calendar (read-only)
 	mux.HandleFunc("GET /api/calendar/events", s.authed(s.listCalendarEvents))

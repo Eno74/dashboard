@@ -11,6 +11,7 @@ import type {
   Link,
   MemoSection,
   TimetableEntry,
+  TimetableSettings,
   Todo,
 } from './model.ts';
 
@@ -244,6 +245,31 @@ export async function deleteTodo(id: number): Promise<void> {
 /** '{year}-{1|2|summer|winter}', e.g. '2026-2'. */
 export function isSemester(value: string): boolean {
   return /^\d{4}-(1|2|summer|winter)$/.test(value);
+}
+
+export function isTimetableSettings(value: unknown): value is TimetableSettings {
+  if (!isRecord(value) || !(value.semester === null ||
+    (typeof value.semester === 'string' && isSemester(value.semester))) || !isRecord(value.eclassCourses)) return false;
+  return Object.entries(value.eclassCourses).every(([semester, courses]) =>
+    isSemester(semester) && isRecord(courses) && Object.entries(courses).every(([name, id]) =>
+      name !== '' && typeof id === 'string' && /^A\d+$/.test(id)));
+}
+
+/** GET /api/timetable-settings returns the account's shared view and course links. */
+export async function getTimetableSettings(): Promise<TimetableSettings> {
+  const body = await readJson(await request('/api/timetable-settings', { headers: JSON_HEADERS }));
+  if (!isTimetableSettings(body)) throw new Error(BAD_SHAPE);
+  return { semester: body.semester, eclassCourses: body.eclassCourses };
+}
+
+/** Replaces the account's whole settings document. */
+export async function putTimetableSettings(settings: TimetableSettings): Promise<void> {
+  const response = await request('/api/timetable-settings', {
+    method: 'PUT',
+    headers: JSON_BODY_HEADERS,
+    body: JSON.stringify(settings),
+  });
+  if (response.status !== 204) throw new Error(BAD_SHAPE);
 }
 
 function isTimetableEntry(value: unknown): value is TimetableEntry {

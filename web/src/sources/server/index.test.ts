@@ -10,6 +10,7 @@ import {
   refreshMemo,
   refreshServer,
   refreshTimetable,
+  refreshTimetableSettings,
 } from './index.ts';
 
 const links = [{ title: 'eclass', url: 'https://eclass.seoultech.ac.kr/' }];
@@ -83,6 +84,29 @@ describe('server resources are refreshed independently', () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/timetable/2026-2');
   });
 
+  it('caches the account settings independently of timetable entries', async () => {
+    const settings = { semester: '2026-2', eclassCourses: { '2026-2': { Course: 'A123' } } };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(settings)));
+    expect(await refreshTimetableSettings()).toBe(true);
+    expect(caches.timetableSettings.get().data).toEqual(settings);
+  });
+
+  it('keeps explicit mounted semesters while settings fail to refresh', async () => {
+    caches.timetableSettings.set({ data: { semester: '2026-1', eclassCourses: {} }, fetchedAt: 1, error: null });
+    const stop = trackRefreshTarget('timetable', { semester: '2026-2' });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input) === '/api/timetable-settings'
+      ? new Response(null, { status: 500 }) : Response.json([]));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await refreshServer();
+      const paths = fetchMock.mock.calls.map(([input]) => String(input));
+      expect(paths).toEqual(expect.arrayContaining(['/api/timetable/2026-1', '/api/timetable/2026-2']));
+      expect(caches.timetableSettings.get().error).not.toBeNull();
+    } finally {
+      stop();
+    }
+  });
+
   it('a failing memo does not stop the other resources', async () => {
     vi.stubGlobal(
       'fetch',
@@ -97,7 +121,7 @@ describe('server resources are refreshed independently', () => {
     expect(caches.links.get().data).toEqual([]);
   });
 
-  it('retries every configured key after initial failures, deduplicating repeated widgets', async () => {
+  it('refreshes the account selection instead of legacy widget config, deduplicating explicit targets', async () => {
     layoutStoreFor(1).set({
       version: 1,
       widgets: [
@@ -110,10 +134,13 @@ describe('server resources are refreshed independently', () => {
       ],
       layouts: {},
     });
+    let semester = '2026-2';
+    const stop = trackRefreshTarget('timetable', { semester });
     vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 500 })));
-    await Promise.all([refreshTimetable('2026-1'), refreshTimetable('2026-2'), refreshMeals('surim'), refreshMeals('kb')]);
+    await Promise.all([refreshTimetable('2026-2'), refreshMeals('surim'), refreshMeals('kb')]);
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url === '/api/timetable-settings') return Response.json({ semester, eclassCourses: {} });
       if (url.startsWith('/api/meals')) {
         const dorm = new URL(url, 'https://dashboard.test').searchParams.get('dorm');
         return Response.json({
@@ -127,23 +154,29 @@ describe('server resources are refreshed independently', () => {
       return Response.json([]);
     });
     vi.stubGlobal('fetch', fetchMock);
-    await refreshServer();
+    try {
+      await refreshServer();
+    } finally {
+      stop();
+    }
     const paths = fetchMock.mock.calls.map(([input]) => String(input));
-    for (const path of ['/api/timetable/2026-1', '/api/timetable/2026-2', '/api/meals?dorm=surim', '/api/meals?dorm=kb']) {
+    for (const path of ['/api/timetable-settings', '/api/timetable/2026-2', '/api/meals?dorm=surim', '/api/meals?dorm=kb']) {
       expect(paths.filter((value) => value === path)).toHaveLength(1);
     }
-    expect(getTimetableCache('2026-1').get()).toMatchObject({ data: { semester: '2026-1' }, error: null });
+    expect(paths).not.toContain('/api/timetable/2026-1');
     expect(getTimetableCache('2026-2').get()).toMatchObject({ data: { semester: '2026-2' }, error: null });
     expect(getMealsCache('surim').get()).toMatchObject({ data: { dorm: 'surim' }, error: null });
     expect(getMealsCache('kb').get()).toMatchObject({ data: { dorm: 'kb' }, error: null });
 
-    // Read the current layout on each tick, not the targets from an earlier success.
-    layoutStoreFor(1).set({ version: 1, widgets: [{ id: 't4', type: 'timetable', config: { semester: '2027-1' } }], layouts: {} });
+    // Read the fresh account setting each tick, not an old cache or the layout's semester.
+    semester = '2027-1';
+    layoutStoreFor(1).set({ version: 1, widgets: [{ id: 't4', type: 'timetable', config: { semester: '2028-1' } }], layouts: {} });
     fetchMock.mockClear();
     await refreshServer();
     expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual(expect.arrayContaining(['/api/timetable/2027-1']));
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/meals'))).toBe(false);
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/timetable/2026'))).toBe(false);
+    expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/timetable/2028-1')).toBe(false);
   });
 
   it('retries mounted default widgets even before a layout has been saved', async () => {

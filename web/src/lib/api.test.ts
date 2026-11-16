@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CALENDAR_NOT_CONNECTED, createTodo, deleteTodo, getAccount, getCalendarEvents, getTimetable,
-  getTimetableSemesters, getTodos, logout, ServerError, setUnauthorizedHandler, updateTodo,
+  getTimetableSemesters, getTimetableSettings, getTodos, isTimetableSettings, logout, putTimetableSettings,
+  ServerError, setUnauthorizedHandler, updateTodo,
 } from './api.ts';
 
 afterEach(() => {
@@ -90,6 +91,52 @@ describe('saved timetable catalog', () => {
   it('does not expose a failing catalog response body', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('private upstream body', { status: 500 })));
     await expect(getTimetableSemesters()).rejects.toThrow('서버가 오류를 반환했습니다. (HTTP 500)');
+  });
+});
+
+describe('account timetable settings', () => {
+  const settings = { semester: '2026-2', eclassCourses: { '2026-2': { Calculus: 'A2026312345600001' } } };
+
+  it.each([{ semester: null, eclassCourses: {} }, settings])('reads valid settings %j', async (body) => {
+    const fetchMock = vi.fn(async () => Response.json({ ...body, extra: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(isTimetableSettings(body)).toBe(true);
+    expect(await getTimetableSettings()).toEqual(body);
+    expect(fetchMock.mock.calls[0]).toEqual([
+      '/api/timetable-settings', expect.objectContaining({ credentials: 'same-origin' }),
+    ]);
+  });
+
+  it.each([
+    null, {}, { semester: null }, { semester: null, eclassCourses: null },
+    { semester: '2026-3', eclassCourses: {} }, { semester: 2026, eclassCourses: {} },
+    { semester: null, eclassCourses: [] }, { semester: null, eclassCourses: { bad: {} } },
+    { semester: null, eclassCourses: { '2026-1': null } },
+    { semester: null, eclassCourses: { '2026-1': { '': 'A1' } } },
+    { semester: null, eclassCourses: { '2026-1': { Course: 'B1' } } },
+    { semester: null, eclassCourses: { '2026-1': { Course: 1 } } },
+  ])('rejects malformed settings %j', async (body) => {
+    expect(isTimetableSettings(body)).toBe(false);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(body)));
+    await expect(getTimetableSettings()).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');
+  });
+
+  it('replaces the whole document and requires 204', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(putTimetableSettings(settings)).resolves.toBeUndefined();
+    expect(fetchMock.mock.calls[0]).toEqual([
+      '/api/timetable-settings',
+      expect.objectContaining({
+        method: 'PUT', body: JSON.stringify(settings),
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+      }),
+    ]);
+    fetchMock.mockImplementation(async () => new Response(null, { status: 200 }));
+    await expect(putTimetableSettings(settings)).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');
+    fetchMock.mockImplementation(async () => new Response('private', { status: 400 }));
+    await expect(putTimetableSettings(settings)).rejects.toMatchObject({ status: 400 });
   });
 });
 

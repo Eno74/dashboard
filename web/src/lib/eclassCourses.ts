@@ -1,7 +1,9 @@
 // eclass course links of the timetable: ids are entered by hand per course and a course opens
 // in a new tab of the user's own browser, which already holds the eclass login. This module
 // never sees a password or cookie; only course ids are stored and sent.
+import { isSemester } from './api.ts';
 import { isRecord } from './guards.ts';
+import type { TimetableSettings } from './model.ts';
 
 /** Regular eclass course ids, e.g. A2026310982911001. */
 const COURSE_ID = /^A\d+$/;
@@ -76,7 +78,7 @@ export function openEclassCourse(id: string): void {
   }, SELECT_WAIT_MS);
 }
 
-// ---- mapping stored in WidgetInstance.config.eclassCourses: { [semester]: { [courseName]: id } } ----
+// ---- account settings: { [semester]: { [courseName]: id } } ----
 
 export function isCourseId(value: unknown): value is string {
   return typeof value === 'string' && COURSE_ID.test(value);
@@ -89,30 +91,49 @@ export function courseIdOf(ids: CourseIds | undefined, course: string): string |
   return isCourseId(id) ? id : null;
 }
 
-/** Valid links of one semester; anything malformed in the stored config is ignored. */
-export function readCourseIds(config: Record<string, unknown>, semester: string | null): CourseIds {
-  if (semester === null) return {};
-  const all = config.eclassCourses;
-  if (!isRecord(all) || !Object.hasOwn(all, semester)) return {};
-  const forSemester = all[semester];
+/** Valid links of one semester; inherited keys and malformed stored ids are ignored. */
+export function readCourseIds(courses: TimetableSettings['eclassCourses'], semester: string | null): CourseIds {
+  if (semester === null || !Object.hasOwn(courses, semester)) return {};
+  const forSemester = courses[semester];
   if (!isRecord(forSemester)) return {};
-  return Object.fromEntries(Object.entries(forSemester).filter((entry): entry is [string, string] => isCourseId(entry[1])));
+  return Object.fromEntries(Object.entries(forSemester).filter(([name, id]) => name !== '' && isCourseId(id)));
 }
 
-/**
- * Config with this semester's links replaced; every other config key and the links of other
- * semesters stay as stored. No links left for the semester removes its entry.
- */
+/** Replaces one semester's links; an empty mapping removes only that semester. */
 export function withCourseIds(
-  config: Record<string, unknown>,
+  courses: TimetableSettings['eclassCourses'],
   semester: string,
   ids: CourseIds,
-): Record<string, unknown> {
-  const { eclassCourses, ...rest } = config;
-  const others = new Map<string, unknown>();
-  if (isRecord(eclassCourses)) {
-    for (const [key, value] of Object.entries(eclassCourses)) if (key !== semester) others.set(key, value);
+): TimetableSettings['eclassCourses'] {
+  const next = { ...courses };
+  if (Object.keys(ids).length === 0) delete next[semester];
+  else next[semester] = { ...ids };
+  return next;
+}
+
+/** A fetched, non-empty account document wins over any legacy device settings. */
+export function adoptDeviceTimetableConfig(
+  settings: TimetableSettings | null,
+  config: Record<string, unknown>,
+): { upload: TimetableSettings | null; strip: boolean } {
+  if (settings === null || (!Object.hasOwn(config, 'semester') && !Object.hasOwn(config, 'eclassCourses'))) {
+    return { upload: null, strip: false };
   }
-  if (Object.keys(ids).length > 0) others.set(semester, { ...ids });
-  return others.size === 0 ? rest : { ...rest, eclassCourses: Object.fromEntries(others) };
+  if (settings.semester !== null || Object.keys(settings.eclassCourses).length > 0) {
+    return { upload: null, strip: true };
+  }
+  const semester = typeof config.semester === 'string' && isSemester(config.semester) ? config.semester : null;
+  const eclassCourses: TimetableSettings['eclassCourses'] = {};
+  if (isRecord(config.eclassCourses)) {
+    for (const [term, courses] of Object.entries(config.eclassCourses)) {
+      if (!isSemester(term) || !isRecord(courses)) continue;
+      const ids = Object.fromEntries(Object.entries(courses)
+        .filter((entry): entry is [string, string] => entry[0] !== '' && isCourseId(entry[1])));
+      if (Object.keys(ids).length > 0) eclassCourses[term] = ids;
+    }
+  }
+  return {
+    upload: semester !== null || Object.keys(eclassCourses).length > 0 ? { semester, eclassCourses } : null,
+    strip: true,
+  };
 }

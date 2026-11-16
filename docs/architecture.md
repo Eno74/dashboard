@@ -36,7 +36,7 @@ flowchart LR
 
 `web/`은 홈페이지, 위젯, 브라우저 저장소 및 독립 서버·날씨 source를 포함한다. `cmd/server/`는 기존 API와 정적 파일을 제공한다. FOR-S 저장 HTML은 브라우저에서 파싱한다. eclass 강의실 이동은 `web/src/lib/eclassCourses.ts`가 맡는다. 새 탭을 먼저 `/ilos/cls/st/co/eclass_room2.acl?KJKEY=<과목 ID>…`(GET, 로그인 세션에 과목 지정)으로 보내고 0.4초 뒤 `/ilos/cls/st/submain/submain_form.acl`로 보낸다. 다른 사이트의 POST·iframe 요청은 SameSite 기본값 때문에 eclass 로그인 쿠키가 붙지 않아 직전 과목이 열리는 것을 Orca 브라우저에서 확인했고, 최상위 GET 이동으로 바꿔 과목이 정확히 열리는 것을 확인했다. 학교 로그인 세션은 그 브라우저의 eclass 쿠키뿐이며 앱은 읽지 않는다.
 
-과목별 강의실 번호(`A`+숫자)는 사용자가 직접 입력한다(번호 또는 `KJKEY=`가 들어 있는 주소). 정규식에 맞는 번호만 저장·전송한다. 학기별 과목명→ID 매핑은 기존 위젯의 불투명 config(`eclassCourses`)에 저장하므로 시간표 데이터·DB 스키마는 바꾸지 않는다. 로컬 연결 프로그램이 없으므로 그 브라우저에서 eclass에 로그인했다면 모바일에서도 동작한다.
+과목별 강의실 번호(`A`+숫자)는 사용자가 직접 입력한다(번호 또는 `KJKEY=`가 들어 있는 주소). 정규식에 맞는 번호만 저장·전송한다. 표시 학기와 학기별 과목명→ID 매핑은 계정별 `TimetableSettings`로 저장하며 같은 계정의 모든 기기에서 공유한다. 학교 로그인 세션은 공유하지 않으므로 해당 브라우저에서 eclass에 로그인해야 하며, 모바일에서도 동작한다.
 
 - 로그인 페이지가 HTTP 200으로 와도 정상 빈 데이터로 취급하지 않는다. 응답 형식 변경·필수 필드 누락도 수집 실패다.
 - 외부 조회가 메시지 읽음·출석 같은 상태를 바꾸는지 확인하고, 상태를 바꾸는 요청은 사용하지 않는다.
@@ -75,6 +75,8 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | GET | `/api/timetable` | 없음 | 200 `string[]`, 저장된 수업이 있는 학기 목록을 최신 학기부터 반환. 내용은 변경하지 않음 |
 | GET | `/api/timetable/{semester}` | 없음 | 200 `TimetableEntry[]`, 미저장 학기도 빈 배열 |
 | PUT | `/api/timetable/{semester}` | `TimetableEntry[]` | 204, 해당 학기만 전체 교체 |
+| GET | `/api/timetable-settings` | 세션 쿠키 | 200 `TimetableSettings { semester: string \| null, eclassCourses: {학기: {과목명: ID}} }`, 미저장 시 `{"semester":null,"eclassCourses":{}}` |
+| PUT | `/api/timetable-settings` | `TimetableSettings`, 본문 최대 64KiB | 204, 계정의 표시 학기·eclass 과목 연결 전체 교체. JSON·학기 형식 오류, 누락·null인 `eclassCourses`, 빈 과목명, `A`+숫자가 아닌 ID는 400 |
 | GET | `/api/calendar/events?days=14` | `days` 1~60(기본 14), 세션 쿠키 | 200 `CalendarEvent[]`, 해당 계정의 `primary` 캘린더를 서울 날짜별 종일 일정 우선·시간 일정은 실제 시작 시각 순으로 반환. 반복 일정은 인스턴스로 펼침. 캘린더 미연결·권한 만료 403, 상위 실패 502, `days` 오류 400 |
 | GET | `/api/meals?dorm=kb` | `dorm`은 `kb`·`sunglim`·`surim`(기본 `kb`) | 200 `DormMenu`, 생활관 사이트(`/livng/dining/?foodtype=`)의 이번 주 식단. 서버가 학사별로 30분 캐시한다. `dorm` 오류 400, 상위 실패·구조 변경(식단 행 없음) 502 |
 
@@ -82,7 +84,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 
 
 - 수집 실패와 달리 검증된 빈 시간표 저장은 유효하다. 단순한 기본값으로 서버는 미저장 학기와 저장된 빈 학기를 구분하지 않고 `[]`를 반환한다. 별도 학기 상태 테이블은 만들지 않으며, 수집 실패는 배열이 아니라 오류로 전달한다.
-- `GET /api/timetable` 목록에서 고르는 동작은 브라우저의 표시 학기만 바꾸며, 시간표를 PUT하거나 재가져오지 않는다. 현재 스키마는 미저장 학기와 빈 학기를 구분하지 않으므로 수업을 모두 지운 학기는 목록에서 빠진다.
+- `GET /api/timetable` 목록에서 고르는 표시 학기는 `PUT /api/timetable-settings`로 계정별 저장하여 기기 사이에 공유한다. 수업 데이터 자체를 PUT하거나 재가져오지는 않는다. 현재 시간표 스키마는 미저장 학기와 빈 학기를 구분하지 않으므로 수업을 모두 지운 학기는 목록에서 빠진다.
 - JSON 성공 응답은 `Content-Type: application/json`과 `json.NewEncoder`를 사용한다. 오류는 `http.Error`로 입력 400, 리소스 없음 404, 상위 실패 502를 반환한다.
 - 외부 응답 원문을 클라이언트나 로그에 전달하지 않는다. 로그에는 비밀값·개인정보를 제거한 진단 정보만 남긴다.
 - 인증 응답 4개는 `Cache-Control: no-store`다. 토큰 조회·저장용 공개 API, eclass 제출·발송 API, Calendar 쓰기 API는 제공하지 않는다.
@@ -126,7 +128,7 @@ Google 인증 환경변수 4개가 없거나 형식이 잘못되면 DB를 열기
 
 1. `widgets/<type>`에 표시 컴포넌트를 둔다. 기존 캐시를 사용하면 source나 API를 추가하지 않는다.
 2. `widgets/registry.ts`에 `{ type, title, component, defaultSize, minSize }`를 등록한다. 시계처럼 데이터 수집이 없는 위젯은 표시 파일과 등록만으로 추가한다.
-3. 새 인스턴스에 UUID를 발급하고 `WidgetInstance`·화면 구간별 `GridItem`을 이 계정·기기의 배치 문서(`dashboard:layout:<accountId>`)에 추가한다. 위젯 설정(달력 보기, 생활관, 학기, 외부 연결)은 `instance.config`에 둔다. 위젯마다 자체 캐시 복사본을 만들지 않으며 데이터 대상(학기·생활관)이 다르면 캐시 키를 분리한다.
+3. 새 인스턴스에 UUID를 발급하고 `WidgetInstance`·화면 구간별 `GridItem`을 이 계정·기기의 배치 문서(`dashboard:layout:<accountId>`)에 추가한다. 기기별 위젯 설정(달력 보기, 생활관)은 `instance.config`에 둔다. 시간표의 표시 학기·eclass 과목 연결은 계정별 `TimetableSettings`에 둔다. 위젯마다 자체 캐시 복사본을 만들지 않으며 데이터 대상(학기·생활관)이 다르면 캐시 키를 분리한다.
 4. 새 데이터 연동이 필요한 경우에만 독립 source와 모델·캐시 키를 정의한다.
 5. 권한·외부 조회 부작용·비밀값 경계와 미수집/오래된 캐시/연동 실패/렌더링 실패를 확인한다. README 밖 의존성이 필요하면 추가 전에 묻는다.
 6. 일반 버튼은 `.pill` 계열을 명시한다. 달력·식단 탭·시간표 블록처럼 독자 모양이 필요한 버튼은 클래스를 붙이지 않고 위젯 CSS에서 꾸민다. 끌기 동작은 `usePointerDrag`로 포인터 수명주기만 공유하고 재정렬·크기 조절 판단은 위젯에 둔다.

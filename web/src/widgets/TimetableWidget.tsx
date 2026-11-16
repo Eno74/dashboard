@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { isSemester } from '../lib/api.ts';
-import { getTimetableCache } from '../lib/cache.ts';
-import { courseIdOf, openEclassCourse, readCourseIds, withCourseIds } from '../lib/eclassCourses.ts';
+import { putTimetableSettings } from '../lib/api.ts';
+import { caches, getTimetableCache } from '../lib/cache.ts';
+import { adoptDeviceTimetableConfig, courseIdOf, openEclassCourse, readCourseIds, withCourseIds } from '../lib/eclassCourses.ts';
+import type { TimetableSettings } from '../lib/model.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus, LastUpdated, RefreshButton } from './CacheStatus.tsx';
 import { EclassCourseLinks } from './EclassCourseLinks.tsx';
 import { SavedTimetablePicker } from './SavedTimetablePicker.tsx';
+import { errorMessage, Toast } from './SaveStatus.tsx';
 import { TimetableEditor } from './TimetableEditor.tsx';
 import { TimetableGrid } from './TimetableGrid.tsx';
 import { TimetableImport } from './TimetableImport.tsx';
@@ -22,15 +24,74 @@ function semesterLabel(semester: string): string {
 
 /** Semester comes from the imported confirmation; editing lives behind the header pencil. */
 export function TimetableWidget({ instance, onConfigChange, headerActionsTarget }: WidgetProps) {
-  const configured = typeof instance.config.semester === 'string' ? instance.config.semester : null;
-  const semester = configured !== null && isSemester(configured) ? configured : null;
+  const settingsCache = useCached(caches.timetableSettings);
+  const settings = settingsCache.data;
+  const semester = settings?.semester ?? null;
   const cached = useCached(semester === null ? null : getTimetableCache(semester));
   const [editing, setEditing] = useState(false);
   const data = cached.data;
-  const courseIds = readCourseIds(instance.config, semester);
+  const courseIds = readCourseIds(settings?.eclassCourses ?? {}, semester);
   const courseNames = [...new Set((data?.entries ?? []).map((entry) => entry.course).filter((name) => name !== ''))];
   const unlinked = courseNames.filter((name) => courseIdOf(courseIds, name) === null);
   const [openNote, setOpenNote] = useState<string | null>(null);
+  const saving = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [saveNote, setSaveNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    void requestRefresh('timetableSettings');
+  }, []);
+
+  useEffect(() => {
+    if (saving.current) return;
+    const adoption = adoptDeviceTimetableConfig(settings, instance.config);
+    if (!adoption.strip) return;
+    const strip = () => {
+      const config = { ...instance.config };
+      delete config.semester;
+      delete config.eclassCourses;
+      onConfigChange(config);
+    };
+    if (adoption.upload === null) {
+      strip();
+      return;
+    }
+    const upload = adoption.upload;
+    saving.current = true;
+    setBusy(true);
+    void (async () => {
+      try {
+        await putTimetableSettings(upload);
+        const refreshed = await requestRefresh('timetableSettings');
+        strip();
+        setSaveNote(refreshed ? null : '설정은 저장했지만 다시 가져오지 못했습니다. 새로고침해 주세요.');
+      } catch (error) {
+        setSaveNote(errorMessage(error));
+      } finally {
+        saving.current = false;
+        setBusy(false);
+      }
+    })();
+  }, [settings, instance.config, onConfigChange]);
+
+  async function saveSettings(next: TimetableSettings): Promise<boolean> {
+    if (saving.current) return false;
+    saving.current = true;
+    setBusy(true);
+    setSaveNote(null);
+    try {
+      await putTimetableSettings(next);
+      const refreshed = await requestRefresh('timetableSettings');
+      if (!refreshed) setSaveNote('설정은 저장했지만 다시 가져오지 못했습니다. 새로고침해 주세요.');
+      return true;
+    } catch (error) {
+      setSaveNote(errorMessage(error));
+      return false;
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
 
   // A message about another semester's course must not linger.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the semester changes
@@ -69,16 +130,21 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
       {headerActionsTarget ? createPortal(editButton, headerActionsTarget) : editButton}
       {semester !== null && <p className="timetable-semester">{semesterLabel(semester)}</p>}
       {editing ? (
-        <div className="timetable-edit-panel">
-          <SavedTimetablePicker onSelect={(next) => {
-            onConfigChange({ ...instance.config, semester: next });
-            setEditing(false);
+        <fieldset className="timetable-edit-panel" disabled={busy || settings === null} style={{ border: 0, margin: 0, padding: 0 }}>
+          <SavedTimetablePicker onSelect={async (next) => {
+            if (settings !== null && await saveSettings({ ...settings, semester: next })) setEditing(false);
           }} />
-          <TimetableImport onImported={(next, ids) => {
+          <TimetableImport onImported={async (next, ids) => {
+            if (settings === null) return false;
             // Ids derived from the file win over earlier links of the same course names.
-            const withSemester = { ...instance.config, semester: next };
-            onConfigChange(withCourseIds(withSemester, next, { ...readCourseIds(withSemester, next), ...ids }));
-            setEditing(false);
+            const saved = await saveSettings({
+              semester: next,
+              eclassCourses: withCourseIds(settings.eclassCourses, next, {
+                ...readCourseIds(settings.eclassCourses, next), ...ids,
+              }),
+            });
+            if (saved) setEditing(false);
+            return saved;
           }} />
           {data !== null && semester !== null ? (
             <>
@@ -93,13 +159,15 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
                 semester={semester}
                 courseNames={courseNames}
                 saved={courseIds}
-                onSave={(ids) => onConfigChange(withCourseIds(instance.config, semester, ids))}
+                onSave={(ids) => settings === null ? Promise.resolve(false) : saveSettings({
+                  ...settings, eclassCourses: withCourseIds(settings.eclassCourses, semester, ids),
+                })}
               />
             </>
           ) : (
             <p>수강신청확인서를 가져온 뒤 과목을 수정할 수 있습니다.</p>
           )}
-        </div>
+        </fieldset>
       ) : semester === null ? (
         <p>제목 오른쪽 연필을 눌러 수강신청확인서를 가져오세요.</p>
       ) : data === null ? (
@@ -123,13 +191,19 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
           )}
         </>
       )}
+      {busy && <Toast>시간표 설정을 저장하는 중입니다…</Toast>}
+      {saveNote !== null && <Toast alert>{saveNote}</Toast>}
+      <CacheStatus cached={settingsCache} label="시간표 설정" />
       <CacheStatus cached={cached} label="시간표" />
-      {semester !== null && (
-        <div className="actions">
-          <RefreshButton onRefresh={() => requestRefresh('timetable', { semester })} />
-          <LastUpdated cached={cached} />
-        </div>
-      )}
+      <div className="actions">
+        <RefreshButton onRefresh={async () => {
+          const refreshed = await requestRefresh('timetableSettings');
+          const selected = caches.timetableSettings.get().data?.semester;
+          const timetableRefreshed = selected == null || await requestRefresh('timetable', { semester: selected });
+          return refreshed && timetableRefreshed;
+        }} />
+        {semester !== null && <LastUpdated cached={cached} />}
+      </div>
     </div>
   );
 }

@@ -20,7 +20,7 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 - 링크 목록과 시간표는 묶음 교체이므로 개별 항목의 영구 공개 ID를 만들지 않는다. 위젯 인스턴스 ID는 브라우저에서 만든 UUID 문자열이다.
 - API의 시각은 시간대 오프셋을 포함한 RFC 3339 문자열, SQLite의 시각은 Unix 밀리초 `INTEGER`, 캐시 시각은 `Date.now()` 밀리초다.
 - 날짜는 `YYYY-MM-DD`, 요일은 ISO 번호 `1`(월)~`7`(일), 시간표 시각은 `HH:MM`이며 학교 시간대 `Asia/Seoul`로 해석한다.
-- 두 PC의 동시 저장은 **서버가 마지막으로 성공시킨 저장이 이긴다**. 기기 시계로 승자를 고르거나 병합하지 않는다. 메모는 섹션별, 링크·학기 시간표는 묶음별로 저장한다. 배치는 기기마다 따로라 충돌하지 않는다.
+- 두 PC의 동시 저장은 **서버가 마지막으로 성공시킨 저장이 이긴다**. 기기 시계로 승자를 고르거나 병합하지 않는다. 메모는 섹션별, 링크·학기 시간표·시간표 설정은 묶음별로 저장한다. 배치는 기기마다 따로라 충돌하지 않는다.
 - 서버를 원본으로 하는 데이터의 브라우저 캐시는 읽기용 사본이다. 서버 저장에 실패한 입력을 저장 완료로 표시하거나 다음 접속 때 자동 전송하지 않는다.
 
 ## 3. 서버 SQLite에 둘 데이터
@@ -34,11 +34,12 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `Link` / `links` | `title: string`, `url: string`, 내부 `id: integer`, `user_id: integer \| null`, `position: integer` | 내부 PK `id`는 API에 내보내지 않으며 `(user_id, position)`은 고유하다. 시작화면·대시보드는 로그인한 계정의 같은 목록을 사용한다. 해당 계정 목록 전체를 트랜잭션으로 교체한다. |
 | `MemoSection` / `memo_sections` | `id: number`, `name: string`, `body: string`, `position: number`, `updatedAt: string`, 내부 `user_id: integer \| null` | PK `id`, `(user_id)` 인덱스. 섹션 하나에 이름·평문 본문 하나. 계정별 `position`은 0부터 시작하며 목록은 이 순서다. `updated_at`은 서버가 기록한다. |
 | `TimetableEntry` / `timetable_entries` | `course: string`, `day: 1..7`, `start: string`, `end: string`, `room: string`, `professor: string`, 내부 `user_id: integer \| null` | 내부 PK `id`, 묶음 키 `semester: string`. `(user_id, semester)` 인덱스. 한 행은 수업 하나의 요일별 시간 구간이며 같은 수업이 여러 행일 수 있다. |
+| `TimetableSettings` / `timetable_settings` | `semester: string \| null`, `eclassCourses: {학기: {과목명: ID}}`, 내부 `user_id: integer`, `updated_at: integer` | PK·FK `user_id → users.id`, 계정 삭제 시 함께 삭제한다. 표시 학기와 eclass 연결을 계정당 한 문서로 저장하여 모든 기기에서 공유한다. `semester`는 nullable TEXT, `eclass_courses`는 JSON TEXT(기본 `{}`), `updated_at`은 서버가 기록하는 Unix 밀리초다. 미저장 API 응답은 `{"semester":null,"eclassCourses":{}}`다. |
 
 - 모든 계정 자료 조회·수정은 세션의 계정으로 한정한다. `todos`·`links`·`memo_sections`·`timetable_entries`의 `user_id`는 `users.id`를 참조하며 계정 삭제 시 함께 삭제한다. `NULL`은 계정 도입 전 자료로, 업데이트 후 **처음 로그인한 계정**이 한 트랜잭션으로 모두 가져간다.
 - 링크는 비밀값을 포함하지 않는 `http`/`https` 바로가기다. Vaultwarden 로그인 정보, 토큰 포함 URL, 검색어 기록을 저장하지 않는다.
 - 메모 생성 시 빈 본문으로 맨 뒤에 추가한다. 이동·삭제 시 순서를 다시 매긴다. 섹션 수정과 순서 변경은 한 트랜잭션으로 처리한다.
-- 배치 문서(`DashboardLayout`)는 브라우저 저장소에만 둔다(4절 `dashboard:layout:<accountId>`). 계정별·기기별로 위젯 구성·위치·위젯 설정(`config`: 시간표 학기, eclass 과목 연결, 식단 학사 등)이 따로이며 서버에 올리지 않는다. 형식이 맞지 않는 저장값은 버리고 기본 배치를 쓴다.
+- 배치 문서(`DashboardLayout`)는 브라우저 저장소에만 둔다(4절 `dashboard:layout:<accountId>`). 계정별·기기별로 위젯 구성·위치·기기별 위젯 설정(`config`: 달력 보기, 식단 학사 등)이 따로이며 서버에 올리지 않는다. 시간표 표시 학기와 eclass 과목 연결은 배치가 아니라 서버의 계정별 `TimetableSettings`에 저장한다. 형식이 맞지 않는 배치 저장값은 버리고 기본 배치를 쓴다.
 - 학기 묶음은 API·웹 클라이언트에서 `Timetable { semester, entries }`로 다룬다. 서버의 학기별 GET/PUT 본문은 `TimetableEntry[]`이며 학기는 경로에 있다.
 - **가정:** 학기는 `{연도}-{1|2|summer|winter}`(예: `2026-2`)로 정규화한다. FOR-S 원래 코드·교시·분반·복수 요일의 변환 가능성은 확인하지 않았다. 실패한 수집을 빈 시간표로 저장하지 않는다.
 - 별도 과목 마스터 테이블은 만들지 않는다. 시간표의 `course` 이름과 eclass `Course.id`를 같은 과목이라고 자동 연결하지 않는다.
@@ -68,15 +69,18 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `dashboard:layout` | `DashboardLayout` | 계정 도입 전 기기 배치. 그 기기에서 처음 로그인한 계정의 배치로 이전한다. 기존 계정 배치는 덮어쓰지 않으며, 계정 배치가 이미 있거나 저장에 성공했을 때만 원본을 지운다. 저장 실패 시 원본을 유지한다. 예전 서버 배치 캐시(`dashboard:cache:layout`)도 먼저 이 키로 이전한다. |
 | `dashboard:cache:calendar` | `Cached<CalendarEvent[]>` | 로그인한 계정의 Google Calendar `primary` 일정. |
 | `dashboard:cache:timetable:<semester>` | `Cached<Timetable>` | 학기별 서버 시간표. 다른 학기 위젯의 데이터·오류·갱신 시각과 분리한다. |
+| `dashboard:cache:timetableSettings` | `Cached<TimetableSettings>` | 계정 공통 표시 학기·eclass 과목 연결의 읽기용 사본. 원본은 `GET/PUT /api/timetable-settings`이며 갱신 대상 이름은 `timetableSettings`다. |
 | `dashboard:cache:weather` | `Cached<Weather>` | Open-Meteo 직접 조회. 위치를 바꾸면 이전 위치 캐시는 초기화한다. |
 | `dashboard:cache:weatherOrigin` | `GeoLocation \| null` | 날씨 캐시의 좌표와 설정이 일치하는지 확인한다. |
 | `dashboard:cache:meals:<dorm>` | `Cached<DormMenu>` | `kb`·`sunglim`·`surim`별 이번 주 식단. 각 생활관의 데이터·오류·갱신 시각을 별도로 보존한다. |
 
 `Todo`는 3절의 기존 서버 엔티티를 그대로 캐시하며 브라우저 전용 엔티티를 따로 두지 않는다. 할 일 위젯은 추가(`POST`), 완료 전환(`PATCH`), 삭제(`DELETE`)를 서버에 먼저 반영하고 성공한 뒤 `todos` 캐시를 다시 받는다.
 
-계정이 바뀌거나 로그아웃·401 응답이 발생하면 계정 캐시(`links`·`memo`·`todos`·`calendar`·`timetable`·`timetable:*`)를 지운다. 아직 메모리에 등록되지 않은 학기 키도 삭제하고, 초기화 전에 시작한 갱신은 이후 계정 캐시에 결과나 오류를 쓰지 않는다. 날씨·식단·설정·계정별 배치는 유지한다. 네트워크 실패로 로그인 상태를 확인할 수 없을 때는 저장된 계정과 캐시를 유지한다.
+계정이 바뀌거나 로그아웃·401 응답이 발생하면 계정 캐시(`links`·`memo`·`todos`·`calendar`·`timetable`·`timetable:*`·`timetableSettings`)를 지운다. 아직 메모리에 등록되지 않은 학기 키도 삭제하고, 초기화 전에 시작한 갱신은 이후 계정 캐시에 결과나 오류를 쓰지 않는다. 날씨·식단·설정·계정별 배치는 유지한다. 네트워크 실패로 로그인 상태를 확인할 수 없을 때는 저장된 계정과 캐시를 유지한다.
 
-기존 단일 시간표·식단 캐시는 그 값의 학기·생활관 키로 이전한다. 저장 실패 시 유효한 원본은 남겨 재시도할 수 있게 한다. 자동 갱신은 현재 배치에 설정된 대상과 화면에 마운트된 위젯의 대상을 합쳐 중복을 제거한다. 아직 배치를 저장하지 않은 기본 위젯과 최초 조회가 실패한 대상도 재시도한다.
+기존 위젯 `config.semester`·`config.eclassCourses`는 계정 설정을 조회한 뒤에만 이전한다. 계정 설정이 비어 있으면 유효한 기기 설정을 서버에 저장하고 갱신한 뒤 배치에서 옛 키를 지운다. 계정 설정이 이미 있으면 서버 값을 우선하고 옛 키만 지운다. 저장 실패 시 옛 설정을 유지한다.
+
+기존 단일 시간표·식단 캐시는 그 값의 학기·생활관 키로 이전한다. 저장 실패 시 유효한 원본은 남겨 재시도할 수 있게 한다. 자동 갱신은 계정의 시간표 표시 학기, 현재 배치의 식단 대상, 화면에 마운트된 위젯의 명시적 대상을 합쳐 중복을 제거한다. 아직 배치를 저장하지 않은 기본 위젯과 최초 조회가 실패한 대상도 재시도한다.
 
 ### 캐시 상태 계약
 

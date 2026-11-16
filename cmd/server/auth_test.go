@@ -304,10 +304,10 @@ func TestSessionsLogoutExpiryAndRenewal(t *testing.T) {
 
 func TestAccountRoutesRequireSession(t *testing.T) {
 	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	for _, path := range []string{"/api/todos", "/api/links", "/api/memo/sections", "/api/timetable", "/api/timetable/2026-2", "/api/calendar/events", "/api/auth/me"} {
+	for _, path := range []string{"/api/todos", "/api/links", "/api/memo/sections", "/api/timetable", "/api/timetable/2026-2", "/api/timetable-settings", "/api/calendar/events", "/api/auth/me"} {
 		t.Run(path, func(t *testing.T) { expect(t, do(s.routes(), "GET", path, ""), 401) })
 	}
-	for _, tc := range []struct{ method, path string }{{"POST", "/api/todos"}, {"PATCH", "/api/todos/1"}, {"DELETE", "/api/todos/1"}, {"PUT", "/api/links"}, {"POST", "/api/memo/sections"}, {"PATCH", "/api/memo/sections/1"}, {"DELETE", "/api/memo/sections/1"}, {"PUT", "/api/timetable/2026-2"}} {
+	for _, tc := range []struct{ method, path string }{{"POST", "/api/todos"}, {"PATCH", "/api/todos/1"}, {"DELETE", "/api/todos/1"}, {"PUT", "/api/links"}, {"POST", "/api/memo/sections"}, {"PATCH", "/api/memo/sections/1"}, {"DELETE", "/api/memo/sections/1"}, {"PUT", "/api/timetable/2026-2"}, {"PUT", "/api/timetable-settings"}} {
 		expect(t, do(s.routes(), tc.method, tc.path, `{}`), 401)
 	}
 	// Public resources still reach their own validators without a session.

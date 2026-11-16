@@ -51,6 +51,16 @@ export interface Timetable {
   entries: TimetableEntry[];
 }
 
+/**
+ * The account's timetable view (GET/PUT /api/timetable-settings), shared by every device of the
+ * account. `semester` is the shown semester (null: none chosen yet); `eclassCourses` maps
+ * semester → course name → eclass course id (e.g. 'A2026310900411002').
+ */
+export interface TimetableSettings {
+  semester: string | null;
+  eclassCourses: Record<string, Record<string, string>>;
+}
+
 /** Dashboard widget placement. The server stores it as an opaque document. */
 export interface DashboardLayout {
   version: 1;

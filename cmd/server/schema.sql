@@ -77,3 +77,12 @@ CREATE TABLE IF NOT EXISTS timetable_entries (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS timetable_entries_user_semester ON timetable_entries (user_id, semester);
+
+-- One row per account: the timetable view shared by all of its devices.
+-- semester: shown semester or NULL. eclass_courses: JSON {semester: {course name: eclass id}}.
+CREATE TABLE IF NOT EXISTS timetable_settings (
+  user_id        INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  semester       TEXT,
+  eclass_courses TEXT    NOT NULL DEFAULT '{}',
+  updated_at     INTEGER NOT NULL
+) STRICT;

@@ -6,6 +6,7 @@ import {
   getMeals,
   getMemoSections,
   getTimetable,
+  getTimetableSettings,
   getTodos,
   isDorm,
   isSemester,
@@ -25,6 +26,10 @@ export function refreshMemo(): Promise<boolean> {
 
 export function refreshTodos(): Promise<boolean> {
   return refreshCache(caches.todos, getTodos);
+}
+
+export function refreshTimetableSettings(): Promise<boolean> {
+  return refreshCache(caches.timetableSettings, getTimetableSettings);
 }
 
 /** Fetches one semester without replacing another semester's last good data. */
@@ -54,9 +59,6 @@ export async function refreshServer(): Promise<void> {
   const account = activeAccount();
   const layout = account === null ? null : layoutStoreFor(account.id).get();
   for (const widget of layout?.widgets ?? []) {
-    if (widget.type === 'timetable' && typeof widget.config.semester === 'string' && isSemester(widget.config.semester)) {
-      semesters.add(widget.config.semester);
-    }
     if (widget.type === 'meals') dorms.add(isDorm(widget.config.dorm) ? widget.config.dorm : 'kb');
   }
   for (const options of activeRefreshOptions('timetable')) {
@@ -70,6 +72,10 @@ export async function refreshServer(): Promise<void> {
     refreshMemo(),
     refreshCalendar(),
     refreshTodos(),
+    refreshTimetableSettings().then(async () => {
+      const semester = caches.timetableSettings.get().data?.semester;
+      if (semester !== undefined && semester !== null && !semesters.has(semester)) await refreshTimetable(semester);
+    }),
     ...[...semesters].map(refreshTimetable),
     ...[...dorms].map(refreshMeals),
   ]);

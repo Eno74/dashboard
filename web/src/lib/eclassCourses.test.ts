@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildCourseId, courseIdOf, parseCourseId, readCourseIds, withCourseIds } from './eclassCourses.ts';
+import { adoptDeviceTimetableConfig, buildCourseId, courseIdOf, parseCourseId, readCourseIds, withCourseIds } from './eclassCourses.ts';
 
 const calculusId = 'A2026312345600001';
 
 describe('semester-scoped course links', () => {
-  it('updates one semester without losing other semesters or widget settings', () => {
-    const previous = { semester: '2026-2', custom: true, eclassCourses: { '2026-1': { Old: 'A2026112345600001' } } };
+  it('updates one semester without losing other semesters', () => {
+    const previous = { '2026-1': { Old: 'A2026112345600001' } };
     const next = withCourseIds(previous, '2026-2', { Calculus: calculusId });
     expect(readCourseIds(next, '2026-1')).toEqual({ Old: 'A2026112345600001' });
     expect(readCourseIds(next, '2026-2')).toEqual({ Calculus: calculusId });
@@ -13,10 +13,47 @@ describe('semester-scoped course links', () => {
   });
 
   it('ignores malformed stored ids and inherited course names', () => {
-    expect(readCourseIds({ eclassCourses: { '2026-2': { Good: calculusId, Bad: 'javascript:alert(1)' } } }, '2026-2'))
+    expect(readCourseIds({ '2026-2': { Good: calculusId, Bad: 'javascript:alert(1)' } }, '2026-2'))
       .toEqual({ Good: calculusId });
     expect(courseIdOf({}, 'constructor')).toBeNull();
     expect(courseIdOf(Object.create({ Calculus: calculusId }), 'Calculus')).toBeNull();
+  });
+});
+
+describe('adoptDeviceTimetableConfig', () => {
+  const empty = { semester: null, eclassCourses: {} };
+  const legacy = { semester: '2026-2', eclassCourses: { '2026-2': { Calculus: calculusId } }, custom: true };
+
+  it('waits for fetched settings and ignores already migrated config', () => {
+    expect(adoptDeviceTimetableConfig(null, legacy)).toEqual({ upload: null, strip: false });
+    expect(adoptDeviceTimetableConfig(empty, { custom: true })).toEqual({ upload: null, strip: false });
+  });
+
+  it('uploads valid legacy selection and links only to an empty account', () => {
+    expect(adoptDeviceTimetableConfig(empty, legacy)).toEqual({
+      upload: { semester: legacy.semester, eclassCourses: legacy.eclassCourses }, strip: true,
+    });
+    expect(adoptDeviceTimetableConfig(empty, { semester: '2026-1' })).toEqual({
+      upload: { semester: '2026-1', eclassCourses: {} }, strip: true,
+    });
+  });
+
+  it('lets either existing account selection or links win', () => {
+    expect(adoptDeviceTimetableConfig({ semester: '2027-1', eclassCourses: {} }, legacy))
+      .toEqual({ upload: null, strip: true });
+    expect(adoptDeviceTimetableConfig({ semester: null, eclassCourses: legacy.eclassCourses }, legacy))
+      .toEqual({ upload: null, strip: true });
+  });
+
+  it('filters malformed legacy data but preserves valid links without a selection', () => {
+    expect(adoptDeviceTimetableConfig(empty, {
+      semester: 'bad',
+      eclassCourses: { 'bad': { Calculus: calculusId }, '2026-2': { Calculus: calculusId, Bad: 'B1', '': 'A1' } },
+    })).toEqual({
+      upload: { semester: null, eclassCourses: { '2026-2': { Calculus: calculusId } } }, strip: true,
+    });
+    expect(adoptDeviceTimetableConfig(empty, { semester: 3, eclassCourses: null }))
+      .toEqual({ upload: null, strip: true });
   });
 });
 

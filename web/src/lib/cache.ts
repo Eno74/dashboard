@@ -10,6 +10,7 @@ import type {
   MemoSection,
   Settings,
   Timetable,
+  TimetableSettings,
   Todo,
   Weather,
 } from './model.ts';
@@ -57,13 +58,14 @@ export const caches = {
   weather: defineCache<Weather>('weather'),
   calendar: defineCache<CalendarEvent[]>('calendar'),
   todos: defineCache<Todo[]>('todos'),
+  timetableSettings: defineCache<TimetableSettings>('timetableSettings'),
 };
 
 const timetableCaches = new Map<string, CacheItem<Timetable>>();
 const mealsCaches = new Map<Dorm, CacheItem<DormMenu>>();
 
 function isAccountCacheKey(key: string): boolean {
-  return /^dashboard:cache:(links|memo|todos|calendar|timetable)$/.test(key) ||
+  return /^dashboard:cache:(links|memo|todos|calendar|timetable|timetableSettings)$/.test(key) ||
     key.startsWith('dashboard:cache:timetable:');
 }
 

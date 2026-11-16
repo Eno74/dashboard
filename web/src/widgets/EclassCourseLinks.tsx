@@ -17,21 +17,23 @@ export function EclassCourseLinks({
   /** Distinct course names on this semester's timetable. */
   courseNames: readonly string[];
   saved: CourseIds;
-  onSave: (ids: CourseIds) => void;
+  onSave: (ids: CourseIds) => Promise<boolean>;
 }) {
   const titleId = useId();
   const [inputs, setInputs] = useState<ReadonlyMap<string, string>>(
     () => new Map(courseNames.map((name) => [name, courseIdOf(saved, name) ?? ''])),
   );
   const [note, setNote] = useState<Note | null>(null);
+  const [saving, setSaving] = useState(false);
 
   function change(name: string, value: string) {
     setInputs((current) => new Map(current).set(name, value));
     setNote(null);
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const ids = new Map<string, string>();
     const invalid: string[] = [];
     for (const name of courseNames) {
@@ -45,9 +47,13 @@ export function EclassCourseLinks({
       setNote({ kind: 'error', text: `강의실 번호를 알아볼 수 없습니다: ${invalid.join(', ')}` });
       return;
     }
-    onSave(Object.fromEntries(ids));
+    setSaving(true);
+    setNote(null);
+    const saved = await onSave(Object.fromEntries(ids));
+    setSaving(false);
+    if (!saved) return;
     setInputs(new Map(courseNames.map((name) => [name, ids.get(name) ?? ''])));
-    setNote({ kind: 'info', text: `${ids.size}개 과목의 강의실 연결을 적용했습니다. 배치 저장 상태를 확인하세요.` });
+    setNote({ kind: 'info', text: `${ids.size}개 과목의 강의실 연결을 저장했습니다.` });
   }
 
   return (
@@ -73,6 +79,7 @@ export function EclassCourseLinks({
                     placeholder="A2026… 또는 강의실 주소"
                     autoComplete="off"
                     spellCheck={false}
+                    disabled={saving}
                     onChange={(event) => change(name, event.target.value)}
                   />
                 </label>
@@ -85,7 +92,7 @@ export function EclassCourseLinks({
             </p>
           )}
           <div className="eclass-links-actions">
-            <button type="submit" className="pill">
+            <button type="submit" className="pill" disabled={saving}>
               연결 저장
             </button>
           </div>

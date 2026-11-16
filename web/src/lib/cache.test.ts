@@ -231,8 +231,14 @@ describe('account cache boundaries', () => {
     vi.unstubAllGlobals();
   });
 
+  it('starts account timetable settings unfetched', () => {
+    expect(caches.timetableSettings.key).toBe('dashboard:cache:timetableSettings');
+    expect(caches.timetableSettings.get()).toEqual({ data: null, fetchedAt: null, error: null });
+  });
+
   it('clears all account keys, including unopened semesters, and not unrelated data', () => {
     caches.links.set({ data: [link], fetchedAt: 1, error: null });
+    caches.timetableSettings.set({ data: { semester: '2026-1', eclassCourses: {} }, fetchedAt: 1, error: null });
     const accountKeys = [
       'dashboard:cache:memo', 'dashboard:cache:todos', 'dashboard:cache:calendar',
       'dashboard:cache:timetable', 'dashboard:cache:timetable:2031-1',
@@ -246,8 +252,9 @@ describe('account cache boundaries', () => {
     clearAccountCaches();
     stop();
     expect(caches.links.get()).toEqual({ data: null, fetchedAt: null, error: null });
+    expect(caches.timetableSettings.get()).toEqual({ data: null, fetchedAt: null, error: null });
     expect(listener).toHaveBeenCalledOnce();
-    for (const key of [...accountKeys, caches.links.key]) expect(localStorage.getItem(key)).toBeNull();
+    for (const key of [...accountKeys, caches.links.key, caches.timetableSettings.key]) expect(localStorage.getItem(key)).toBeNull();
     for (const key of preservedKeys) expect(localStorage.getItem(key)).toBe('saved');
   });
 

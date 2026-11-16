@@ -20,6 +20,7 @@ import {
   refreshMemo,
   refreshServer,
   refreshTimetableFor,
+  refreshTimetableSettings,
   refreshTodos,
 } from './sources/server/index.ts';
 import { refreshWeather, WEATHER_REFRESH_MINUTES } from './sources/weather/index.ts';
@@ -43,6 +44,7 @@ export function startApp(): () => void {
     links: () => canRefresh() ? refreshLinks() : Promise.resolve(false),
     memo: () => canRefresh() ? refreshMemo() : Promise.resolve(false),
     timetable: (options) => canRefresh() ? refreshTimetableFor(options) : Promise.resolve(false),
+    timetableSettings: () => canRefresh() ? refreshTimetableSettings() : Promise.resolve(false),
     calendar: () => canRefresh() ? refreshCalendar() : Promise.resolve(false),
     meals: refreshMealsFor,
     todos: () => canRefresh() ? refreshTodos() : Promise.resolve(false),
