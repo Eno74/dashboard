@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { caches, getMealsCache, getTimetableCache, layoutStore } from '../../lib/cache.ts';
+import { caches, getMealsCache, getTimetableCache, layoutStoreFor } from '../../lib/cache.ts';
 import { memoryStorage } from '../../test/memoryStorage.ts';
 import { trackRefreshTarget } from '../../lib/refresh.ts';
+import { checkSession } from '../../lib/session.ts';
 import {
   refreshCalendar,
   refreshLinks,
@@ -13,8 +14,10 @@ import {
 
 const links = [{ title: 'eclass', url: 'https://eclass.seoultech.ac.kr/' }];
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.stubGlobal('localStorage', memoryStorage());
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: 1, email: 'a@example.com' })));
+  await checkSession();
 });
 
 afterEach(() => {
@@ -95,7 +98,7 @@ describe('server resources are refreshed independently', () => {
   });
 
   it('retries every configured key after initial failures, deduplicating repeated widgets', async () => {
-    layoutStore.set({
+    layoutStoreFor(1).set({
       version: 1,
       widgets: [
         { id: 't1', type: 'timetable', config: { semester: '2026-1' } },
@@ -135,7 +138,7 @@ describe('server resources are refreshed independently', () => {
     expect(getMealsCache('kb').get()).toMatchObject({ data: { dorm: 'kb' }, error: null });
 
     // Read the current layout on each tick, not the targets from an earlier success.
-    layoutStore.set({ version: 1, widgets: [{ id: 't4', type: 'timetable', config: { semester: '2027-1' } }], layouts: {} });
+    layoutStoreFor(1).set({ version: 1, widgets: [{ id: 't4', type: 'timetable', config: { semester: '2027-1' } }], layouts: {} });
     fetchMock.mockClear();
     await refreshServer();
     expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual(expect.arrayContaining(['/api/timetable/2027-1']));
@@ -144,7 +147,7 @@ describe('server resources are refreshed independently', () => {
   });
 
   it('retries mounted default widgets even before a layout has been saved', async () => {
-    layoutStore.set(null);
+    layoutStoreFor(1).set(null);
     getMealsCache('sunglim').set({ data: null, fetchedAt: null, error: null });
     const stopFirst = trackRefreshTarget('meals', { dorm: 'sunglim' });
     const stopSecond = trackRefreshTarget('meals', { dorm: 'sunglim' });

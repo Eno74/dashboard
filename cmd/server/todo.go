@@ -29,8 +29,8 @@ func internalError(w http.ResponseWriter, what string, err error) {
 	http.Error(w, "internal error", http.StatusInternalServerError)
 }
 
-func (s *server) listTodos(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id, title, done FROM todos ORDER BY id`)
+func (s *server) listTodos(w http.ResponseWriter, r *http.Request, uid int64) {
+	rows, err := s.db.QueryContext(r.Context(), `SELECT id, title, done FROM todos WHERE user_id = ? ORDER BY id`, uid)
 	if err != nil {
 		internalError(w, "list todos", err)
 		return
@@ -53,7 +53,7 @@ func (s *server) listTodos(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *server) createTodo(w http.ResponseWriter, r *http.Request) {
+func (s *server) createTodo(w http.ResponseWriter, r *http.Request, uid int64) {
 	var in struct {
 		Title string `json:"title"`
 		Done  bool   `json:"done"`
@@ -67,7 +67,7 @@ func (s *server) createTodo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := s.db.ExecContext(r.Context(), `INSERT INTO todos (title, done) VALUES (?, ?)`, in.Title, in.Done)
+	res, err := s.db.ExecContext(r.Context(), `INSERT INTO todos (title, done, user_id) VALUES (?, ?, ?)`, in.Title, in.Done, uid)
 	if err != nil {
 		internalError(w, "create todo", err)
 		return
@@ -80,7 +80,7 @@ func (s *server) createTodo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, Todo{ID: id, Title: in.Title, Done: in.Done})
 }
 
-func (s *server) updateTodo(w http.ResponseWriter, r *http.Request) {
+func (s *server) updateTodo(w http.ResponseWriter, r *http.Request, uid int64) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		http.Error(w, "invalid id", http.StatusBadRequest)
@@ -103,8 +103,8 @@ func (s *server) updateTodo(w http.ResponseWriter, r *http.Request) {
 	var t Todo
 	err = s.db.QueryRowContext(r.Context(),
 		`UPDATE todos SET title = COALESCE(?, title), done = COALESCE(?, done)
-		 WHERE id = ? RETURNING id, title, done`,
-		in.Title, in.Done, id).Scan(&t.ID, &t.Title, &t.Done)
+		 WHERE id = ? AND user_id = ? RETURNING id, title, done`,
+		in.Title, in.Done, id, uid).Scan(&t.ID, &t.Title, &t.Done)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Not Found", http.StatusNotFound)
 		return
@@ -116,14 +116,14 @@ func (s *server) updateTodo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, t)
 }
 
-func (s *server) deleteTodo(w http.ResponseWriter, r *http.Request) {
+func (s *server) deleteTodo(w http.ResponseWriter, r *http.Request, uid int64) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		http.Error(w, "invalid id", http.StatusBadRequest)
 		return
 	}
 
-	res, err := s.db.ExecContext(r.Context(), `DELETE FROM todos WHERE id = ?`, id)
+	res, err := s.db.ExecContext(r.Context(), `DELETE FROM todos WHERE id = ? AND user_id = ?`, id, uid)
 	if err != nil {
 		internalError(w, "delete todo", err)
 		return

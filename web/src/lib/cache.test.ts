@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryStorage } from '../test/memoryStorage.ts';
 import {
+  adoptDeviceLayout,
   adoptLegacyLayout,
   caches,
+  clearAccountCaches,
   getMealsCache,
   getTimetableCache,
-  layoutStore,
+  deviceLayoutStore,
+  layoutStoreFor,
   refreshCache,
   settings,
   STORAGE_ERROR,
@@ -142,13 +145,13 @@ describe('refreshCache', () => {
 
     adoptLegacyLayout();
 
-    expect(layoutStore.get()).toEqual(layout);
+    expect(deviceLayoutStore.get()).toEqual(layout);
     expect(localStorage.getItem('dashboard:cache:layout')).toBeNull();
   });
 
   it('keeps an existing device layout over the old cached server layout', () => {
     const own = { version: 1 as const, widgets: [], layouts: {} };
-    layoutStore.set(own);
+    deviceLayoutStore.set(own);
     localStorage.setItem(
       'dashboard:cache:layout',
       JSON.stringify({ data: { version: 1, widgets: [{ id: 'x', type: 'memo', config: {} }], layouts: {} } }),
@@ -156,7 +159,7 @@ describe('refreshCache', () => {
 
     adoptLegacyLayout();
 
-    expect(layoutStore.get()).toEqual(own);
+    expect(deviceLayoutStore.get()).toEqual(own);
     expect(localStorage.getItem('dashboard:cache:layout')).toBeNull();
   });
 
@@ -168,13 +171,13 @@ describe('refreshCache', () => {
     vi.stubGlobal('localStorage', { ...storage, setItem: () => { throw new Error('quota'); } });
     adoptLegacyLayout();
     adoptLegacyLayout();
-    expect(layoutStore.get()).toEqual(layout);
+    expect(deviceLayoutStore.get()).toEqual(layout);
     expect(storage.getItem('dashboard:cache:layout')).toBe(backup);
-    expect(storage.getItem(layoutStore.key)).toBeNull();
+    expect(storage.getItem(deviceLayoutStore.key)).toBeNull();
     vi.stubGlobal('localStorage', storage);
     adoptLegacyLayout();
     expect(storage.getItem('dashboard:cache:layout')).toBeNull();
-    expect(JSON.parse(storage.getItem(layoutStore.key) ?? 'null')).toEqual(layout);
+    expect(JSON.parse(storage.getItem(deviceLayoutStore.key) ?? 'null')).toEqual(layout);
   });
 
   it('does not throw or discard the layout backup when storage reads or removal fail', () => {
@@ -188,7 +191,7 @@ describe('refreshCache', () => {
     vi.stubGlobal('localStorage', { ...storage, removeItem: () => { throw new Error('denied'); } });
     expect(() => adoptLegacyLayout()).not.toThrow();
     expect(storage.getItem('dashboard:cache:layout')).toBe(backup);
-    expect(JSON.parse(storage.getItem(layoutStore.key) ?? 'null')).toEqual(layout);
+    expect(JSON.parse(storage.getItem(deviceLayoutStore.key) ?? 'null')).toEqual(layout);
   });
 
   it('runs overlapping refreshes of one item in call order', async () => {
@@ -212,6 +215,138 @@ describe('refreshCache', () => {
     const cached = caches.links.get();
     expect(cached.data).toEqual([link]);
     expect(cached.error?.message).toBe(STORAGE_ERROR);
+  });
+});
+
+describe('account cache boundaries', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', memoryStorage());
+    clearAccountCaches();
+    deviceLayoutStore.set(null);
+    layoutStoreFor(7).set(null);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('clears all account keys, including unopened semesters, and not unrelated data', () => {
+    caches.links.set({ data: [link], fetchedAt: 1, error: null });
+    const accountKeys = [
+      'dashboard:cache:memo', 'dashboard:cache:todos', 'dashboard:cache:calendar',
+      'dashboard:cache:timetable', 'dashboard:cache:timetable:2031-1',
+    ];
+    const preservedKeys = [
+      'dashboard:cache:weather', 'dashboard:cache:meals:kb', 'dashboard:settings', 'dashboard:layout:8',
+    ];
+    for (const key of [...accountKeys, ...preservedKeys]) localStorage.setItem(key, 'saved');
+    const listener = vi.fn();
+    const stop = caches.links.subscribe(listener);
+    clearAccountCaches();
+    stop();
+    expect(caches.links.get()).toEqual({ data: null, fetchedAt: null, error: null });
+    expect(listener).toHaveBeenCalledOnce();
+    for (const key of [...accountKeys, caches.links.key]) expect(localStorage.getItem(key)).toBeNull();
+    for (const key of preservedKeys) expect(localStorage.getItem(key)).toBe('saved');
+  });
+
+  it('hides old in-memory and persisted values when removal fails', () => {
+    caches.links.set({ data: [link], fetchedAt: 1, error: null });
+    vi.spyOn(localStorage, 'removeItem').mockImplementation(() => { throw new Error('denied'); });
+    clearAccountCaches();
+    expect(caches.links.get().data).toBeNull();
+    expect(localStorage.getItem(caches.links.key)).not.toBeNull();
+  });
+
+  it('resets memory-only stores when storage cannot be accessed', () => {
+    vi.stubGlobal('localStorage', memoryStorage({ rejectWrites: true }));
+    caches.links.set({ data: [link], fetchedAt: 1, error: null });
+    vi.stubGlobal('localStorage', undefined);
+    clearAccountCaches();
+    expect(caches.links.get().data).toBeNull();
+  });
+
+  it.each([false, true])('discards an old account refresh after clearing (failure: %s)', async (failure) => {
+    const response = Promise.withResolvers<Link[]>();
+    const started = Promise.withResolvers<void>();
+    const refresh = refreshCache(caches.links, () => {
+      started.resolve();
+      return response.promise;
+    });
+    await started.promise;
+    clearAccountCaches();
+    if (failure) response.reject(new Error('old account failure'));
+    else response.resolve([link]);
+    expect(await refresh).toBe(false);
+    expect(caches.links.get()).toEqual({ data: null, fetchedAt: null, error: null });
+    expect(localStorage.getItem(caches.links.key)).toBeNull();
+  });
+
+  it('skips queued old requests but allows new account requests', async () => {
+    const pending = Promise.withResolvers<Link[]>();
+    const started = Promise.withResolvers<void>();
+    const first = refreshCache(caches.links, () => {
+      started.resolve();
+      return pending.promise;
+    });
+    await started.promise;
+    const oldFetch = vi.fn(async () => [link]);
+    const queued = refreshCache(caches.links, oldFetch);
+    clearAccountCaches();
+    const current = refreshCache(caches.links, async () => []);
+    pending.resolve([link]);
+    expect(await first).toBe(false);
+    expect(await queued).toBe(false);
+    expect(oldFetch).not.toHaveBeenCalled();
+    expect(await current).toBe(true);
+    expect(caches.links.get().data).toEqual([]);
+  });
+
+  it('does not invalidate a pending public cache refresh', async () => {
+    const item = getMealsCache('kb');
+    const pending = Promise.withResolvers<null>();
+    const refresh = refreshCache(item, () => pending.promise);
+    clearAccountCaches();
+    pending.resolve(null);
+    expect(await refresh).toBe(true);
+    expect(item.get().error).toBeNull();
+  });
+
+  it('adopts the device layout for only the first account', () => {
+    const layout = { version: 1 as const, widgets: [{ id: 'links', type: 'links', config: {} }], layouts: {} };
+    deviceLayoutStore.set(layout);
+    adoptDeviceLayout(7);
+    expect(layoutStoreFor(7).get()).toEqual(layout);
+    expect(layoutStoreFor(7)).toBe(layoutStoreFor(7));
+    expect(deviceLayoutStore.get()).toBeNull();
+    expect(localStorage.getItem(deviceLayoutStore.key)).toBeNull();
+    adoptDeviceLayout(8);
+    expect(layoutStoreFor(8).get()).toBeNull();
+  });
+
+  it('keeps an existing account layout and removes the device copy', () => {
+    const own = { version: 1 as const, widgets: [], layouts: {} };
+    layoutStoreFor(7).set(own);
+    deviceLayoutStore.set({ ...own, widgets: [{ id: 'memo', type: 'memo', config: {} }] });
+    adoptDeviceLayout(7);
+    expect(layoutStoreFor(7).get()).toEqual(own);
+    expect(localStorage.getItem(deviceLayoutStore.key)).toBeNull();
+  });
+
+  it('retains the device backup across repeated refused writes, then retries', () => {
+    const layout = { version: 1 as const, widgets: [], layouts: {} };
+    deviceLayoutStore.set(layout);
+    const storage = localStorage;
+    vi.stubGlobal('localStorage', { ...storage, setItem: memoryStorage({ rejectWrites: true }).setItem });
+    adoptDeviceLayout(7);
+    adoptDeviceLayout(7);
+    expect(storage.getItem(deviceLayoutStore.key)).toBe(JSON.stringify(layout));
+    expect(storage.getItem(layoutStoreFor(7).key)).toBe('null');
+    vi.stubGlobal('localStorage', storage);
+    adoptDeviceLayout(7);
+    expect(storage.getItem(layoutStoreFor(7).key)).toBe(JSON.stringify(layout));
+    expect(storage.getItem(deviceLayoutStore.key)).toBeNull();
   });
 });
 

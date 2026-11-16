@@ -1,6 +1,6 @@
 # 데이터 모델
 
-이슈 #1의 데이터 모델 문서다. [모듈 경계](architecture.md)와 함께 읽는다. Todo, 링크, 메모와 시간표는 SQLite에 저장하고, 대시보드 배치는 기기별 브라우저 저장소에 둔다. 외부 응답은 아래 목표 계약과 미확인 가정을 따른다.
+이슈 #1의 데이터 모델 문서다. [모듈 경계](architecture.md)와 함께 읽는다. Todo, 링크, 메모와 시간표는 계정별로 SQLite에 저장하고, 대시보드 배치는 계정별·기기별 브라우저 저장소에 둔다. 외부 응답은 아래 목표 계약과 미확인 가정을 따른다.
 
 ## 1. 현재 상태와 규칙 충돌
 
@@ -11,7 +11,7 @@
 | 웹 | `web/` 홈페이지가 브라우저 로컬 저장소를 사용한다. 학교 연동은 검증되지 않았다. |
 | 범위 | Todo는 기존 API를 유지한다. Vaultwarden은 바로가기만 제공하며 비밀번호·복구키 엔티티를 만들지 않는다. CPU·GPU·메모리 사용량과 AI 사용량도 모델에 넣지 않는다. |
 
-Google Calendar 연동은 배포 후 추가한다. OAuth 자격 증명은 서버 환경변수로만 읽으며 SQLite에 저장하지 않는다.
+Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Calendar `primary`를 읽기 전용으로 조회한다. OAuth 클라이언트 자격 증명과 암호화 키는 서버 환경변수로만 읽고, 계정별 refresh token은 SQLite에 암호문으로만 저장한다.
 
 ## 2. 공통 계약
 
@@ -27,18 +27,22 @@ Google Calendar 연동은 배포 후 추가한다. OAuth 자격 증명은 서버
 
 | 엔티티 / 테이블 | 필드와 형식 | 식별·관계·저장 규칙 |
 |---|---|---|
-| `Todo` / `todos` | `id: number`, `title: string`, `done: boolean` | PK `id`. 현재 메모리 데이터를 대체할 영속 저장소. eclass 할 일과 별개의 수동 할 일이다. |
-| `Link` / `links` | `title: string`, `url: string` | 내부 PK `position: integer`가 배열 순서다. 시작화면·대시보드가 같은 목록을 사용한다. 목록 전체를 트랜잭션으로 교체한다. |
-| `MemoSection` / `memo_sections` | `id: number`, `name: string`, `body: string`, `position: number`, `updatedAt: string` | PK `id`. 섹션 하나에 이름·평문 본문 하나. `position`은 0부터 시작하며 목록은 이 순서다. `updated_at`은 서버가 기록한다. |
-| `TimetableEntry` / `timetable_entries` | `course: string`, `day: 1..7`, `start: string`, `end: string`, `room: string`, `professor: string` | 내부 PK `id`, 묶음 키 `semester: string`. `(semester)` 인덱스. 한 행은 수업 하나의 요일별 시간 구간이며 같은 수업이 여러 행일 수 있다. |
+| `Account` / `users` | `id: number`, `google_sub: string`, `email: string`, `created_at: integer` | PK `id`는 자동 증가, `google_sub`는 고유하다. API에는 `id`·`email`만 반환한다. |
+| 세션 / `sessions` | `token_hash: BLOB`, `user_id: integer`, `expires_at: integer` | PK는 쿠키 원문의 SHA-256(32바이트). `user_id`는 `users.id`를 참조하며 계정 삭제 시 함께 삭제한다. `(user_id)` 인덱스. 유효기간은 30일이며 15일 미만 남으면 갱신한다. |
+| Google 토큰 / `google_tokens` | `user_id: integer`, `refresh_token: BLOB`, `updated_at: integer` | PK·FK `user_id → users.id`, 계정 삭제 시 함께 삭제한다. 토큰은 AES-256-GCM의 `nonce(12바이트) + ciphertext`로 저장하며 계정 ID를 추가 인증 데이터에 결합한다. |
+| `Todo` / `todos` | `id: number`, `title: string`, `done: boolean`, 내부 `user_id: integer \| null` | PK `id`, `(user_id)` 인덱스. eclass 할 일과 별개의 수동 할 일이다. |
+| `Link` / `links` | `title: string`, `url: string`, 내부 `id: integer`, `user_id: integer \| null`, `position: integer` | 내부 PK `id`는 API에 내보내지 않으며 `(user_id, position)`은 고유하다. 시작화면·대시보드는 로그인한 계정의 같은 목록을 사용한다. 해당 계정 목록 전체를 트랜잭션으로 교체한다. |
+| `MemoSection` / `memo_sections` | `id: number`, `name: string`, `body: string`, `position: number`, `updatedAt: string`, 내부 `user_id: integer \| null` | PK `id`, `(user_id)` 인덱스. 섹션 하나에 이름·평문 본문 하나. 계정별 `position`은 0부터 시작하며 목록은 이 순서다. `updated_at`은 서버가 기록한다. |
+| `TimetableEntry` / `timetable_entries` | `course: string`, `day: 1..7`, `start: string`, `end: string`, `room: string`, `professor: string`, 내부 `user_id: integer \| null` | 내부 PK `id`, 묶음 키 `semester: string`. `(user_id, semester)` 인덱스. 한 행은 수업 하나의 요일별 시간 구간이며 같은 수업이 여러 행일 수 있다. |
 
+- 모든 계정 자료 조회·수정은 세션의 계정으로 한정한다. `todos`·`links`·`memo_sections`·`timetable_entries`의 `user_id`는 `users.id`를 참조하며 계정 삭제 시 함께 삭제한다. `NULL`은 계정 도입 전 자료로, 업데이트 후 **처음 로그인한 계정**이 한 트랜잭션으로 모두 가져간다.
 - 링크는 비밀값을 포함하지 않는 `http`/`https` 바로가기다. Vaultwarden 로그인 정보, 토큰 포함 URL, 검색어 기록을 저장하지 않는다.
 - 메모 생성 시 빈 본문으로 맨 뒤에 추가한다. 이동·삭제 시 순서를 다시 매긴다. 섹션 수정과 순서 변경은 한 트랜잭션으로 처리한다.
-- 배치 문서(`DashboardLayout`)는 브라우저 저장소에만 둔다(4절 `dashboard:layout`). 기기마다 위젯 구성·위치·위젯 설정(`config`: 시간표 학기, eclass 과목 연결, 식단 학사 등)이 따로이며 서버에 올리지 않는다. 형식이 맞지 않는 저장값은 버리고 기본 배치를 쓴다.
+- 배치 문서(`DashboardLayout`)는 브라우저 저장소에만 둔다(4절 `dashboard:layout:<accountId>`). 계정별·기기별로 위젯 구성·위치·위젯 설정(`config`: 시간표 학기, eclass 과목 연결, 식단 학사 등)이 따로이며 서버에 올리지 않는다. 형식이 맞지 않는 저장값은 버리고 기본 배치를 쓴다.
 - 학기 묶음은 API·웹 클라이언트에서 `Timetable { semester, entries }`로 다룬다. 서버의 학기별 GET/PUT 본문은 `TimetableEntry[]`이며 학기는 경로에 있다.
 - **가정:** 학기는 `{연도}-{1|2|summer|winter}`(예: `2026-2`)로 정규화한다. FOR-S 원래 코드·교시·분반·복수 요일의 변환 가능성은 확인하지 않았다. 실패한 수집을 빈 시간표로 저장하지 않는다.
-- 사용자 1명이므로 사용자·계정 테이블, 소유자 FK, 별도 과목 마스터 테이블을 만들지 않는다. 시간표의 `course` 이름과 eclass `Course.id`를 같은 과목이라고 자동 연결하지 않는다.
-- 캘린더 이벤트·eclass 원문·학교 로그인 정보·OAuth 토큰은 SQLite에 저장하지 않는다.
+- 별도 과목 마스터 테이블은 만들지 않는다. 시간표의 `course` 이름과 eclass `Course.id`를 같은 과목이라고 자동 연결하지 않는다.
+- 캘린더 이벤트·eclass 원문·학교 로그인 정보는 SQLite에 저장하지 않는다.
 
 ### 위젯 배치의 하위 엔티티
 
@@ -56,16 +60,21 @@ Google Calendar 연동은 배포 후 추가한다. OAuth 자격 증명은 서버
 | 키 | 값 | 원본·용도 |
 |---|---|---|
 | `dashboard:settings` | `Settings { weatherLocation: GeoLocation \| null }` | 기기별 날씨 좌표(권한을 받은 현재 위치 또는 수동 입력). 서버에 올리지 않는다. 예전 `calendarViews`가 있으면 해당 달력 위젯의 `config.view`(`'month'`/`'agenda'`)로 옮기고, 새 배치 저장이 성공한 뒤에만 지운다. |
+| `dashboard:account` | `Account { id: number, email: string } \| null` | 마지막으로 확인한 로그인 계정. 오프라인 표시용이며 서버 인증을 대신하지 않는다. |
 | `dashboard:cache:links` | `Cached<Link[]>` | 서버 링크 목록. 오프라인 시작화면에서도 사용한다. |
 | `dashboard:cache:memo` | `Cached<MemoSection[]>` | 서버 메모 목록. 오프라인에는 마지막 저장본을 읽는다. |
 | `dashboard:cache:todos` | `Cached<Todo[]>` | 서버 할 일 목록(`GET /api/todos`, id 순). 할 일 위젯이 먼저 표시하고 기기 사이 공유는 서버가 기준이다. |
-| `dashboard:layout` | `DashboardLayout` | 이 기기의 대시보드 배치와 위젯 설정. 서버에 올리지 않는다. 예전 서버 배치 캐시(`dashboard:cache:layout`)가 있으면 이전하며, 새 저장에 성공한 뒤에만 유효한 원본을 지운다. |
+| `dashboard:layout:<accountId>` | `DashboardLayout` | 이 계정·기기의 대시보드 배치와 위젯 설정. 서버에 올리지 않는다. 로그아웃·계정 전환에도 보존한다. |
+| `dashboard:layout` | `DashboardLayout` | 계정 도입 전 기기 배치. 그 기기에서 처음 로그인한 계정의 배치로 이전한다. 기존 계정 배치는 덮어쓰지 않으며, 계정 배치가 이미 있거나 저장에 성공했을 때만 원본을 지운다. 저장 실패 시 원본을 유지한다. 예전 서버 배치 캐시(`dashboard:cache:layout`)도 먼저 이 키로 이전한다. |
+| `dashboard:cache:calendar` | `Cached<CalendarEvent[]>` | 로그인한 계정의 Google Calendar `primary` 일정. |
 | `dashboard:cache:timetable:<semester>` | `Cached<Timetable>` | 학기별 서버 시간표. 다른 학기 위젯의 데이터·오류·갱신 시각과 분리한다. |
 | `dashboard:cache:weather` | `Cached<Weather>` | Open-Meteo 직접 조회. 위치를 바꾸면 이전 위치 캐시는 초기화한다. |
 | `dashboard:cache:weatherOrigin` | `GeoLocation \| null` | 날씨 캐시의 좌표와 설정이 일치하는지 확인한다. |
 | `dashboard:cache:meals:<dorm>` | `Cached<DormMenu>` | `kb`·`sunglim`·`surim`별 이번 주 식단. 각 생활관의 데이터·오류·갱신 시각을 별도로 보존한다. |
 
 `Todo`는 3절의 기존 서버 엔티티를 그대로 캐시하며 브라우저 전용 엔티티를 따로 두지 않는다. 할 일 위젯은 추가(`POST`), 완료 전환(`PATCH`), 삭제(`DELETE`)를 서버에 먼저 반영하고 성공한 뒤 `todos` 캐시를 다시 받는다.
+
+계정이 바뀌거나 로그아웃·401 응답이 발생하면 계정 캐시(`links`·`memo`·`todos`·`calendar`·`timetable`·`timetable:*`)를 지운다. 아직 메모리에 등록되지 않은 학기 키도 삭제하고, 초기화 전에 시작한 갱신은 이후 계정 캐시에 결과나 오류를 쓰지 않는다. 날씨·식단·설정·계정별 배치는 유지한다. 네트워크 실패로 로그인 상태를 확인할 수 없을 때는 저장된 계정과 캐시를 유지한다.
 
 기존 단일 시간표·식단 캐시는 그 값의 학기·생활관 키로 이전한다. 저장 실패 시 유효한 원본은 남겨 재시도할 수 있게 한다. 자동 갱신은 현재 배치에 설정된 대상과 화면에 마운트된 위젯의 대상을 합쳐 중복을 제거한다. 아직 배치를 저장하지 않은 기본 위젯과 최초 조회가 실패한 대상도 재시도한다.
 
@@ -115,18 +124,20 @@ Google Calendar 연동은 배포 후 추가한다. OAuth 자격 증명은 서버
 | 값 | 허용 위치·읽기 방법 | 금지 위치 |
 |---|---|---|
 | 기존 `DEPLOY_API_KEY` | 서버 프로세스가 환경변수로 읽음 | 코드·문서의 실제 값, 커밋, 로그, 브라우저, DB |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | 서버 환경변수로 주입(운영자가 ser8의 `server.env`에 설정) | 저장소의 실제 값, SQLite `oauth_tokens`, 브라우저, API 응답·로그 |
-| `GOOGLE_CALENDAR_ICS_URL` | 서버 환경변수(`server.env`). 주소 자체가 비밀이므로 저장소·로그·응답에 넣지 않음 | 저장소의 실제 값, SQLite, 브라우저, API 응답·로그 |
-| Google access token | 서버 메모리에서만 사용 | 파일·DB·브라우저·로그 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 서버 환경변수로 주입(운영자가 ser8의 `server.env`에 설정) | 저장소의 실제 값, SQLite, 브라우저 저장소, API 응답·로그 |
+| `DASHBOARD_TOKEN_KEY` | 서버 환경변수. base64로 인코딩한 32바이트 AES-256-GCM 키 | 저장소의 실제 값, SQLite, 브라우저, API 응답·로그 |
+| Google refresh token | SQLite `google_tokens.refresh_token`의 계정별 암호문만 영속 저장 | 평문 파일·DB, 브라우저, API 응답·로그 |
+| 세션 쿠키 | 브라우저의 `__Host-dashboard_session`(`Secure`·`HttpOnly`·`SameSite=Lax`, `Path=/`). DB에는 SHA-256 해시만 저장 | 쿠키 원문의 파일·DB·로그, 브라우저 로컬 저장소 |
+| Google access token | 계정별 서버 메모리에서만 사용 | 파일·DB·브라우저·로그 |
 | eclass·FOR-S 세션 | Firefox가 관리하는 로그인 세션을 요청에 사용. 앱이 쿠키 값을 추출·직접 보관하지 않음 | 서버 전송, 프로젝트 파일, 앱 캐시·DB·로그 |
 | 학교 비밀번호·복구키 | 프로젝트가 입력·보관하지 않음. Vaultwarden/Bitwarden을 사용 | 프로젝트의 모든 저장소 |
 
-**설계 선택:** Google 최초 사용자 동의·refresh token 발급은 운영자가 별도 절차에서 수행하고 서버 환경에 주입한다. 프로젝트에는 OAuth 토큰을 저장하는 connect/callback API를 설계하지 않는다. 만료 access token 갱신은 메모리에서만 처리하고, refresh token이 폐기·교체되면 운영자가 환경변수를 갱신한다. 동의 화면 상태·만료 정책·필요한 읽기 전용 scope는 실제 Google 설정에서 확인해야 한다.
+**설계 선택:** Google 로그인은 state·PKCE를 사용하는 `/api/auth/login`·`/api/auth/callback`에서 처리한다. 로그인 범위는 `openid email https://www.googleapis.com/auth/calendar.events.readonly`이며, 캘린더 권한 없이도 로그인할 수 있다. refresh token 만료·폐기 또는 암호화 키 교체로 캘린더를 읽지 못하면 위젯의 'Google 캘린더 연결'에서 다시 동의한다. OAuth 앱이 테스트 상태이면 refresh token이 7일 뒤 만료될 수 있다. 쿠키 원문·OAuth 코드·토큰·상위 응답 본문은 로그에 남기지 않는다.
 
 `DASHBOARD_DB`(DB 경로), `DASHBOARD_WEB_DIR`(정적 파일 경로), `DEPLOY_BASE_URL`(기존 상위 API 주소)은 비밀값이 아니다. 실제 비밀값이 든 `.env`나 발급 스크립트를 저장소에 만들지 않는다.
 
 ## 7. 남은 확인 사항
 
 - FOR-S 시간표의 학기 코드·교시·세션 사용 가능성, eclass의 위 후보 필드·조회 부작용은 로그인 후 확인 전까지 미확인이다.
-- 서버 인증과 tailnet 허용 기기 범위는 배포 전에 결정해야 한다. 개인 메모·일정·시간표의 로컬 캐시와 SQLite는 별도 암호화를 제공하는 보관함이 아니므로 OS·브라우저 프로필 접근 통제에 의존한다.
-- Google 연동은 배포 후에 추가하며 실제 접근 정책은 배포 전에 확인해야 한다.
+- 앱 인증은 Google 로그인과 세션 쿠키로 처리하며 tailnet 허용 기기 범위는 별도로 확인한다. 개인 메모·일정·시간표의 로컬 캐시와 SQLite는 별도 암호화를 제공하는 보관함이 아니므로 OS·브라우저 프로필 접근 통제에 의존한다.
+- 배포 전 Google 웹 클라이언트의 redirect URI·읽기 전용 범위·테스트 사용자를 설정한다. 최초 마이그레이션 전에 DB를 백업하고 기존 자료를 가져갈 소유자가 가장 먼저 로그인해야 한다.

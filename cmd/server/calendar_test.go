@@ -1,54 +1,47 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
-func resetGoogleToken() {
-	googleToken.mu.Lock()
-	googleToken.value = ""
-	googleToken.expires = time.Time{}
-	googleToken.mu.Unlock()
+func calendarSession(t *testing.T, s *server, sub, refresh string) http.Handler {
+	t.Helper()
+	token, err := s.signIn(context.Background(), sub, sub+"@example.com", googleTokenResponse{RefreshToken: refresh, Scope: calendarScope}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return withSession(s.routes(), token)
 }
 
-func setCalendarEnv(t *testing.T, tokenURL, baseURL string) {
+func setCalendarEnv(t *testing.T, tokenURL, baseURL string) http.Handler {
 	t.Helper()
-	resetGoogleToken()
-	t.Cleanup(resetGoogleToken)
-	t.Setenv("GOOGLE_CLIENT_ID", "cid")
-	t.Setenv("GOOGLE_CLIENT_SECRET", "csecret")
-	t.Setenv("GOOGLE_REFRESH_TOKEN", "rtoken")
 	t.Setenv("GOOGLE_TOKEN_URL", tokenURL)
 	t.Setenv("GOOGLE_CALENDAR_BASE_URL", baseURL)
+	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	return calendarSession(t, s, "sub-a", "rtoken")
 }
 
-func getCalendar(query string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodGet, "/api/calendar/events"+query, nil)
-	rec := httptest.NewRecorder()
-	listCalendarEvents(rec, req)
-	return rec
+func getCalendar(h http.Handler, query string) *httptest.ResponseRecorder {
+	return do(h, http.MethodGet, "/api/calendar/events"+query, "")
 }
 
-func TestCalendarNotConfigured(t *testing.T) {
-	resetGoogleToken()
-	t.Setenv("GOOGLE_CLIENT_ID", "")
-	t.Setenv("GOOGLE_CLIENT_SECRET", "")
-	t.Setenv("GOOGLE_REFRESH_TOKEN", "")
-	t.Setenv("GOOGLE_CALENDAR_ICS_URL", "")
-	if rec := getCalendar(""); rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503", rec.Code)
-	}
+func TestCalendarNotConnected(t *testing.T) {
+	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	expect(t, getCalendar(h, ""), http.StatusForbidden)
 }
 
 func TestCalendarInvalidDays(t *testing.T) {
+	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	for _, q := range []string{"?days=0", "?days=61", "?days=abc"} {
-		if rec := getCalendar(q); rec.Code != http.StatusBadRequest {
+		if rec := getCalendar(h, q); rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s: status = %d, want 400", q, rec.Code)
 		}
 	}
@@ -84,11 +77,11 @@ func TestCalendarEventsMappingAndTokenReuse(t *testing.T) {
 		]}`))
 	}))
 	defer cal.Close()
-	setCalendarEnv(t, token.URL, cal.URL)
+	h := setCalendarEnv(t, token.URL, cal.URL)
 
 	var events []CalendarEvent
 	for range 2 {
-		rec := getCalendar("?days=7")
+		rec := getCalendar(h, "?days=7")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", rec.Code)
 		}
@@ -137,8 +130,8 @@ func TestCalendarEmptyIsArray(t *testing.T) {
 		_, _ = w.Write([]byte(`{"items":[]}`))
 	}))
 	defer cal.Close()
-	setCalendarEnv(t, token.URL, cal.URL)
-	rec := getCalendar("")
+	h := setCalendarEnv(t, token.URL, cal.URL)
+	rec := getCalendar(h, "")
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Fatalf("status = %d body = %q, want 200 []", rec.Code, rec.Body.String())
 	}
@@ -153,8 +146,8 @@ func TestCalendarUpstreamErrorDoesNotExposeResponse(t *testing.T) {
 		http.Error(w, "private upstream detail", http.StatusInternalServerError)
 	}))
 	defer cal.Close()
-	setCalendarEnv(t, token.URL, cal.URL)
-	rec := getCalendar("")
+	h := setCalendarEnv(t, token.URL, cal.URL)
+	rec := getCalendar(h, "")
 	if rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "private upstream detail") {
 		t.Fatalf("status = %d body = %q", rec.Code, rec.Body.String())
 	}
@@ -208,5 +201,120 @@ func TestEventLessSeoulDayAndInstant(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCalendarAccountTokensAreIsolated(t *testing.T) {
+	var callsA, callsB atomic.Int32
+	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		switch r.Form.Get("refresh_token") {
+		case "refresh-a":
+			callsA.Add(1)
+			writeJSON(w, 200, googleTokenResponse{AccessToken: "access-a", ExpiresIn: 3600})
+		case "refresh-b":
+			callsB.Add(1)
+			writeJSON(w, 200, googleTokenResponse{AccessToken: "access-b", ExpiresIn: 3600})
+		default:
+			http.Error(w, "wrong account", 400)
+		}
+	}))
+	defer token.Close()
+	cal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer access-")
+		_, _ = w.Write([]byte(`{"items":[{"id":"` + id + `","start":{"date":"2026-11-16"},"end":{"date":"2026-11-17"}}]}`))
+	}))
+	defer cal.Close()
+	t.Setenv("GOOGLE_TOKEN_URL", token.URL)
+	t.Setenv("GOOGLE_CALENDAR_BASE_URL", cal.URL)
+	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	a, b := calendarSession(t, s, "sub-a", "refresh-a"), calendarSession(t, s, "sub-b", "refresh-b")
+	for _, tc := range []struct {
+		h  http.Handler
+		id string
+	}{{a, "a"}, {a, "a"}, {b, "b"}} {
+		rec := getCalendar(tc.h, "")
+		expect(t, rec, 200)
+		if !strings.Contains(rec.Body.String(), `"id":"`+tc.id+`"`) {
+			t.Fatal("calendar account mismatch")
+		}
+	}
+	if callsA.Load() != 1 || callsB.Load() != 1 {
+		t.Fatal("tokens were not cached separately")
+	}
+}
+
+func TestCalendarRefreshFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		status     int
+		body       string
+		want, rows int
+	}{
+		{"invalid grant", 400, `{"error":"invalid_grant"}`, 403, 0},
+		{"unauthorized grant", 401, `{"error":"invalid_grant"}`, 403, 0},
+		{"upstream", 500, "private upstream detail", 502, 1},
+		{"other bad request", 400, `{"error":"other"}`, 502, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer token.Close()
+			t.Setenv("GOOGLE_TOKEN_URL", token.URL)
+			s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+			h := calendarSession(t, s, "sub-a", "refresh-a")
+			rec := getCalendar(h, "")
+			expect(t, rec, tc.want)
+			if strings.Contains(rec.Body.String(), "private upstream detail") {
+				t.Fatal("upstream detail leaked")
+			}
+			var count int
+			if err := s.db.QueryRow(`SELECT COUNT(*) FROM google_tokens`).Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			if count != tc.rows {
+				t.Fatalf("token rows = %d, want %d", count, tc.rows)
+			}
+		})
+	}
+}
+
+func TestCalendarUnreadableTokenDisconnects(t *testing.T) {
+	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	h := calendarSession(t, s, "sub-a", "refresh-a")
+	if _, err := s.db.Exec(`UPDATE google_tokens SET refresh_token = ?`, s.auth.seal(999, "refresh-a")); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, getCalendar(h, ""), 403)
+	var count int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM google_tokens`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatal("unreadable token retained")
+	}
+}
+
+func TestCalendarUnauthorizedDropsAccessToken(t *testing.T) {
+	var calls atomic.Int32
+	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		writeJSON(w, 200, googleTokenResponse{AccessToken: "access-a", ExpiresIn: 3600})
+	}))
+	defer token.Close()
+	cal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "private upstream detail", 401) }))
+	defer cal.Close()
+	h := setCalendarEnv(t, token.URL, cal.URL)
+	for range 2 {
+		rec := getCalendar(h, "")
+		expect(t, rec, 502)
+		if strings.Contains(rec.Body.String(), "private upstream detail") {
+			t.Fatal("upstream detail leaked")
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatal("unauthorized access token was reused")
 	}
 }

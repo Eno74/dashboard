@@ -7,10 +7,10 @@
 | 항목 | 확인한 현재 상태 / 설계와의 구분 |
 |---|---|
 | 서버 | `main.go`에 Todo, 링크, 메모, 시간표, 일정, 식단과 채팅 라우트가 있다. `net/http`, 단일 `package main`, 고정 바인드 `100.88.225.5:8090`이다. |
-| 영속화 | Todo, 링크, 메모와 시간표는 embed된 `schema.sql`을 적용한 SQLite에 저장한다. 대시보드 배치는 기기별 브라우저 저장소에 둔다. DB 경로는 `DASHBOARD_DB`, 기본값은 작업 디렉터리의 `dashboard.db`다. |
+| 영속화 | Todo, 링크, 메모와 시간표는 계정별로 embed된 `schema.sql`을 적용한 SQLite에 저장한다. 대시보드 배치는 계정별·기기별 브라우저 저장소에 둔다. DB 경로는 `DASHBOARD_DB`, 기본값은 작업 디렉터리의 `dashboard.db`다. |
 | 웹 | 일반 홈페이지의 시작화면과 대시보드가 브라우저 캐시를 사용한다. 학교 연동은 아직 검증되지 않았다. |
 | 스택 | Vite·React·react-grid-layout·TypeScript·Vitest와 Go SQLite 드라이버를 사용한다. |
-| 운영 | `scripts/deploy.ps1`로 ser8에 배포한다('배포' 절). 접근 통제는 tailnet ACL에 맡긴다(6절). |
+| 운영 | `scripts/deploy.ps1`로 ser8에 배포한다('배포' 절). 네트워크 접근은 tailnet ACL, 계정 자료 접근은 Google 로그인과 세션 쿠키로 통제한다(6절). |
 
 ## 2. 책임과 의존 방향
 
@@ -28,7 +28,7 @@ flowchart LR
 - WebGL2는 탭이 숨겨지면 정지하며 동작 줄이기 설정을 따른다. 일반 웹페이지는 Firefox 기본 검색엔진 API에 접근할 수 없다.
 - 대시보드에서 시작화면으로 복귀할 때 검색바의 최종 도착 좌표·크기를 다음 화면의 첫 애니메이션 프레임에 전달한다. 새로고침으로 진입 좌표가 사라지거나 화면 크기가 바뀌어도, 새 시작화면의 실제 배치로 연속해서 이동한다.
 - eclass 자료 수집·FOR-S 서버 직접 연동은 미구현이다. 시간표의 eclass 강의실 이동만 사용자의 브라우저 새 탭으로 제공한다. 비밀번호·쿠키를 추출하거나 서버로 전송하지 않는다.
-- Google Calendar 연동은 서비스 배포 후 추가한다.
+- Google Calendar는 로그인한 계정의 `primary`를 읽기 전용으로 조회한다.
 
 자체 서버의 메모·링크 저장과 FOR-S 결과 저장은 허용한다. **외부 시스템에 대한 조회 전용**이라는 제한과 구분한다.
 
@@ -48,16 +48,20 @@ flowchart LR
 
 DB를 사용하는 핸들러는 `*server`의 메서드로 만들고 DB·설정을 주입한다. 흐름은 핸들러의 입력 해석 → 리소스별 처리 → SQL 또는 외부 API다. 단순 CRUD를 위한 별도 서비스·저장소 인터페이스 계층은 만들지 않는다. 공유 로직이 실제로 필요해질 때만 분리한다.
 
-SQLite 스키마에 `oauth_tokens`는 포함하지 않는다. DB·상위 API가 꺼져도 다른 리소스의 요청을 불필요하게 묶어 실패시키지 않는다. 핸들러 검증은 `httptest`로 하며 ser8 전용 서버를 `go run`으로 실행하지 않는다.
+DB·상위 API가 꺼져도 다른 리소스의 요청을 불필요하게 묶어 실패시키지 않는다. 핸들러 검증은 `httptest`로 하며 ser8 전용 서버를 `go run`으로 실행하지 않는다.
 
 ## 4. API: 현재 구현과 설계의 구분
 
 ### 구현된 서버 API
 
-Todo, 링크, 메모와 시간표는 SQLite를 사용한다. 대시보드 배치 API는 없다(배치는 기기별 브라우저 저장소). 채팅은 기존 기능으로 보존한다.
+Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수정은 세션의 계정으로 한정한다. 이 리소스와 캘린더·`/api/auth/me`는 유효한 세션이 없으면 401 `login required`를 반환한다. 다른 계정의 Todo·메모 ID는 404로 처리한다. 대시보드 배치 API는 없다(배치는 계정별·기기별 브라우저 저장소). 식단·채팅·제거된 `/api/layout`은 로그인 없이 기존 동작을 유지한다.
 
 | 메서드 | 경로 | 요청 | 응답 |
 |---|---|---|---|
+| GET | `/api/auth/login` | 없음 | state·PKCE 쿠키 설정 후 Google 동의 화면으로 303 이동 |
+| GET | `/api/auth/callback` | `code`, `state` 또는 `error` | OAuth 쿠키 삭제, 성공 시 세션 쿠키 설정. `/?login=ok#/dashboard`·`/?login=denied#/dashboard`·`/?login=failed#/dashboard`로 303 이동 |
+| GET | `/api/auth/me` | 세션 쿠키 | 200 `Account { id, email }`, 세션 없음·만료 시 401 |
+| POST | `/api/auth/logout` | 세션 쿠키(선택) | 세션 삭제·쿠키 만료 후 204. 세션이 없어도 204 |
 | GET | `/api/todos` | 없음 | 200 `Todo[]` |
 | POST | `/api/todos` | `{title, done?}` (`id`는 서버가 발급) | 201 `Todo` |
 | PATCH | `/api/todos/{id}` | `{title?, done?}` | 200 `Todo` |
@@ -71,7 +75,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용한다. 대시보드 배치
 | GET | `/api/timetable` | 없음 | 200 `string[]`, 저장된 수업이 있는 학기 목록을 최신 학기부터 반환. 내용은 변경하지 않음 |
 | GET | `/api/timetable/{semester}` | 없음 | 200 `TimetableEntry[]`, 미저장 학기도 빈 배열 |
 | PUT | `/api/timetable/{semester}` | `TimetableEntry[]` | 204, 해당 학기만 전체 교체 |
-| GET | `/api/calendar/events?days=14` | `days` 1~60(기본 14) | 200 `CalendarEvent[]`, 서울 날짜별 종일 일정 우선·시간 일정은 실제 시작 시각 순. 반복 일정은 인스턴스로 펼침. 미설정 503, 상위 실패 502, `days` 오류 400 |
+| GET | `/api/calendar/events?days=14` | `days` 1~60(기본 14), 세션 쿠키 | 200 `CalendarEvent[]`, 해당 계정의 `primary` 캘린더를 서울 날짜별 종일 일정 우선·시간 일정은 실제 시작 시각 순으로 반환. 반복 일정은 인스턴스로 펼침. 캘린더 미연결·권한 만료 403, 상위 실패 502, `days` 오류 400 |
 | GET | `/api/meals?dorm=kb` | `dorm`은 `kb`·`sunglim`·`surim`(기본 `kb`) | 200 `DormMenu`, 생활관 사이트(`/livng/dining/?foodtype=`)의 이번 주 식단. 서버가 학사별로 30분 캐시한다. `dorm` 오류 400, 상위 실패·구조 변경(식단 행 없음) 502 |
 | POST | `/api/chat` | `{messages: [{role, content}], reasoning_effort?}` | 200 `{reply}` |
 
@@ -82,7 +86,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용한다. 대시보드 배치
 - `GET /api/timetable` 목록에서 고르는 동작은 브라우저의 표시 학기만 바꾸며, 시간표를 PUT하거나 재가져오지 않는다. 현재 스키마는 미저장 학기와 빈 학기를 구분하지 않으므로 수업을 모두 지운 학기는 목록에서 빠진다.
 - JSON 성공 응답은 `Content-Type: application/json`과 `json.NewEncoder`를 사용한다. 오류는 `http.Error`로 입력 400, 리소스 없음 404, 상위 실패 502를 반환한다.
 - 외부 응답 원문을 클라이언트나 로그에 전달하지 않는다. 로그에는 비밀값·개인정보를 제거한 진단 정보만 남긴다.
-- Google connect/callback·토큰 조회/저장 API, eclass 제출·발송 API, Calendar 쓰기 API는 이 설계에 없다.
+- 인증 응답 4개는 `Cache-Control: no-store`다. 토큰 조회·저장용 공개 API, eclass 제출·발송 API, Calendar 쓰기 API는 제공하지 않는다.
 
 ## 5. ser8·외부 연동 장애
 
@@ -102,26 +106,29 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용한다. 대시보드 배치
 
 - 서버와 홈페이지는 같은 출처를 사용한다. 학교 사이트는 CORS 및 세션 정책을 별도 확인해야 한다.
 - 개인 데이터는 브라우저 저장소와 SQLite에 저장되므로 OS·브라우저 프로필 접근 통제에 의존한다.
-- 접속은 `tailscale serve` HTTPS(`https://ser8.tail2ba958.ts.net`)로 운영 중이다. 고정 바인드 `100.88.225.5:8090`과 serve 구성은 서로 의존하므로 함께 확인하고 임의로 바꾸지 않는다.
+- 접속 경로는 두 가지다. 공개 주소 `https://dash.eno74.party`는 Cloudflare Tunnel `ser8-dashboard`가 `http://100.88.225.5:8090`으로 연결하며, 앞에 Cloudflare Access(허용: eno.tetris@gmail.com)를 둔다. 터널은 ser8 `dashboard` 사용자의 `systemctl --user` 서비스 `cloudflared`(linger 켬, 토큰은 `~/.config/cloudflared/tunnel.env`)로 돈다. tailnet 전용 주소 `https://ser8.tail2ba958.ts.net`은 `tailscale serve`로 연결한다. Google redirect URI는 공개 주소 하나이므로 로그인은 `dash.eno74.party`에서 한다. 고정 바인드 `100.88.225.5:8090`과 serve·터널 구성은 서로 의존하므로 함께 확인하고 임의로 바꾸지 않는다.
 
 | 환경변수 | 상태·역할 |
 |---|---|
 | `DEPLOY_API_KEY`, `DEPLOY_BASE_URL` | 현재 `chat.go`에서 읽음. API 키는 필수, base URL은 선택 |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | `calendar.go`에서 읽음. 하나라도 비면 `/api/calendar/events`는 503 |
-| `GOOGLE_CALENDAR_ICS_URL` | 구글 캘린더 "iCal 형식의 비공개 주소"(https, 비밀값, 읽기 전용). Google 자격 증명 셋이 모두 없을 때만 사용. 둘 다 없으면 503 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 필수. Google 웹 애플리케이션 OAuth 클라이언트 자격 증명 |
+| `GOOGLE_REDIRECT_URL` | 필수. HTTPS·호스트·`/api/auth/callback` 경로가 필요. 예: `https://dash.eno74.party/api/auth/callback` |
+| `DASHBOARD_TOKEN_KEY` | 필수. `openssl rand -base64 32`로 생성한 32바이트 키의 base64 값. 계정별 refresh token을 AES-256-GCM으로 암호화 |
 | `DASHBOARD_DB` | SQLite 파일 경로. 비어 있으면 작업 디렉터리의 `dashboard.db` |
 | `DASHBOARD_WEB_DIR` | 정적 웹 빌드 경로. 비어 있으면 `web/dist` |
 | `DORM_MEAL_BASE_URL` | 생활관 사이트 주소 재정의(테스트용). 비어 있으면 `https://housing.seoultech.ac.kr` |
 
-Google Calendar는 읽기 전용(`calendar.readonly`)이다. 서버가 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`·`GOOGLE_REFRESH_TOKEN`으로 access token을 받아 메모리에만 두고 `primary` 캘린더를 조회한다. Google Cloud 없이 쓰려면 `GOOGLE_CALENDAR_ICS_URL`로 비공개 iCal 주소를 읽는다(`ical.go`: 반복 일정 펼치기, 응답·주소는 로그·응답에 남기지 않음). 테스트용 주소 재정의는 `GOOGLE_TOKEN_URL`(기본 `https://oauth2.googleapis.com/token`)과 `GOOGLE_CALENDAR_BASE_URL`(기본 `https://www.googleapis.com/calendar/v3`)이다.
+Google 인증 환경변수 4개가 없거나 형식이 잘못되면 DB를 열기 전에 서버 시작을 중단하며 오류에는 변수 이름만 표시한다. Google Calendar는 읽기 전용(`https://www.googleapis.com/auth/calendar.events.readonly`)이다. 서버는 SQLite의 계정별 암호화 refresh token으로 access token을 발급받아 계정별 메모리에만 두고 `primary`를 조회한다. refresh token이 없거나 복호화할 수 없거나 `invalid_grant`이면 해당 토큰 행을 삭제하고 403을 반환한다. 다른 상위 실패는 502이며 기존 토큰을 유지한다. 테스트용 주소 재정의는 `GOOGLE_AUTH_URL`(기본 `https://accounts.google.com/o/oauth2/v2/auth`), `GOOGLE_TOKEN_URL`(기본 `https://oauth2.googleapis.com/token`), `GOOGLE_USERINFO_URL`(기본 `https://openidconnect.googleapis.com/v1/userinfo`), `GOOGLE_CALENDAR_BASE_URL`(기본 `https://www.googleapis.com/calendar/v3`)이다.
 
-현재 코드에는 애플리케이션 인증·인가 미들웨어가 없다. 2026-11-15 검토 결과, 본인 tailnet 기기만 접근하는 동안에는 앱 자체 인증을 두지 않고 tailnet ACL로 접근을 통제하기로 했다. Tailscale IP 바인드 자체는 사용자 인증을 대신하지 않으므로 이 결정은 ACL이 8090(과 HTTPS를 열 경우 443)을 본인 기기에만 허용한다는 전제에 의존한다. tailnet을 다른 사람과 공유하거나 노드를 추가로 공유하게 되면 인증을 다시 검토한다. 웹 클라이언트에 공통 비밀 키를 내장하지 않는다.
+앱 인증은 Google 로그인과 세션 쿠키로 처리한다. 시작화면의 시계·검색·날씨는 로그인 없이 동작하며 링크는 로그인한 계정의 것만 표시한다. 대시보드는 로그인 패널을 제공하고 계정 자료는 서버에서 세션으로 제한한다. 별도 로그인 허용 목록은 없으며 Google 콘솔 테스트 사용자(게시 후에는 모든 계정)가 로그인할 수 있다. 로그인은 state·PKCE와 확인된 이메일을 사용한다. 세션 쿠키는 `__Host-dashboard_session`, OAuth 임시 쿠키는 `__Host-dashboard_oauth`이며 둘 다 `Secure`·`HttpOnly`·`SameSite=Lax`·`Path=/`, Domain 없음으로 설정·삭제한다. 세션은 30일, OAuth 쿠키는 10분이며 세션은 15일 미만 남았을 때 연장한다. DB에는 세션 쿠키의 SHA-256 해시만 저장한다. 쓰기 요청은 기존 동일 출처 검사와 SameSite로 보호한다.
+
+네트워크 접근 경계는 tailnet ACL과 공개 주소 앞의 Cloudflare Access이며, IP 바인드 자체가 사용자 인증을 대신하지 않는다. 계정 자료가 없는 식단·채팅은 앱 로그인 없이 제공하므로 Access 정책과 ACL의 허용 범위를 확인한다. 웹 클라이언트에 공통 비밀 키를 내장하지 않는다. 계정 전환·로그아웃·401에서는 계정 캐시만 지우고 계정별·기기별 배치는 보존한다.
 
 ## 7. 새 위젯 추가 절차 — 현재 구현 계약
 
 1. `widgets/<type>`에 표시 컴포넌트를 둔다. 기존 캐시를 사용하면 source나 API를 추가하지 않는다.
 2. `widgets/registry.ts`에 `{ type, title, component, defaultSize, minSize }`를 등록한다. 시계처럼 데이터 수집이 없는 위젯은 표시 파일과 등록만으로 추가한다.
-3. 새 인스턴스에 UUID를 발급하고 `WidgetInstance`·화면 구간별 `GridItem`을 이 기기의 배치 문서(`dashboard:layout`)에 추가한다. 위젯 설정(달력 보기, 생활관, 학기, 외부 연결)은 `instance.config`에 둔다. 위젯마다 자체 캐시 복사본을 만들지 않으며 데이터 대상(학기·생활관)이 다르면 캐시 키를 분리한다.
+3. 새 인스턴스에 UUID를 발급하고 `WidgetInstance`·화면 구간별 `GridItem`을 이 계정·기기의 배치 문서(`dashboard:layout:<accountId>`)에 추가한다. 위젯 설정(달력 보기, 생활관, 학기, 외부 연결)은 `instance.config`에 둔다. 위젯마다 자체 캐시 복사본을 만들지 않으며 데이터 대상(학기·생활관)이 다르면 캐시 키를 분리한다.
 4. 새 데이터 연동이 필요한 경우에만 독립 source와 모델·캐시 키를 정의한다.
 5. 권한·외부 조회 부작용·비밀값 경계와 미수집/오래된 캐시/연동 실패/렌더링 실패를 확인한다. README 밖 의존성이 필요하면 추가 전에 묻는다.
 6. 일반 버튼은 `.pill` 계열을 명시한다. 달력·식단 탭·시간표 블록처럼 독자 모양이 필요한 버튼은 클래스를 붙이지 않고 위젯 CSS에서 꾸민다. 끌기 동작은 `usePointerDrag`로 포인터 수명주기만 공유하고 재정렬·크기 조절 판단은 위젯에 둔다.
@@ -148,6 +155,11 @@ systemd 유닛은 `WorkingDirectory=<RemoteDir>`, `ExecStart=<RemoteDir>/<Binary
 - 데이터는 `/home/vaultwarden/data`(700)에 있다. 백업은 아직 없다.
 - 가입은 첫 계정을 만든 뒤 `SIGNUPS=false`로 다시 실행해 닫았다. 초대·비밀번호 힌트·관리자 페이지(`ADMIN_TOKEN`)는 쓰지 않는다.
 
-## Google Calendar 토큰 재발급
+## Google 로그인 설정
 
-OAuth 앱이 "테스트" 상태이면 refresh token이 7일 뒤 만료되어 `/api/calendar/events`가 502를 낸다. 이때 콘솔의 Google Auth Platform > Clients에서 데스크톱 앱 클라이언트 JSON을 내려받고 `node scripts/google-calendar-auth.mjs`를 실행해 출력된 주소에서 허용하면, 스크립트가 세 변수를 ser8의 `server.env`에 ssh로 넣는다(값은 출력하지 않음). 이어서 `sudo systemctl restart dashboard`를 실행하고 내려받은 JSON은 지운다. 앱을 프로덕션으로 게시하려면 본인 소유 도메인의 홈페이지·개인정보처리방침이 필요하다.
+1. Google Cloud 콘솔에서 **웹 애플리케이션** OAuth 클라이언트를 만든다. 승인된 redirect URI는 `https://dash.eno74.party/api/auth/callback`이며 `GOOGLE_REDIRECT_URL`과 일치해야 한다.
+2. 데이터 액세스 범위에 `openid`·`email`·`https://www.googleapis.com/auth/calendar.events.readonly`를 설정한다. 앱이 테스트 상태이면 사용할 Google 계정을 테스트 사용자에 추가한다.
+3. ser8의 `server.env`에 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`·`GOOGLE_REDIRECT_URL`·`DASHBOARD_TOKEN_KEY`를 설정한다. 암호화 키는 `openssl rand -base64 32`로 생성하고 실제 값은 저장소·로그에 남기지 않는다.
+4. 첫 업데이트 전에 `dashboard.db`를 백업한다. 기존 할 일·링크·메모·시간표는 업데이트 후 처음 로그인한 계정이 가져가므로 소유자가 먼저 로그인한다.
+
+OAuth 앱이 '테스트' 상태이면 refresh token이 7일 뒤 만료될 수 있다. 이때 캘린더는 403을 반환하며 위젯의 'Google 캘린더 연결'로 다시 동의한다. 캘린더 권한 없이도 앱 로그인은 가능하다. `DASHBOARD_TOKEN_KEY`를 바꾸면 기존 토큰을 복호화할 수 없어 각 계정이 다시 연결해야 한다. 앱 게시 여부는 운영자가 결정한다.

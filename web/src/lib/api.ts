@@ -3,6 +3,7 @@
 // never read into an error or a log.
 import { isRecord } from './guards.ts';
 import type {
+  Account,
   CalendarEvent,
   Dorm,
   DormMenu,
@@ -14,6 +15,14 @@ import type {
 } from './model.ts';
 
 const TIMEOUT_MS = 10_000;
+export const LOGIN_PATH = '/api/auth/login';
+export const CALENDAR_NOT_CONNECTED = 'Google 캘린더가 연결되어 있지 않습니다.';
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
 
 /** A non-2xx answer from the server. The message is fixed text; the body is never kept. */
 export class ServerError extends Error {
@@ -52,6 +61,7 @@ async function request(path: string, init: RequestInit): Promise<Response> {
     // The kind tells apart a timeout (TimeoutError), a cancelled request (AbortError) and a network failure (TypeError).
     throw new Error(`서버에 연결할 수 없습니다. (${err instanceof Error ? err.name : 'unknown'})`);
   }
+  if (response.status === 401) unauthorizedHandler?.();
   if (!response.ok) throw new ServerError(response.status);
   return response;
 }
@@ -68,6 +78,31 @@ const BAD_SHAPE = '서버 응답의 형식이 올바르지 않습니다.';
 
 const JSON_HEADERS = { Accept: 'application/json' };
 const JSON_BODY_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' };
+
+// ---- account ----
+
+export function isAccount(value: unknown): value is Account {
+  return isRecord(value) && Number.isInteger(value.id) && typeof value.id === 'number' &&
+    value.id > 0 && typeof value.email === 'string';
+}
+
+export async function getAccount(): Promise<Account | null> {
+  let response: Response;
+  try {
+    response = await request('/api/auth/me', { headers: JSON_HEADERS });
+  } catch (error) {
+    if (error instanceof ServerError && error.status === 401) return null;
+    throw error;
+  }
+  const body = await readJson(response);
+  if (!isAccount(body)) throw new Error(BAD_SHAPE);
+  return { id: body.id, email: body.email };
+}
+
+export async function logout(): Promise<void> {
+  const response = await request('/api/auth/logout', { method: 'POST' });
+  if (response.status !== 204) throw new Error(BAD_SHAPE);
+}
 
 // ---- links ----
 
@@ -269,11 +304,16 @@ function isCalendarEvent(value: unknown): value is CalendarEvent {
   );
 }
 
-/** GET /api/calendar/events, sorted by start. Answers 503 while the server has no Google credentials. */
+/** GET /api/calendar/events, sorted by start. A 403 means this account needs to connect Calendar. */
 export async function getCalendarEvents(days = 14): Promise<CalendarEvent[]> {
-  const body = await readJson(
-    await request(`/api/calendar/events?days=${encodeURIComponent(String(days))}`, { headers: JSON_HEADERS }),
-  );
+  let response: Response;
+  try {
+    response = await request(`/api/calendar/events?days=${encodeURIComponent(String(days))}`, { headers: JSON_HEADERS });
+  } catch (error) {
+    if (error instanceof ServerError && error.status === 403) throw new Error(CALENDAR_NOT_CONNECTED);
+    throw error;
+  }
+  const body = await readJson(response);
   if (!Array.isArray(body) || !body.every(isCalendarEvent)) throw new Error(BAD_SHAPE);
   return body.map(({ id, title, start, end, allDay, location }) =>
     location === undefined ? { id, title, start, end, allDay } : { id, title, start, end, allDay, location },

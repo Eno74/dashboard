@@ -13,7 +13,8 @@ import type { CalendarEvent, CalendarView } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { usePointerDrag } from '../lib/usePointerDrag.ts';
-import { CacheStatus, LastUpdated } from './CacheStatus.tsx';
+import { LastUpdated } from './CacheStatus.tsx';
+import { CalendarStatus } from './CalendarStatus.tsx';
 import {
   dateKey,
   dayHeading,
@@ -244,7 +245,7 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
 
   return (
     <div className={`calendar-month is-${mode}${drag !== null ? ' is-dragging' : ''}`}>
-      <CacheStatus cached={cached} label="일정" />
+      <CalendarStatus cached={cached} />
       <div className="calendar-month-nav">
         <button type="button" aria-label="이전 달" onClick={() => shift(-1)}>
           ‹

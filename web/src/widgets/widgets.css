@@ -610,6 +610,13 @@
   overflow-wrap: anywhere;
 }
 
+.calendar-connect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .calendar-list {
   padding-left: 0;
   list-style: none;

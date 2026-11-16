@@ -1,18 +1,27 @@
 import { useMemo, useRef, useState } from 'react';
-import { layoutStore } from '../lib/cache.ts';
+import { layoutStoreFor } from '../lib/cache.ts';
 import { addWidget, normalizeLayout, removeWidget, removeWidgetTypes, setGrid, setWidgetConfig } from '../lib/layout.ts';
 import type { DashboardLayout, GridItem } from '../lib/model.ts';
+import type { Store } from '../lib/store.ts';
 import { useStore } from '../lib/useCached.ts';
 import { createInstance, defaultLayout, RETIRED_WIDGET_TYPES, sizeOf, type WidgetDefinition } from '../widgets/registry.ts';
 
+const emptyLayoutStore: Store<DashboardLayout | null> = {
+  key: '',
+  get: () => null,
+  set: () => false,
+  subscribe: () => () => {},
+};
+
 /**
- * The dashboard layout of this browser (docs/data-model.md, 'dashboard:layout').
- * Each device keeps its own arrangement and widget settings; the default layout
+ * The account's dashboard layout in this browser.
+ * Each account and device keeps its own arrangement and widget settings; the default layout
  * applies until something is changed. A change is written at once. When the
  * browser refuses to store it, the change still applies to this tab and
  * `unsaved` reports it.
  */
-export function useDashboardLayout() {
+export function useDashboardLayout(accountId: number | null) {
+  const layoutStore = accountId === null ? emptyLayoutStore : layoutStoreFor(accountId);
   const stored = useStore(layoutStore);
   const fallback = useMemo(defaultLayout, []);
   const [unsaved, setUnsaved] = useState(false);

@@ -17,6 +17,7 @@ export interface Store<T> {
 }
 
 const listenersByKey = new Map<string, Set<Listener>>();
+const resetsByKey = new Map<string, Set<(removed: boolean) => void>>();
 let storageEventAttached = false;
 
 function attachStorageEvent(): void {
@@ -39,6 +40,34 @@ function storage(): Storage | null {
   }
 }
 
+/** Removes persisted values and resets matching stores, even when storage is unavailable. */
+export function removeStoredValues(match: (key: string) => boolean): void {
+  const area = storage();
+  const keys = new Set([...resetsByKey.keys()].filter(match));
+  try {
+    if (area !== null) {
+      for (let index = 0; index < area.length; index += 1) {
+        const key = area.key(index);
+        if (key !== null && match(key)) keys.add(key);
+      }
+    }
+  } catch {
+    // Known stores still reset when enumerating storage is denied.
+  }
+  for (const key of keys) {
+    let removed = false;
+    try {
+      if (area !== null) {
+        area.removeItem(key);
+        removed = area.getItem(key) === null;
+      }
+    } catch {
+      // Hide an undeletable persisted value in this tab.
+    }
+    for (const reset of resetsByKey.get(key) ?? []) reset(removed);
+  }
+}
+
 /**
  * parse turns the stored JSON into a T, or returns undefined when the stored
  * value is not usable; the fallback is used then. fallback must be a constant
@@ -52,6 +81,14 @@ export function defineStore<T>(key: string, fallback: T, parse: (raw: unknown) =
 
   const listeners = new Set<Listener>();
   listenersByKey.set(key, listeners);
+  const resets = resetsByKey.get(key) ?? new Set<(removed: boolean) => void>();
+  resets.add((removed) => {
+    lastRaw = null;
+    lastValue = fallback;
+    memoryOnly = removed ? null : { value: fallback };
+    for (const listener of listeners) listener();
+  });
+  resetsByKey.set(key, resets);
 
   return {
     key,

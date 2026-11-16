@@ -14,8 +14,8 @@ type Link struct {
 	URL   string `json:"url"`
 }
 
-func (s *server) listLinks(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT title, url FROM links ORDER BY position`)
+func (s *server) listLinks(w http.ResponseWriter, r *http.Request, uid int64) {
+	rows, err := s.db.QueryContext(r.Context(), `SELECT title, url FROM links WHERE user_id = ? ORDER BY position`, uid)
 	if err != nil {
 		internalError(w, "list links", err)
 		return
@@ -51,7 +51,7 @@ func validLink(l Link) bool {
 }
 
 // replaceLinks swaps the whole list in one transaction; array order is the display order.
-func (s *server) replaceLinks(w http.ResponseWriter, r *http.Request) {
+func (s *server) replaceLinks(w http.ResponseWriter, r *http.Request, uid int64) {
 	var in []Link
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxLinksBody))
 	if err := dec.Decode(&in); err != nil || in == nil {
@@ -72,13 +72,13 @@ func (s *server) replaceLinks(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(r.Context(), `DELETE FROM links`); err != nil {
+	if _, err := tx.ExecContext(r.Context(), `DELETE FROM links WHERE user_id = ?`, uid); err != nil {
 		internalError(w, "replace links", err)
 		return
 	}
 	for i, l := range in {
 		if _, err := tx.ExecContext(r.Context(),
-			`INSERT INTO links (position, title, url) VALUES (?, ?, ?)`, i, l.Title, l.URL); err != nil {
+			`INSERT INTO links (user_id, position, title, url) VALUES (?, ?, ?, ?)`, uid, i, l.Title, l.URL); err != nil {
 			internalError(w, "replace links", err)
 			return
 		}

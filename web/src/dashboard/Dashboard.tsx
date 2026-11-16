@@ -4,10 +4,13 @@ import { calcGridColWidth, calcGridItemWHPx } from 'react-grid-layout/core';
 import { BREAKPOINTS, breakpointFor, COLS } from '../lib/layout.ts';
 import type { WidgetInstance } from '../lib/model.ts';
 import { useWidgetEntrance } from '../lib/portalTransition.ts';
+import { useActiveAccount } from '../lib/session.ts';
 import { findWidget, widgetDefinitions } from '../widgets/registry.ts';
 import { WidgetBoundary } from '../widgets/WidgetBoundary.tsx';
 import { SearchBox } from '../start/SearchBox.tsx';
 import { useDashboardLayout } from './useDashboardLayout.ts';
+import { AccountMenu } from './AccountMenu.tsx';
+import { LoginPanel } from './LoginPanel.tsx';
 import { Toast } from '../widgets/SaveStatus.tsx';
 
 const ROW_HEIGHT = 48;
@@ -15,7 +18,8 @@ const MARGIN = [12, 12] as const;
 
 // Dashboard view, opened from the start screen.
 export function Dashboard() {
-  const dashboard = useDashboardLayout();
+  const { session, account } = useActiveAccount();
+  const dashboard = useDashboardLayout(account?.id ?? null);
   const [editing, setEditing] = useState(false);
   const [toAdd, setToAdd] = useState(widgetDefinitions[0]?.type ?? '');
   const { width, containerRef, mounted } = useContainerWidth();
@@ -96,29 +100,31 @@ export function Dashboard() {
   return (
     <main className="dashboard">
       <header className="dashboard-bar">
-        <button
-          type="button"
-          className="dashboard-edit"
-          aria-pressed={editing}
-          aria-label={editing ? '편집 끝내기' : '배치 편집'}
-          title={editing ? '편집 끝내기' : '배치 편집'}
-          onClick={() => setEditing((now) => !now)}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            width="20"
-            height="20"
-            aria-hidden="true"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+        {account !== null && (
+          <button
+            type="button"
+            className="dashboard-edit"
+            aria-pressed={editing}
+            aria-label={editing ? '편집 끝내기' : '배치 편집'}
+            title={editing ? '편집 끝내기' : '배치 편집'}
+            onClick={() => setEditing((now) => !now)}
           >
-            {editing ? <path d="M5 12.5l4.5 4.5L19 7.5" /> : <path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />}
-          </svg>
-        </button>
-        {editing && (
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {editing ? <path d="M5 12.5l4.5 4.5L19 7.5" /> : <path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />}
+            </svg>
+          </button>
+        )}
+        {account !== null && editing && (
           <form
             className="dashboard-add-pill"
             onSubmit={(event) => {
@@ -136,16 +142,18 @@ export function Dashboard() {
             </select>
           </form>
         )}
+        {account !== null && <AccountMenu key={account.id} account={account} />}
       </header>
       <div className="dashboard-search">
         <SearchBox />
       </div>
-      {dashboard.unsaved && (
+      {account !== null && dashboard.unsaved && (
         <Toast alert>이 브라우저에 배치를 저장하지 못했습니다. 이 탭을 닫으면 방금 바꾼 배치가 사라집니다.</Toast>
       )}
       <div ref={containerRef}>
-        {mounted && (
+        {account === null ? <LoginPanel session={session} /> : mounted && (
           <ResponsiveGridLayout
+            key={account.id}
             width={width}
             breakpoint={breakpoint}
             breakpoints={BREAKPOINTS}

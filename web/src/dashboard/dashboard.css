@@ -16,6 +16,23 @@
   gap: .6rem;
 }
 
+.dashboard-account {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-width: 0;
+}
+
+.dashboard-account-email {
+  color: #a7b4cc;
+  font-size: .85rem;
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dashboard-edit {
   display: grid;
   place-items: center;
@@ -96,6 +113,13 @@
   pointer-events: none;
 }
 .widget-frame:hover { border-color: #e4ecff45; }
+
+.dashboard-login {
+  height: auto;
+  max-width: 30rem;
+  margin: 0 auto;
+}
+
 .widget-frame[data-type='links'] { --widget-accent: #7cc4ff; }
 .widget-frame[data-type='memo'] { --widget-accent: #ffd27a; }
 .widget-frame[data-type='timetable'] { --widget-accent: #8fe3b0; }

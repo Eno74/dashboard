@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -23,9 +25,19 @@ const (
 	calendarTokenSkew            = time.Minute
 	maxCalendarUpstreamBody      = 4 << 20
 	untitledEvent                = "(제목 없음)"
+	dateLayout                   = "2006-01-02"
 )
 
 var googleClient = &http.Client{Timeout: 15 * time.Second}
+var seoul = loadSeoul()
+
+func loadSeoul() *time.Location {
+	loc, err := time.LoadLocation("Asia/Seoul")
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
 
 // CalendarEvent is the read-only event shape served to the web client.
 // Timed events use RFC 3339; all-day events use YYYY-MM-DD with an exclusive end.
@@ -54,14 +66,41 @@ type googleEventsResponse struct {
 	} `json:"items"`
 }
 
-// googleToken caches the OAuth access token in memory only.
-var googleToken struct {
-	mu      sync.Mutex
+// accessTokens keeps each account's access token in memory only.
+type accessTokens struct {
+	mu     sync.Mutex
+	byUser map[int64]accessToken
+}
+
+type accessToken struct {
 	value   string
 	expires time.Time
 }
 
+func (c *accessTokens) get(uid int64) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	token := c.byUser[uid]
+	return token.value, token.value != "" && time.Now().Before(token.expires)
+}
+
+func (c *accessTokens) put(uid int64, value string, expires time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.byUser == nil {
+		c.byUser = make(map[int64]accessToken)
+	}
+	c.byUser[uid] = accessToken{value, expires}
+}
+
+func (c *accessTokens) drop(uid int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.byUser, uid)
+}
+
 var errCalendarUpstream = errors.New("calendar upstream failure")
+var errCalendarNotConnected = errors.New("calendar not connected")
 
 func envOr(key, fallback string) string {
 	if v := strings.TrimRight(os.Getenv(key), "/"); v != "" {
@@ -70,21 +109,29 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
-// accessToken returns a cached access token or refreshes it with the refresh token.
-func accessToken(r *http.Request, clientID, clientSecret, refreshToken string) (string, error) {
-	googleToken.mu.Lock()
-	defer googleToken.mu.Unlock()
-	if googleToken.value != "" && time.Now().Before(googleToken.expires) {
-		return googleToken.value, nil
+func (s *server) calendarAccessToken(ctx context.Context, uid int64) (string, error) {
+	if value, ok := s.tokens.get(uid); ok {
+		return value, nil
 	}
-
+	var sealed []byte
+	err := s.db.QueryRowContext(ctx, `SELECT refresh_token FROM google_tokens WHERE user_id = ?`, uid).Scan(&sealed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errCalendarNotConnected
+	}
+	if err != nil {
+		return "", errCalendarUpstream
+	}
+	refreshToken, err := s.auth.open(uid, sealed)
+	if err != nil {
+		return "", s.disconnectCalendar(ctx, uid)
+	}
 	form := url.Values{
 		"grant_type":    {"refresh_token"},
-		"client_id":     {clientID},
-		"client_secret": {clientSecret},
+		"client_id":     {s.auth.clientID},
+		"client_secret": {s.auth.clientSecret},
 		"refresh_token": {refreshToken},
 	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, envOr("GOOGLE_TOKEN_URL", defaultGoogleTokenURL), strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, envOr("GOOGLE_TOKEN_URL", defaultGoogleTokenURL), strings.NewReader(form.Encode()))
 	if err != nil {
 		return "", errCalendarUpstream
 	}
@@ -95,25 +142,34 @@ func accessToken(r *http.Request, clientID, clientSecret, refreshToken string) (
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnauthorized {
+			var failure struct {
+				Error string `json:"error"`
+			}
+			if json.NewDecoder(io.LimitReader(resp.Body, maxCalendarUpstreamBody)).Decode(&failure) == nil && failure.Error == "invalid_grant" {
+				return "", s.disconnectCalendar(ctx, uid)
+			}
+		}
 		return "", errCalendarUpstream
 	}
-	var out struct {
-		AccessToken string `json:"access_token"`
-		ExpiresIn   int64  `json:"expires_in"`
-	}
+	var out googleTokenResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxCalendarUpstreamBody)).Decode(&out); err != nil || out.AccessToken == "" {
 		return "", errCalendarUpstream
 	}
-	googleToken.value = out.AccessToken
-	googleToken.expires = time.Now().Add(time.Duration(out.ExpiresIn)*time.Second - calendarTokenSkew)
+	s.tokens.put(uid, out.AccessToken, time.Now().Add(time.Duration(out.ExpiresIn)*time.Second-calendarTokenSkew))
 	return out.AccessToken, nil
 }
 
+func (s *server) disconnectCalendar(ctx context.Context, uid int64) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM google_tokens WHERE user_id = ?`, uid); err != nil {
+		return errCalendarUpstream
+	}
+	s.tokens.drop(uid)
+	return errCalendarNotConnected
+}
+
 // listCalendarEvents serves upcoming primary-calendar events (read-only).
-// Source: the Google Calendar API when GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and
-// GOOGLE_REFRESH_TOKEN are all set (overrides: GOOGLE_TOKEN_URL, GOOGLE_CALENDAR_BASE_URL);
-// otherwise a Google Calendar secret iCal address in GOOGLE_CALENDAR_ICS_URL (see ical.go).
-func listCalendarEvents(w http.ResponseWriter, r *http.Request) {
+func (s *server) listCalendarEvents(w http.ResponseWriter, r *http.Request, uid int64) {
 	days := defaultCalendarDays
 	if v := r.URL.Query().Get("days"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -124,19 +180,11 @@ func listCalendarEvents(w http.ResponseWriter, r *http.Request) {
 		days = n
 	}
 
-	clientID := os.Getenv("GOOGLE_CLIENT_ID")
-	clientSecret := os.Getenv("GOOGLE_CLIENT_SECRET")
-	refreshToken := os.Getenv("GOOGLE_REFRESH_TOKEN")
-	if clientID == "" || clientSecret == "" || refreshToken == "" {
-		if icsURL := os.Getenv("GOOGLE_CALENDAR_ICS_URL"); icsURL != "" {
-			serveICSCalendar(w, r, icsURL, days)
-			return
-		}
-		http.Error(w, "calendar not configured", http.StatusServiceUnavailable)
+	token, err := s.calendarAccessToken(r.Context(), uid)
+	if errors.Is(err, errCalendarNotConnected) {
+		http.Error(w, "calendar not connected", http.StatusForbidden)
 		return
 	}
-
-	token, err := accessToken(r, clientID, clientSecret, refreshToken)
 	if err != nil {
 		http.Error(w, "calendar upstream error", http.StatusBadGateway)
 		return
@@ -165,9 +213,7 @@ func listCalendarEvents(w http.ResponseWriter, r *http.Request) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode == http.StatusUnauthorized {
-			googleToken.mu.Lock()
-			googleToken.value = ""
-			googleToken.mu.Unlock()
+			s.tokens.drop(uid)
 		}
 		http.Error(w, "calendar upstream error", http.StatusBadGateway)
 		return
@@ -207,13 +253,13 @@ func listCalendarEvents(w http.ResponseWriter, r *http.Request) {
 // first within a day, then timed events by start instant. Invalid starts sort
 // last and retain their input order, as do events with equivalent starts.
 func eventLess(a, b CalendarEvent) bool {
-	loc := loadICSZone("Asia/Seoul")
+	loc := seoul
 	layoutA, layoutB := time.RFC3339, time.RFC3339
 	if a.AllDay {
-		layoutA = outDateLayout
+		layoutA = dateLayout
 	}
 	if b.AllDay {
-		layoutB = outDateLayout
+		layoutB = dateLayout
 	}
 	ta, errA := time.ParseInLocation(layoutA, a.Start, loc)
 	tb, errB := time.ParseInLocation(layoutB, b.Start, loc)

@@ -1,8 +1,58 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createTodo, deleteTodo, getTimetable, getTimetableSemesters, getTodos, ServerError, updateTodo } from './api.ts';
+import {
+  CALENDAR_NOT_CONNECTED, createTodo, deleteTodo, getAccount, getCalendarEvents, getTimetable,
+  getTimetableSemesters, getTodos, logout, ServerError, setUnauthorizedHandler, updateTodo,
+} from './api.ts';
 
 afterEach(() => {
+  setUnauthorizedHandler(null);
   vi.unstubAllGlobals();
+});
+
+describe('account API', () => {
+  it('reads the account and keeps only known fields', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json({ id: 1, email: 'a@example.com', extra: 'ignored' }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await getAccount()).toEqual({ id: 1, email: 'a@example.com' });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/auth/me');
+    expect(fetchMock.mock.calls[0]?.[1]?.credentials).toBe('same-origin');
+  });
+
+  it('returns null for 401 and notifies the unauthorized handler', async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('private', { status: 401 })));
+    expect(await getAccount()).toBeNull();
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
+  it('throws on a server failure without exposing its body', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('private', { status: 500 })));
+    await expect(getAccount()).rejects.toMatchObject({ status: 500, message: '서버가 오류를 반환했습니다. (HTTP 500)' });
+  });
+
+  it.each([null, {}, { id: 0, email: 'a' }, { id: 1.5, email: 'a' }, { id: '1', email: 'a' }, { id: 1, email: null }])(
+    'rejects a malformed account %j', async (body) => {
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json(body)));
+      await expect(getAccount()).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');
+    },
+  );
+
+  it('logs out with POST and requires 204', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(logout()).resolves.toBeUndefined();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/auth/logout');
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST');
+    fetchMock.mockImplementation(async () => new Response(null, { status: 200 }));
+    await expect(logout()).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');
+  });
+
+  it('maps calendar 403 to the reconnect message', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('private', { status: 403 })));
+    await expect(getCalendarEvents()).rejects.toThrow(CALENDAR_NOT_CONNECTED);
+  });
 });
 
 describe('saved timetable catalog', () => {

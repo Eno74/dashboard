@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { memoryStorage } from '../test/memoryStorage.ts';
-import { adoptLegacyCalendarViews, layoutStore, settings, updateSettings } from './cache.ts';
+import { adoptLegacyCalendarViews, deviceLayoutStore, settings, updateSettings } from './cache.ts';
 import type { DashboardLayout } from './model.ts';
 
 const weatherLocation = { name: '서울', latitude: 37.57, longitude: 126.98 };
@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 function seed(widgets: DashboardLayout['widgets'], views: Record<string, unknown>) {
-  layoutStore.set({ version: 1, widgets, layouts: {} });
+  deviceLayoutStore.set({ version: 1, widgets, layouts: {} });
   localStorage.setItem(settings.key, JSON.stringify({ weatherLocation, calendarViews: views }));
 }
 
@@ -27,7 +27,7 @@ it('moves matching calendar preferences, preserves explicit config, and removes 
     { id: 'memo', type: 'memo', config: {} },
   ], { old: 'month', new: 'month', deleted: 'month', memo: 'month' });
   adoptLegacyCalendarViews();
-  expect(layoutStore.get()?.widgets.map(({ config }) => config)).toEqual([
+  expect(deviceLayoutStore.get()?.widgets.map(({ config }) => config)).toEqual([
     { custom: true, view: 'month' }, { view: 'agenda' }, {},
   ]);
   expect(JSON.parse(localStorage.getItem(settings.key) ?? '{}')).toEqual({ weatherLocation });
@@ -38,16 +38,16 @@ it('keeps the legacy map through repeated refused layout writes and later retrie
   seed([{ id: 'old', type: 'calendar-month', config: {} }], { old: 'month' });
   const write = localStorage.setItem.bind(localStorage);
   const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
-    if (key === layoutStore.key) throw new Error('quota');
+    if (key === deviceLayoutStore.key) throw new Error('quota');
     write(key, value);
   });
   adoptLegacyCalendarViews();
   adoptLegacyCalendarViews();
   expect(JSON.parse(localStorage.getItem(settings.key) ?? '{}').calendarViews).toEqual({ old: 'month' });
-  expect(JSON.parse(localStorage.getItem(layoutStore.key) ?? '{}').widgets[0].config).toEqual({});
+  expect(JSON.parse(localStorage.getItem(deviceLayoutStore.key) ?? '{}').widgets[0].config).toEqual({});
   spy.mockRestore();
   adoptLegacyCalendarViews();
-  expect(JSON.parse(localStorage.getItem(layoutStore.key) ?? '{}').widgets[0].config.view).toBe('month');
+  expect(JSON.parse(localStorage.getItem(deviceLayoutStore.key) ?? '{}').widgets[0].config.view).toBe('month');
   expect(JSON.parse(localStorage.getItem(settings.key) ?? '{}')).toEqual({ weatherLocation });
 });
 
@@ -60,10 +60,10 @@ it('does not overwrite a newer widget choice when legacy cleanup initially fails
   });
   adoptLegacyCalendarViews();
   expect(JSON.parse(localStorage.getItem(settings.key) ?? '{}').calendarViews).toEqual({ old: 'month' });
-  layoutStore.set({ version: 1, widgets: [{ id: 'old', type: 'calendar-month', config: { view: 'agenda' } }], layouts: {} });
+  deviceLayoutStore.set({ version: 1, widgets: [{ id: 'old', type: 'calendar-month', config: { view: 'agenda' } }], layouts: {} });
   spy.mockRestore();
   adoptLegacyCalendarViews();
-  expect(layoutStore.get()?.widgets[0]?.config.view).toBe('agenda');
+  expect(deviceLayoutStore.get()?.widgets[0]?.config.view).toBe('agenda');
   expect(JSON.parse(localStorage.getItem(settings.key) ?? '{}')).toEqual({ weatherLocation });
 });
 
@@ -71,7 +71,7 @@ it('preserves pending calendar migration data while the user changes weather set
   seed([{ id: 'old', type: 'calendar-month', config: {} }], { old: 'month' });
   const write = localStorage.setItem.bind(localStorage);
   vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
-    if (key === layoutStore.key) throw new Error('quota');
+    if (key === deviceLayoutStore.key) throw new Error('quota');
     write(key, value);
   });
   expect(updateSettings({ weatherLocation: null })).toBe(true);
@@ -81,8 +81,8 @@ it('preserves pending calendar migration data while the user changes weather set
 it('can replace malformed settings without affecting the layout', () => {
   seed([{ id: 'calendar', type: 'calendar-month', config: { view: 'month' } }], {});
   localStorage.setItem(settings.key, '{broken');
-  const before = layoutStore.get();
+  const before = deviceLayoutStore.get();
   expect(updateSettings({ weatherLocation })).toBe(true);
   expect(settings.get()).toEqual({ weatherLocation });
-  expect(layoutStore.get()).toEqual(before);
+  expect(deviceLayoutStore.get()).toEqual(before);
 });

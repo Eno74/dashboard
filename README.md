@@ -78,7 +78,7 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 | 날씨 | 브라우저 Geolocation + Open-Meteo, 장소 이름은 BigDataCloud 역지오코딩 | 현재 위치 사용 버튼으로 권한 요청. 좌표는 소수 2자리로 줄여 조회·로컬 저장, 같은 좌표로 장소 이름(키 없음)을 한 번 받아 표시하고 실패하면 '현재 위치'. 거부 시 수동 입력 가능. 위치 권한에는 HTTPS 필요 |
 | eclass·FOR-S | FOR-S HTML 로컬 파싱, eclass는 브라우저 새 탭으로 강의실 선택 요청 | 학교 세션은 사용자의 브라우저에만 있으며 시간표의 강의실 이동만 지원 |
 | 서버 | Go `net/http` (ser8, Linux, systemd) | 정적 홈페이지와 API 제공 |
-| DB | SQLite (`modernc.org/sqlite`) | 사용자 1명, 파일 하나, cgo 없이 빌드 |
+| DB | SQLite (`modernc.org/sqlite`) | 계정별 자료를 파일 하나에 저장, cgo 없이 빌드 |
 | 구글 캘린더 | 배포 후 연동 예정 | 읽기 전용으로 추가 |
 | 서버 접속 | `tailscale serve` HTTPS (`https://ser8.<tailnet>.ts.net`) | tailnet 내부 HTTPS |
 | 비밀번호 | Vaultwarden (ser8) + Bitwarden | 검증된 암호화, 오프라인 캐시, 자동완성 |
@@ -102,5 +102,6 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 - Go: `gofmt -l .`, `go vet ./...`, `go test ./...`
 - 웹: Node 22.12 이상에서 `npm --prefix web ci` 후 `npm --prefix web run compile`, `npm --prefix web test`, `npm --prefix web run lint`, `npm --prefix web run build`
 - 로컬 `dev`·`preview`는 `/api`를 ser8 HTTPS로 프록시한다. `DASHBOARD_API_PROXY`로 대상을 바꿀 수 있으며, 로컬 동일 출처 요청만 서버 출처로 변환하고 외부 출처는 그대로 거부한다.
+- 로컬에서는 Google 로그인을 완료할 수 없으므로 ser8에서 로그인한 브라우저의 세션 쿠키 값을 `web/.env.local`의 `DASHBOARD_DEV_SESSION`에 넣으면 `/api` 프록시가 사용한다. 이 파일은 커밋하지 않으며 값은 브라우저 번들에 포함되지 않는다.
 - 웹 빌드 결과는 `web/dist`다. 서버의 `DASHBOARD_WEB_DIR`로 위치를 변경할 수 있다. SQLite 경로는 `DASHBOARD_DB`로 설정하며 비우면 작업 디렉터리의 `dashboard.db`를 사용한다.
-- 현재 서버에는 앱 인증이 없으므로 tailnet ACL로 허용 기기를 확인하기 전에는 개인 데이터 서비스를 배포하지 않는다.
+- 앱 인증은 Google 로그인과 세션 쿠키를 사용한다. 로그인 없이 제공하는 식단·채팅도 있으므로 배포 전 tailnet ACL의 허용 기기를 확인한다.

@@ -28,11 +28,11 @@ func validTimetableEntry(e TimetableEntry) bool {
 }
 
 // listTimetableSemesters lists only semesters that contain saved classes.
-func (s *server) listTimetableSemesters(w http.ResponseWriter, r *http.Request) {
+func (s *server) listTimetableSemesters(w http.ResponseWriter, r *http.Request, uid int64) {
 	rows, err := s.db.QueryContext(r.Context(), `SELECT DISTINCT semester
-		FROM timetable_entries ORDER BY substr(semester, 1, 4) DESC,
+		FROM timetable_entries WHERE user_id = ? ORDER BY substr(semester, 1, 4) DESC,
 		CASE substr(semester, 6)
-			WHEN 'winter' THEN 4 WHEN '2' THEN 3 WHEN 'summer' THEN 2 ELSE 1 END DESC`)
+			WHEN 'winter' THEN 4 WHEN '2' THEN 3 WHEN 'summer' THEN 2 ELSE 1 END DESC`, uid)
 	if err != nil {
 		internalError(w, "list timetable semesters", err)
 		return
@@ -55,7 +55,7 @@ func (s *server) listTimetableSemesters(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, semesters)
 }
 
-func (s *server) getTimetable(w http.ResponseWriter, r *http.Request) {
+func (s *server) getTimetable(w http.ResponseWriter, r *http.Request, uid int64) {
 	sem := r.PathValue("semester")
 	if !semesterRe.MatchString(sem) {
 		http.Error(w, "invalid semester", http.StatusBadRequest)
@@ -63,7 +63,7 @@ func (s *server) getTimetable(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.db.QueryContext(r.Context(),
 		`SELECT course, day, start_time, end_time, room, professor
-		 FROM timetable_entries WHERE semester = ? ORDER BY id`, sem)
+		 FROM timetable_entries WHERE semester = ? AND user_id = ? ORDER BY id`, sem, uid)
 	if err != nil {
 		internalError(w, "get timetable", err)
 		return
@@ -87,7 +87,7 @@ func (s *server) getTimetable(w http.ResponseWriter, r *http.Request) {
 }
 
 // putTimetable replaces only the given semester's entries in one transaction.
-func (s *server) putTimetable(w http.ResponseWriter, r *http.Request) {
+func (s *server) putTimetable(w http.ResponseWriter, r *http.Request, uid int64) {
 	sem := r.PathValue("semester")
 	if !semesterRe.MatchString(sem) {
 		http.Error(w, "invalid semester", http.StatusBadRequest)
@@ -112,15 +112,15 @@ func (s *server) putTimetable(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(r.Context(), `DELETE FROM timetable_entries WHERE semester = ?`, sem); err != nil {
+	if _, err := tx.ExecContext(r.Context(), `DELETE FROM timetable_entries WHERE semester = ? AND user_id = ?`, sem, uid); err != nil {
 		internalError(w, "put timetable", err)
 		return
 	}
 	for _, e := range in {
 		if _, err := tx.ExecContext(r.Context(),
-			`INSERT INTO timetable_entries (semester, course, day, start_time, end_time, room, professor)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			sem, e.Course, e.Day, e.Start, e.End, e.Room, e.Professor); err != nil {
+			`INSERT INTO timetable_entries (semester, course, day, start_time, end_time, room, professor, user_id)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			sem, e.Course, e.Day, e.Start, e.End, e.Room, e.Professor, uid); err != nil {
 			internalError(w, "put timetable", err)
 			return
 		}

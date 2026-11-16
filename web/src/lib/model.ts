@@ -3,6 +3,12 @@
 
 // ---- ser8 server resources ----
 
+/** The signed-in Google account (GET /api/auth/me). `id` is the server's account id. */
+export interface Account {
+  id: number;
+  email: string;
+}
+
 /** One start-screen link. The list order is the display order. */
 export interface Link {
   title: string;

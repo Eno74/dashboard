@@ -3,18 +3,52 @@
 -- Timestamps are Unix milliseconds (UTC).
 -- IDs sent to clients (todos, memo_sections) use AUTOINCREMENT so a deleted ID is
 -- never reused while the other PC may still hold it in its cache.
+-- user_id is the last column of pre-account tables so that migrated databases
+-- (ALTER TABLE ADD COLUMN) and fresh ones have the same column order.
+-- user_id NULL marks rows created before accounts; the first account to sign in
+-- takes them.
 
-CREATE TABLE IF NOT EXISTS todos (
-  id    INTEGER PRIMARY KEY AUTOINCREMENT,
-  title TEXT    NOT NULL,
-  done  INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1))
+CREATE TABLE IF NOT EXISTS users (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  google_sub TEXT    NOT NULL UNIQUE,
+  email      TEXT    NOT NULL,
+  created_at INTEGER NOT NULL
 ) STRICT;
 
--- The whole list is replaced on save; position is the display order.
+-- token_hash: SHA-256 of the session cookie value. The cookie itself is not stored.
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash BLOB    PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
+
+-- refresh_token: AES-256-GCM nonce(12) || ciphertext, AAD 'google_tokens:<user_id>'.
+CREATE TABLE IF NOT EXISTS google_tokens (
+  user_id       INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  refresh_token BLOB    NOT NULL,
+  updated_at    INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS todos (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  title   TEXT    NOT NULL,
+  done    INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
+  user_id INTEGER REFERENCES users (id) ON DELETE CASCADE
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS todos_user ON todos (user_id);
+
+-- The whole list of an account is replaced on save; position is the display order.
+-- id is internal and not sent to clients.
 CREATE TABLE IF NOT EXISTS links (
-  position INTEGER PRIMARY KEY,
-  title    TEXT NOT NULL,
-  url      TEXT NOT NULL
+  id       INTEGER PRIMARY KEY,
+  user_id  INTEGER REFERENCES users (id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  title    TEXT    NOT NULL,
+  url      TEXT    NOT NULL,
+  UNIQUE (user_id, position)
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS memo_sections (
@@ -22,8 +56,11 @@ CREATE TABLE IF NOT EXISTS memo_sections (
   name       TEXT    NOT NULL,
   body       TEXT    NOT NULL DEFAULT '',
   position   INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  user_id    INTEGER REFERENCES users (id) ON DELETE CASCADE
 ) STRICT;
+
+CREATE INDEX IF NOT EXISTS memo_sections_user ON memo_sections (user_id);
 
 -- semester: '{year}-{term}', term is 1, 2, summer or winter (e.g. '2026-2').
 -- day: ISO weekday, 1 = Monday. start_time, end_time: 'HH:MM'.
@@ -35,8 +72,8 @@ CREATE TABLE IF NOT EXISTS timetable_entries (
   start_time TEXT    NOT NULL,
   end_time   TEXT    NOT NULL,
   room       TEXT    NOT NULL DEFAULT '',
-  professor  TEXT    NOT NULL DEFAULT ''
+  professor  TEXT    NOT NULL DEFAULT '',
+  user_id    INTEGER REFERENCES users (id) ON DELETE CASCADE
 ) STRICT;
 
-CREATE INDEX IF NOT EXISTS timetable_entries_semester ON timetable_entries (semester);
-
+CREATE INDEX IF NOT EXISTS timetable_entries_user_semester ON timetable_entries (user_id, semester);

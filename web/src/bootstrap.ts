@@ -5,6 +5,15 @@
 import { adoptLegacyCalendarViews, adoptLegacyLayout, settings } from './lib/cache.ts';
 import { registerRefreshers } from './lib/refresh.ts';
 import {
+  activeAccount,
+  canRefresh,
+  checkSession,
+  consumeLoginResult,
+  getSession,
+  subscribeSession,
+  watchSession,
+} from './lib/session.ts';
+import {
   refreshCalendar,
   refreshLinks,
   refreshMealsFor,
@@ -28,21 +37,41 @@ const CHECK_MS = 60_000;
 export function startApp(): () => void {
   adoptLegacyLayout();
   adoptLegacyCalendarViews();
+  consumeLoginResult();
+  const unwatchSession = watchSession();
   registerRefreshers({
-    links: refreshLinks,
-    memo: refreshMemo,
-    timetable: refreshTimetableFor,
-    calendar: refreshCalendar,
+    links: () => canRefresh() ? refreshLinks() : Promise.resolve(false),
+    memo: () => canRefresh() ? refreshMemo() : Promise.resolve(false),
+    timetable: (options) => canRefresh() ? refreshTimetableFor(options) : Promise.resolve(false),
+    calendar: () => canRefresh() ? refreshCalendar() : Promise.resolve(false),
     meals: refreshMealsFor,
-    todos: refreshTodos,
+    todos: () => canRefresh() ? refreshTodos() : Promise.resolve(false),
   });
 
   let serverAt = 0;
   let weatherAt = 0;
+  let checkedAt = Date.now();
+  let refreshedFor: string | null = null;
+  const unsubscribeSession = subscribeSession(() => {
+    const account = activeAccount();
+    const key = canRefresh() && account !== null ? `${getSession().kind}:${account.id}` : null;
+    if (key !== null && key !== refreshedFor) {
+      refreshedFor = key;
+      serverAt = Date.now();
+      void refreshServer();
+    } else if (key === null) {
+      refreshedFor = null;
+    }
+  });
+  void checkSession();
   const refreshDue = () => {
     if (document.hidden) return;
     const now = Date.now();
-    if (now - serverAt >= SERVER_PERIOD_MS) {
+    if (getSession().kind === 'offline' && now - checkedAt >= CHECK_MS) {
+      checkedAt = now;
+      void checkSession();
+    }
+    if (canRefresh() && now - serverAt >= SERVER_PERIOD_MS) {
       serverAt = now;
       void refreshServer();
     }
@@ -70,5 +99,7 @@ export function startApp(): () => void {
     window.clearInterval(timer);
     document.removeEventListener('visibilitychange', refreshDue);
     unwatch();
+    unsubscribeSession();
+    unwatchSession();
   };
 }

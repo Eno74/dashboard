@@ -13,7 +13,7 @@ import type {
   Todo,
   Weather,
 } from './model.ts';
-import { defineStore, type Store } from './store.ts';
+import { defineStore, removeStoredValues, type Store } from './store.ts';
 import { isDashboardLayout } from './layout.ts';
 
 export interface CacheError {
@@ -61,6 +61,18 @@ export const caches = {
 
 const timetableCaches = new Map<string, CacheItem<Timetable>>();
 const mealsCaches = new Map<Dorm, CacheItem<DormMenu>>();
+
+function isAccountCacheKey(key: string): boolean {
+  return /^dashboard:cache:(links|memo|todos|calendar|timetable)$/.test(key) ||
+    key.startsWith('dashboard:cache:timetable:');
+}
+
+let generation = 0;
+
+export function clearAccountCaches(): void {
+  generation += 1;
+  removeStoredValues(isAccountCacheKey);
+}
 
 /** Moves only a matching legacy value, retaining the backup if storage refuses the write. */
 function adoptLegacyCache<T>(item: CacheItem<T>, legacyKey: string, matches: (data: unknown) => boolean): void {
@@ -120,10 +132,40 @@ export function getMealsCache(dorm: Dorm): CacheItem<DormMenu> {
 
 // ---- layout ----
 
-/** The dashboard layout of this browser. Not synced: each device keeps its own arrangement. */
-export const layoutStore = defineStore<DashboardLayout | null>('dashboard:layout', null, (raw) =>
+/** The pre-account device layout, kept only until its first account migration. */
+export const deviceLayoutStore = defineStore<DashboardLayout | null>('dashboard:layout', null, (raw) =>
   isDashboardLayout(raw) ? raw : undefined,
 );
+
+const accountLayouts = new Map<number, Store<DashboardLayout | null>>();
+
+export function layoutStoreFor(accountId: number): Store<DashboardLayout | null> {
+  let item = accountLayouts.get(accountId);
+  if (item === undefined) {
+    item = defineStore<DashboardLayout | null>(`dashboard:layout:${accountId}`, null, (raw) =>
+      isDashboardLayout(raw) ? raw : undefined);
+    accountLayouts.set(accountId, item);
+  }
+  return item;
+}
+
+/** The first account on this device adopts its old layout without replacing an existing one. */
+export function adoptDeviceLayout(accountId: number): void {
+  try {
+    const storage = globalThis.localStorage;
+    storage?.getItem(deviceLayoutStore.key);
+    const legacy = deviceLayoutStore.get();
+    if (legacy === null || storage === undefined) return;
+    const item = layoutStoreFor(accountId);
+    const persisted = storage.getItem(item.key);
+    const current = item.get();
+    // Retry an earlier memory-only write before discarding the original.
+    if ((current === null || persisted !== JSON.stringify(current)) && !item.set(current ?? legacy)) return;
+    removeStoredValues((key) => key === deviceLayoutStore.key);
+  } catch {
+    // Preserve the original while storage is inaccessible.
+  }
+}
 
 /** Key of the copy of the old server-side layout that browsers cached before layouts became per device. */
 const LEGACY_LAYOUT_CACHE_KEY = 'dashboard:cache:layout';
@@ -138,15 +180,15 @@ export function adoptLegacyLayout(): void {
     const storage = globalThis.localStorage;
     const raw = storage?.getItem(LEGACY_LAYOUT_CACHE_KEY);
     if (raw == null) return;
-    storage.getItem(layoutStore.key);
-    let layout = layoutStore.get();
+    storage.getItem(deviceLayoutStore.key);
+    let layout = deviceLayoutStore.get();
     if (layout === null) {
       const cached: unknown = JSON.parse(raw);
       const data = isRecord(cached) ? cached.data : null;
       if (!isDashboardLayout(data)) return;
       layout = data;
     }
-    if (!layoutStore.set(layout)) return;
+    if (!deviceLayoutStore.set(layout)) return;
     storage.removeItem(LEGACY_LAYOUT_CACHE_KEY);
   } catch {
     // Keep the backup when reads, parsing, or removal are unavailable.
@@ -181,8 +223,8 @@ export function adoptLegacyCalendarViews(): void {
     const storage = globalThis.localStorage;
     const raw: unknown = JSON.parse(storage?.getItem(settings.key) ?? 'null');
     if (!isRecord(raw) || !Object.hasOwn(raw, 'calendarViews')) return;
-    storage?.getItem(layoutStore.key);
-    const layout = layoutStore.get();
+    storage?.getItem(deviceLayoutStore.key);
+    const layout = deviceLayoutStore.get();
     if (layout !== null && isRecord(raw.calendarViews)) {
       const views = raw.calendarViews;
       const widgets = layout.widgets.map((widget) => {
@@ -194,7 +236,7 @@ export function adoptLegacyCalendarViews(): void {
           : widget;
       });
       // Retry the write even when an earlier failed attempt already changed memory.
-      if (!layoutStore.set({ ...layout, widgets })) return;
+      if (!deviceLayoutStore.set({ ...layout, widgets })) return;
     }
     const next = parseSettings(raw);
     if (next !== undefined) settings.set(next);
@@ -246,20 +288,25 @@ const queues = new Map<string, Promise<unknown>>();
  * Calls for the same item run one after another.
  */
 export function refreshCache<T>(item: CacheItem<T>, fetchData: () => Promise<T | null>): Promise<boolean> {
-  const run = (queues.get(item.key) ?? Promise.resolve()).then(() => store(item, fetchData));
+  const startedGeneration = generation;
+  const run = (queues.get(item.key) ?? Promise.resolve()).then(() => store(item, fetchData, startedGeneration));
   queues.set(item.key, run);
   return run;
 }
 
-async function store<T>(item: CacheItem<T>, fetchData: () => Promise<T | null>): Promise<boolean> {
+async function store<T>(item: CacheItem<T>, fetchData: () => Promise<T | null>, startedGeneration: number): Promise<boolean> {
+  const stale = () => isAccountCacheKey(item.key) && startedGeneration !== generation;
+  if (stale()) return false;
   let data: T | null;
   try {
     data = await fetchData();
   } catch (err) {
+    if (stale()) return false;
     const message = err instanceof Error ? err.message : String(err);
     item.set({ ...item.get(), error: { message, at: Date.now() } });
     return false;
   }
+  if (stale()) return false;
   const fresh: Cached<T> = { data, fetchedAt: Date.now(), error: null };
   if (item.set(fresh)) return true;
   item.set({ ...fresh, error: { message: STORAGE_ERROR, at: Date.now() } });

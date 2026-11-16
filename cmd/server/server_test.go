@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -15,8 +19,38 @@ func newTestServer(t *testing.T, path string) (*server, http.Handler) {
 		t.Fatalf("openDB: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	s := &server{db: db}
-	return s, s.routes()
+	s := &server{db: db, auth: testAuthConfig()}
+	return s, withSession(s.routes(), signInForTest(t, s, "sub-a", "a@example.com"))
+}
+
+func testAuthConfig() authConfig {
+	block, err := aes.NewCipher(bytes.Repeat([]byte{0x07}, 32))
+	if err != nil {
+		panic(err)
+	}
+	key, err := cipher.NewGCM(block)
+	if err != nil {
+		panic(err)
+	}
+	return authConfig{clientID: "cid", clientSecret: "csecret", redirectURL: "https://dash.test/api/auth/callback", tokenKey: key}
+}
+
+func signInForTest(t *testing.T, s *server, sub, email string) string {
+	t.Helper()
+	token, err := s.signIn(context.Background(), sub, email, googleTokenResponse{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+func withSession(h http.Handler, token string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := r.Cookie(sessionCookieName); err != nil {
+			r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 func do(h http.Handler, method, target, body string) *httptest.ResponseRecorder {

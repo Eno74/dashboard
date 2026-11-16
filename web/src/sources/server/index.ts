@@ -10,9 +10,10 @@ import {
   isDorm,
   isSemester,
 } from '../../lib/api.ts';
-import { caches, getMealsCache, getTimetableCache, layoutStore, refreshCache } from '../../lib/cache.ts';
+import { caches, getMealsCache, getTimetableCache, layoutStoreFor, refreshCache } from '../../lib/cache.ts';
 import type { Dorm } from '../../lib/model.ts';
 import { activeRefreshOptions, type RefreshOptions } from '../../lib/refresh.ts';
+import { activeAccount } from '../../lib/session.ts';
 
 export function refreshLinks(): Promise<boolean> {
   return refreshCache(caches.links, getLinks);
@@ -31,7 +32,7 @@ export function refreshTimetable(semester: string): Promise<boolean> {
   return refreshCache(getTimetableCache(semester), async () => ({ semester, entries: await getTimetable(semester) }));
 }
 
-/** Upcoming events of the next 60 days (the server maximum), enough for the month widget. A 503 means no calendar source is configured. */
+/** Upcoming events of the next 60 days (the server maximum), enough for the month widget. */
 export function refreshCalendar(): Promise<boolean> {
   return refreshCache(caches.calendar, () => getCalendarEvents(60));
 }
@@ -50,7 +51,9 @@ export function refreshMealsFor(options: RefreshOptions): Promise<boolean> {
 export async function refreshServer(): Promise<void> {
   const semesters = new Set<string>();
   const dorms = new Set<Dorm>();
-  for (const widget of layoutStore.get()?.widgets ?? []) {
+  const account = activeAccount();
+  const layout = account === null ? null : layoutStoreFor(account.id).get();
+  for (const widget of layout?.widgets ?? []) {
     if (widget.type === 'timetable' && typeof widget.config.semester === 'string' && isSemester(widget.config.semester)) {
       semesters.add(widget.config.semester);
     }

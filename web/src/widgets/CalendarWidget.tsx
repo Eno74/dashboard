@@ -3,7 +3,8 @@ import { caches } from '../lib/cache.ts';
 import type { CalendarEvent } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
-import { CacheStatus, LastUpdated } from './CacheStatus.tsx';
+import { LastUpdated } from './CacheStatus.tsx';
+import { CalendarStatus } from './CalendarStatus.tsx';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
@@ -56,7 +57,7 @@ export function CalendarWidget() {
   const events = cached.data ?? [];
   return (
     <div className="calendar-widget">
-      <CacheStatus cached={cached} label="일정" />
+      <CalendarStatus cached={cached} />
       {cached.data === null && cached.error === null && <p>아직 일정을 가져오지 않았습니다.</p>}
       {cached.data !== null && events.length === 0 && <p>다가오는 일정이 없습니다.</p>}
       {groupByDay(events).map((group) => (

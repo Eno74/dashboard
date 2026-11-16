@@ -19,6 +19,8 @@ const defaultDBPath = "dashboard.db"
 type server struct {
 	db     *sql.DB
 	webDir string // built homepage directory; empty disables static serving
+	auth   authConfig
+	tokens accessTokens
 }
 
 // openDB opens the SQLite file at path and applies the embedded schema.
@@ -33,13 +35,64 @@ func openDB(path string) (*sql.DB, error) {
 
 	schema, err := schemaFS.ReadFile("schema.sql")
 	if err == nil {
-		_, err = db.Exec(string(schema))
+		err = applySchema(db, string(schema))
 	}
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	return db, nil
+}
+
+func applySchema(db *sql.DB, schema string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	renamed, err := migrateLegacy(tx)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec(schema); err != nil {
+		return err
+	}
+	if renamed {
+		if _, err = tx.Exec(`INSERT INTO links (user_id, position, title, url)
+			SELECT NULL, position, title, url FROM links_legacy; DROP TABLE links_legacy`); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func migrateLegacy(tx *sql.Tx) (bool, error) {
+	renamed := false
+	for _, table := range []string{"todos", "memo_sections", "timetable_entries", "links"} {
+		var exists, hasUser bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)`, table).Scan(&exists); err != nil {
+			return false, err
+		}
+		if !exists {
+			continue
+		}
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name = 'user_id')`, table).Scan(&hasUser); err != nil {
+			return false, err
+		}
+		if hasUser {
+			continue
+		}
+		statement := "ALTER TABLE " + table + " ADD COLUMN user_id INTEGER REFERENCES users (id) ON DELETE CASCADE"
+		if table == "links" {
+			statement = "ALTER TABLE links RENAME TO links_legacy"
+			renamed = true
+		}
+		if _, err := tx.Exec(statement); err != nil {
+			return false, err
+		}
+	}
+	_, err := tx.Exec(`DROP INDEX IF EXISTS timetable_entries_semester`)
+	return renamed, err
 }
 
 func (s *server) routes() http.Handler {
@@ -49,29 +102,34 @@ func (s *server) routes() http.Handler {
 	// method-qualified "GET /" would conflict with the "/api/" catch-all
 	mux.HandleFunc("/", s.serveStatic)
 
+	mux.HandleFunc("GET /api/auth/login", s.login)
+	mux.HandleFunc("GET /api/auth/callback", s.callback)
+	mux.HandleFunc("GET /api/auth/me", s.authed(s.me))
+	mux.HandleFunc("POST /api/auth/logout", s.logout)
+
 	// todo CRUD
-	mux.HandleFunc("GET /api/todos", s.listTodos)
-	mux.HandleFunc("POST /api/todos", s.createTodo)
-	mux.HandleFunc("PATCH /api/todos/{id}", s.updateTodo)
-	mux.HandleFunc("DELETE /api/todos/{id}", s.deleteTodo)
+	mux.HandleFunc("GET /api/todos", s.authed(s.listTodos))
+	mux.HandleFunc("POST /api/todos", s.authed(s.createTodo))
+	mux.HandleFunc("PATCH /api/todos/{id}", s.authed(s.updateTodo))
+	mux.HandleFunc("DELETE /api/todos/{id}", s.authed(s.deleteTodo))
 
 	// shortcut links
-	mux.HandleFunc("GET /api/links", s.listLinks)
-	mux.HandleFunc("PUT /api/links", s.replaceLinks)
+	mux.HandleFunc("GET /api/links", s.authed(s.listLinks))
+	mux.HandleFunc("PUT /api/links", s.authed(s.replaceLinks))
 
 	// memo sections
-	mux.HandleFunc("GET /api/memo/sections", s.listMemoSections)
-	mux.HandleFunc("POST /api/memo/sections", s.createMemoSection)
-	mux.HandleFunc("PATCH /api/memo/sections/{id}", s.updateMemoSection)
-	mux.HandleFunc("DELETE /api/memo/sections/{id}", s.deleteMemoSection)
+	mux.HandleFunc("GET /api/memo/sections", s.authed(s.listMemoSections))
+	mux.HandleFunc("POST /api/memo/sections", s.authed(s.createMemoSection))
+	mux.HandleFunc("PATCH /api/memo/sections/{id}", s.authed(s.updateMemoSection))
+	mux.HandleFunc("DELETE /api/memo/sections/{id}", s.authed(s.deleteMemoSection))
 
 	// timetable per semester
-	mux.HandleFunc("GET /api/timetable", s.listTimetableSemesters)
-	mux.HandleFunc("GET /api/timetable/{semester}", s.getTimetable)
-	mux.HandleFunc("PUT /api/timetable/{semester}", s.putTimetable)
+	mux.HandleFunc("GET /api/timetable", s.authed(s.listTimetableSemesters))
+	mux.HandleFunc("GET /api/timetable/{semester}", s.authed(s.getTimetable))
+	mux.HandleFunc("PUT /api/timetable/{semester}", s.authed(s.putTimetable))
 
 	// Google Calendar (read-only)
-	mux.HandleFunc("GET /api/calendar/events", listCalendarEvents)
+	mux.HandleFunc("GET /api/calendar/events", s.authed(s.listCalendarEvents))
 	mux.HandleFunc("GET /api/meals", listMeals)
 
 	// A removed resource is gone, not a successfully read empty layout.
@@ -90,6 +148,10 @@ func (s *server) routes() http.Handler {
 }
 
 func main() {
+	auth, err := loadAuthConfig()
+	if err != nil {
+		log.Fatalf("auth config: %v", err)
+	}
 	path := os.Getenv("DASHBOARD_DB")
 	if path == "" {
 		path = defaultDBPath
@@ -104,7 +166,7 @@ func main() {
 	if webDir == "" {
 		webDir = defaultWebDir
 	}
-	s := &server{db: db, webDir: webDir}
+	s := &server{db: db, webDir: webDir, auth: auth}
 
 	// wait for response
 	log.Fatal(http.ListenAndServe("100.88.225.5:8090", s.routes()))

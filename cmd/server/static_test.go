@@ -35,9 +35,9 @@ func newStaticServer(t *testing.T) (http.Handler, string) {
 	if err := os.WriteFile(filepath.Join(parent, "secret.txt"), []byte("OUTSIDE"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s, _ := newTestServer(t, filepath.Join(parent, "d.db"))
+	s, h := newTestServer(t, filepath.Join(parent, "d.db"))
 	s.webDir = web
-	return s.routes(), web
+	return h, web
 }
 
 func TestStaticServesHomepageAndFiles(t *testing.T) {
@@ -126,9 +126,8 @@ func TestStaticDoesNotShadowOrLeakIntoAPI(t *testing.T) {
 }
 
 func TestStaticAbsentWebDirKeepsAPIWorking(t *testing.T) {
-	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	s, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	s.webDir = filepath.Join(t.TempDir(), "does-not-exist")
-	h := s.routes()
 
 	expect(t, do(h, "GET", "/", ""), http.StatusNotFound)
 	expect(t, do(h, "GET", "/sw.js", ""), http.StatusNotFound)
