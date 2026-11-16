@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 import { type CourseIds, courseIdOf } from '../lib/eclassCourses.ts';
 import type { TimetableEntry } from '../lib/model.ts';
 
@@ -74,6 +74,16 @@ function layoutDay(entries: { entry: TimetableEntry; start: number; end: number 
   return { placed, lanes };
 }
 
+/** The current time, re-read every 30 seconds so today's markers follow the clock. */
+function useMinuteClock(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
+}
+
 /** Weekly timetable as a time grid: hour rail on the left, one column group per day. */
 export function TimetableGrid({
   entries,
@@ -103,6 +113,10 @@ export function TimetableGrid({
   const origin = startHour * 60;
   const hours = Array.from({ length: endHour - startHour }, (_, index) => startHour + index);
   const rowOf = (minutes: number) => 2 + (minutes - origin) / STEP;
+  // Today's column, the class under way and a line at the current time; refreshed every minute.
+  const now = useMinuteClock();
+  const today = ((now.getDay() + 6) % 7) + 1;
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
   const lastDay = Math.max(5, ...timed.map((t) => t.entry.day));
   let nextColumn = 2;
@@ -114,6 +128,11 @@ export function TimetableGrid({
     return { day, placed, lanes, column };
   });
   const laneCount = nextColumn - 2;
+  const todayColumn = days.find((d) => d.day === today);
+  const nowLine =
+    todayColumn !== undefined && nowMinutes >= origin && nowMinutes < endHour * 60
+      ? { column: todayColumn.column, lanes: todayColumn.lanes, row: rowOf(Math.floor(nowMinutes / STEP) * STEP) }
+      : null;
 
   const gridStyle: CSSProperties = {
     gridTemplateColumns: `var(--tt-rail) repeat(${laneCount}, minmax(var(--tt-lane), 1fr))`,
@@ -129,7 +148,7 @@ export function TimetableGrid({
         {days.map(({ day, lanes, column }) => (
           <div
             key={`head-${day}`}
-            className={`timetable-grid-day${day === 6 ? ' is-saturday' : ''}${day === 7 ? ' is-sunday' : ''}`}
+            className={`timetable-grid-day${day === 6 ? ' is-saturday' : ''}${day === 7 ? ' is-sunday' : ''}${day === today ? ' is-today' : ''}`}
             style={{ gridColumn: `${column} / span ${lanes}`, gridRow: 1 }}
           >
             {DAY_NAMES[day]}
@@ -152,17 +171,25 @@ export function TimetableGrid({
           hours.map((hour, index) => (
             <div
               key={`cell-${day}-${hour}`}
-              className="timetable-grid-cell"
+              className={`timetable-grid-cell${day === today ? ' is-today' : ''}`}
               style={{ gridColumn: `${column} / span ${lanes}`, gridRow: `${2 + index * ROWS_PER_HOUR} / span ${ROWS_PER_HOUR}` }}
               aria-hidden="true"
             />
           )),
         )}
+        {nowLine !== null && (
+          <div
+            className="timetable-now-line"
+            aria-hidden="true"
+            style={{ gridColumn: `${nowLine.column} / span ${nowLine.lanes}`, gridRow: nowLine.row }}
+          />
+        )}
         {days.flatMap(({ day, placed, column }) =>
           placed.map(({ entry, start, end, lane, span }, index) => {
             const details = [entry.room, entry.professor].filter((part) => part !== '');
             const linked = onOpenCourse !== undefined && courseIdOf(courseIds, entry.course) !== null;
-            const className = linked ? 'timetable-block timetable-block-link' : 'timetable-block';
+            const ongoing = day === today && start <= nowMinutes && nowMinutes < end;
+            const className = `${linked ? 'timetable-block timetable-block-link' : 'timetable-block'}${ongoing ? ' is-now' : ''}`;
             const style = {
               '--tt-hue': hue(entry.course),
               gridColumn: `${column + lane} / span ${span}`,
