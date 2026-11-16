@@ -16,7 +16,7 @@ export function StartScreen() {
       </aside>
       <section className="start-content" aria-label="시작화면">
         <Clock />
-        <SearchBox />
+        <SearchBox focusOnMount />
         <LinkList />
       </section>
     </main>

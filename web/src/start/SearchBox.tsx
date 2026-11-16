@@ -4,7 +4,7 @@ import { DASHBOARD_HASH } from '../lib/route.ts';
 import { preparePortal, returnThroughSearch } from '../lib/portalTransition.ts';
 
 /** Sends the query directly to Google without storing search history. */
-export function SearchBox() {
+export function SearchBox({ focusOnMount = false }: { focusOnMount?: boolean }) {
   const [text, setText] = useState('');
   const form = useRef<HTMLFormElement>(null);
   const [expansion, setExpansion] = useState<CSSProperties | null>(null);
@@ -58,6 +58,8 @@ export function SearchBox() {
       }}
     >
       <input
+        // biome-ignore lint/a11y/noAutofocus: the start page is a keyboard-driven new tab
+        autoFocus={focusOnMount}
         type="search"
         name="q"
         value={text}
