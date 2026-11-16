@@ -158,8 +158,11 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/timetable-settings", s.authed(s.getTimetableSettings))
 	mux.HandleFunc("PUT /api/timetable-settings", s.authed(s.putTimetableSettings))
 
-	// Google Calendar (read-only)
+	// Google Calendar (primary calendar of the signed-in account)
 	mux.HandleFunc("GET /api/calendar/events", s.authed(s.listCalendarEvents))
+	mux.HandleFunc("POST /api/calendar/events", s.authed(s.createCalendarEvent))
+	mux.HandleFunc("PATCH /api/calendar/events/{id}", s.authed(s.updateCalendarEvent))
+	mux.HandleFunc("DELETE /api/calendar/events/{id}", s.authed(s.deleteCalendarEvent))
 	mux.HandleFunc("GET /api/meals", listMeals)
 
 	// A removed resource is gone, not a successfully read empty layout.

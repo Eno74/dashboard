@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -317,4 +318,121 @@ func TestCalendarUnauthorizedDropsAccessToken(t *testing.T) {
 	if calls.Load() != 2 {
 		t.Fatal("unauthorized access token was reused")
 	}
+}
+
+func TestCalendarWrites(t *testing.T) {
+	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"tok123","expires_in":3600}`))
+	}))
+	defer token.Close()
+	type call struct{ method, path, body string }
+	var calls []call
+	cal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		calls = append(calls, call{r.Method, r.URL.EscapedPath(), string(raw)})
+		if r.Header.Get("Authorization") != "Bearer tok123" {
+			http.Error(w, "no auth", http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/gone"):
+			http.Error(w, "gone", http.StatusGone)
+		case strings.HasSuffix(r.URL.Path, "/readonly"):
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":403,"errors":[{"reason":"insufficientPermissions"}],"status":"PERMISSION_DENIED"}}`))
+		case strings.HasSuffix(r.URL.Path, "/quota"):
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":403,"errors":[{"reason":"rateLimitExceeded"}]}}`))
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			var in googleEventBody
+			_ = json.Unmarshal(raw, &in)
+			out := googleEvent{ID: "new1", Status: "confirmed", Location: in.Location}
+			if in.Summary != nil {
+				out.Summary = *in.Summary
+			}
+			if in.Start.Date != nil {
+				out.Start.Date, out.End.Date = *in.Start.Date, *in.End.Date
+			} else {
+				out.Start.DateTime, out.End.DateTime = *in.Start.DateTime, *in.End.DateTime
+			}
+			if r.Method == http.MethodPost {
+				w.WriteHeader(http.StatusOK)
+			}
+			_ = json.NewEncoder(w).Encode(out)
+		}
+	}))
+	defer cal.Close()
+	h := setCalendarEnv(t, token.URL, cal.URL)
+
+	rec := doJSON(h, http.MethodPost, "/api/calendar/events", `{"title":"  Study ","start":"2026-11-20T09:00:00+09:00","end":"2026-11-20T10:30:00+09:00","allDay":false,"location":"Lib"}`)
+	expect(t, rec, http.StatusCreated)
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"id":"new1","title":"Study","start":"2026-11-20T09:00:00+09:00","end":"2026-11-20T10:30:00+09:00","allDay":false,"location":"Lib"}` {
+		t.Fatalf("created = %s", got)
+	}
+	if c := calls[0]; c.method != http.MethodPost || c.path != "/calendars/primary/events" ||
+		c.body != `{"summary":"Study","location":"Lib","start":{"date":null,"dateTime":"2026-11-20T09:00:00+09:00"},"end":{"date":null,"dateTime":"2026-11-20T10:30:00+09:00"}}` {
+		t.Fatalf("create call = %+v", c)
+	}
+
+	// Switching to all-day clears dateTime explicitly; a recurring instance id is kept as is.
+	rec = doJSON(h, http.MethodPatch, "/api/calendar/events/abc_20261120T000000Z", `{"title":"Trip","start":"2026-11-21","end":"2026-11-23","allDay":true,"location":""}`)
+	expect(t, rec, http.StatusOK)
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"id":"new1","title":"Trip","start":"2026-11-21","end":"2026-11-23","allDay":true}` {
+		t.Fatalf("updated = %s", got)
+	}
+	if c := calls[1]; c.method != http.MethodPatch || c.path != "/calendars/primary/events/abc_20261120T000000Z" ||
+		c.body != `{"summary":"Trip","location":"","start":{"date":"2026-11-21","dateTime":null},"end":{"date":"2026-11-23","dateTime":null}}` {
+		t.Fatalf("update call = %+v", c)
+	}
+
+	// Moving an untitled event keeps it untitled instead of storing the placeholder.
+	expect(t, doJSON(h, http.MethodPatch, "/api/calendar/events/u1", `{"title":"(제목 없음)","start":"2026-11-21","end":"2026-11-22","allDay":true,"location":""}`), http.StatusOK)
+	if c := calls[len(calls)-1]; c.body != `{"location":"","start":{"date":"2026-11-21","dateTime":null},"end":{"date":"2026-11-22","dateTime":null}}` {
+		t.Fatalf("untitled move call = %+v", c)
+	}
+
+	expect(t, do(h, http.MethodDelete, "/api/calendar/events/abc", ""), http.StatusNoContent)
+	if c := calls[3]; c.method != http.MethodDelete || c.path != "/calendars/primary/events/abc" {
+		t.Fatalf("delete call = %+v", c)
+	}
+
+	expect(t, do(h, http.MethodDelete, "/api/calendar/events/gone", ""), http.StatusNotFound)
+	expect(t, do(h, http.MethodDelete, "/api/calendar/events/readonly", ""), http.StatusForbidden)
+	expect(t, do(h, http.MethodDelete, "/api/calendar/events/quota", ""), http.StatusBadGateway)
+
+	sent := len(calls)
+	for _, bad := range []string{
+		`{"title":" ","start":"2026-11-21","end":"2026-11-22","allDay":true}`,
+		`{"title":"X","start":"2026-11-22","end":"2026-11-22","allDay":true}`,
+		`{"title":"X","start":"2026-11-21T10:00:00+09:00","end":"2026-11-21T09:00:00+09:00","allDay":false}`,
+		`{"title":"X","start":"2026-11-21","end":"2026-11-22","allDay":false}`,
+		`{"title":"X","start":"2026-11-21T10:00:00+09:00","end":"2026-11-21T11:00:00+09:00","allDay":true}`,
+		`{"title":"` + strings.Repeat("가", 501) + `","start":"2026-11-21","end":"2026-11-22","allDay":true}`,
+		`not json`,
+	} {
+		expect(t, doJSON(h, http.MethodPost, "/api/calendar/events", bad), http.StatusBadRequest)
+	}
+	expect(t, doJSON(h, http.MethodPatch, "/api/calendar/events/a.b", `{"title":"X","start":"2026-11-21","end":"2026-11-22","allDay":true}`), http.StatusBadRequest)
+	// A JSON body sent as a form (text/plain) is refused.
+	expect(t, do(h, http.MethodPost, "/api/calendar/events", `{"title":"X","start":"2026-11-21","end":"2026-11-22","allDay":true}`), http.StatusUnsupportedMediaType)
+	expect(t, do(h, http.MethodDelete, "/api/calendar/events/a%2Fb", ""), http.StatusBadRequest)
+	if len(calls) != sent {
+		t.Fatalf("invalid input reached Google: %+v", calls[sent:])
+	}
+}
+
+func TestCalendarWriteNotConnected(t *testing.T) {
+	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	expect(t, doJSON(h, http.MethodPost, "/api/calendar/events", `{"title":"X","start":"2026-11-21","end":"2026-11-22","allDay":true}`), http.StatusForbidden)
+	expect(t, do(h, http.MethodDelete, "/api/calendar/events/abc", ""), http.StatusForbidden)
+}
+
+func doJSON(h http.Handler, method, target, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
 }

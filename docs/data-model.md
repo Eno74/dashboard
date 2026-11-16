@@ -11,7 +11,7 @@
 | 웹 | `web/` 홈페이지가 브라우저 로컬 저장소를 사용한다. 학교 연동은 검증되지 않았다. |
 | 범위 | Todo는 기존 API를 유지한다. Vaultwarden은 바로가기만 제공하며 비밀번호·복구키 엔티티를 만들지 않는다. CPU·GPU·메모리 사용량과 AI 사용량도 모델에 넣지 않는다. |
 
-Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Calendar `primary`를 읽기 전용으로 조회한다. OAuth 클라이언트 자격 증명과 암호화 키는 서버 환경변수로만 읽고, 계정별 refresh token은 SQLite에 암호문으로만 저장한다.
+Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Calendar `primary`를 조회하고 일정을 추가·수정·삭제한다. 일정은 SQLite에 저장하지 않는다. OAuth 클라이언트 자격 증명과 암호화 키는 서버 환경변수로만 읽고, 계정별 refresh token은 SQLite에 암호문으로만 저장한다.
 
 ## 2. 공통 계약
 
@@ -102,6 +102,7 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `CurrentWeather` | `time: string`, `temperature: number`, `weatherCode: number`, `windSpeed: number` | 관측·예보 시각은 RFC 3339, 단위는 °C·km/h, 날씨는 WMO 코드다. |
 | `DailyForecast` | `date: string`, `weatherCode: number`, `min: number`, `max: number`, `precipitationProbability: number` | 날짜별 예보. 온도 °C, 강수확률 %. |
 | `CalendarEvent` | `id: string`, `title: string`, `start: string`, `end: string`, `allDay: boolean`, `location?: string` | 일정 한 건(반복 일정은 인스턴스별). 종일이면 `start`·`end`는 `YYYY-MM-DD`(`end`는 포함하지 않는 날), 아니면 RFC 3339. 서버가 Google API에서 조회해 `GET /api/calendar/events`로 주며 SQLite에 저장하지 않는다. 브라우저 캐시 키는 `calendar`. |
+| `CalendarEventInput` | `title: string`, `start: string`, `end: string`, `allDay: boolean`, `location: string` | `POST /api/calendar/events`·`PATCH /api/calendar/events/{id}` 본문. 시간 형식은 `CalendarEvent`와 같고(종일 `end`는 포함하지 않는 날), 웹은 시간 일정을 브라우저 시간대 오프셋이 붙은 RFC 3339로 보낸다. 빈 `location`은 장소를 지운다. 수정은 이 다섯 값만 바꾼다. |
 | `DormMenu` | `dorm: 'kb' \| 'sunglim' \| 'surim'`, `week: string`, `days: DormMenuDay[]` | 생활관(KB·성림·수림학사) 한 곳의 한 주 식단. `week`는 사이트 표기(예: `2026년 11월 2주`). 서버가 `GET /api/meals`로 조회해 주며 SQLite에 저장하지 않는다. 브라우저 캐시 키는 `meals`. |
 | `DormMenuDay` | `date: string`, `breakfast: string[]`, `lunch: string[]`, `dinner: string[]` | `date`는 `YYYY-MM-DD`, 월요일부터 일요일 순. 메뉴는 사이트의 쉼표 구분 항목이며 비어 있으면 `[]`. |
 
@@ -135,7 +136,7 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | eclass·FOR-S 세션 | Firefox가 관리하는 로그인 세션을 요청에 사용. 앱이 쿠키 값을 추출·직접 보관하지 않음 | 서버 전송, 프로젝트 파일, 앱 캐시·DB·로그 |
 | 학교 비밀번호·복구키 | 프로젝트가 입력·보관하지 않음. Vaultwarden/Bitwarden을 사용 | 프로젝트의 모든 저장소 |
 
-**설계 선택:** Google 로그인은 state·PKCE를 사용하는 `/api/auth/login`·`/api/auth/callback`에서 처리한다. 로그인 범위는 `openid email https://www.googleapis.com/auth/calendar.events.readonly`이며, 캘린더 권한 없이도 로그인할 수 있다. refresh token 만료·폐기 또는 암호화 키 교체로 캘린더를 읽지 못하면 위젯의 'Google 캘린더 연결'에서 다시 동의한다. OAuth 앱이 테스트 상태이면 refresh token이 7일 뒤 만료될 수 있다. 쿠키 원문·OAuth 코드·토큰·상위 응답 본문은 로그에 남기지 않는다.
+**설계 선택:** Google 로그인은 state·PKCE를 사용하는 `/api/auth/login`·`/api/auth/callback`에서 처리한다. 로그인 범위는 `openid email https://www.googleapis.com/auth/calendar.events`(일정 읽기·쓰기)이며, 캘린더 권한 없이도 로그인할 수 있다. refresh token 만료·폐기, 암호화 키 교체, 또는 읽기 전용 시절의 동의로 캘린더를 읽거나 쓰지 못하면 위젯의 'Google 캘린더 연결'에서 다시 동의한다. OAuth 앱이 테스트 상태이면 refresh token이 7일 뒤 만료될 수 있다. 쿠키 원문·OAuth 코드·토큰·상위 응답 본문은 로그에 남기지 않는다.
 
 `DASHBOARD_DB`(DB 경로)와 `DASHBOARD_WEB_DIR`(정적 파일 경로)은 비밀값이 아니다. 실제 비밀값이 든 `.env`나 발급 스크립트를 저장소에 만들지 않는다.
 
@@ -143,4 +144,4 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 
 - FOR-S 시간표의 학기 코드·교시·세션 사용 가능성, eclass의 위 후보 필드·조회 부작용은 로그인 후 확인 전까지 미확인이다.
 - 앱 인증은 Google 로그인과 세션 쿠키로 처리하며 tailnet 허용 기기 범위는 별도로 확인한다. 개인 메모·일정·시간표의 로컬 캐시와 SQLite는 별도 암호화를 제공하는 보관함이 아니므로 OS·브라우저 프로필 접근 통제에 의존한다.
-- 배포 전 Google 웹 클라이언트의 redirect URI·읽기 전용 범위·테스트 사용자를 설정한다. 최초 마이그레이션 전에 DB를 백업하고 기존 자료를 가져갈 소유자가 가장 먼저 로그인해야 한다.
+- 배포 전 Google 웹 클라이언트의 redirect URI·캘린더 일정 범위(`calendar.events`)·테스트 사용자를 설정한다. 최초 마이그레이션 전에 DB를 백업하고 기존 자료를 가져갈 소유자가 가장 먼저 로그인해야 한다.

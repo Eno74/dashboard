@@ -23,12 +23,14 @@ import (
 )
 
 const (
-	sessionCookieName        = "__Host-dashboard_session"
-	oauthCookieName          = "__Host-dashboard_oauth"
-	sessionTTL               = 30 * 24 * time.Hour
-	sessionRenewBelow        = 15 * 24 * time.Hour
-	oauthTTL                 = 10 * time.Minute
-	calendarScope            = "https://www.googleapis.com/auth/calendar.events.readonly"
+	sessionCookieName = "__Host-dashboard_session"
+	oauthCookieName   = "__Host-dashboard_oauth"
+	sessionTTL        = 30 * 24 * time.Hour
+	sessionRenewBelow = 15 * 24 * time.Hour
+	oauthTTL          = 10 * time.Minute
+	calendarScope     = "https://www.googleapis.com/auth/calendar.events"
+	// Grants given before calendar writes existed; they still read the calendar.
+	calendarReadonlyScope    = "https://www.googleapis.com/auth/calendar.events.readonly"
 	defaultGoogleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"
 	defaultGoogleUserinfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
 )
@@ -232,7 +234,7 @@ func (s *server) signIn(ctx context.Context, sub, email string, tok googleTokenR
 	}
 	hasCalendar := false
 	for _, scope := range strings.Fields(tok.Scope) {
-		if scope == calendarScope {
+		if scope == calendarScope || scope == calendarReadonlyScope {
 			hasCalendar = true
 			break
 		}

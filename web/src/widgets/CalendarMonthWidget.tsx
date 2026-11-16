@@ -8,24 +8,29 @@ import {
   useRef,
   useState,
 } from 'react';
+import { CALENDAR_NOT_CONNECTED, createCalendarEvent, deleteCalendarEvent, LOGIN_PATH, updateCalendarEvent } from '../lib/api.ts';
 import { caches } from '../lib/cache.ts';
-import type { CalendarEvent, CalendarView } from '../lib/model.ts';
+import type { CalendarEvent, CalendarEventInput, CalendarView } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { usePointerDrag } from '../lib/usePointerDrag.ts';
 import { LastUpdated } from './CacheStatus.tsx';
+import { CalendarDayEvents } from './CalendarDayEvents.tsx';
 import { CalendarStatus } from './CalendarStatus.tsx';
 import {
   dateKey,
   dayHeading,
+  eventStartKey,
   eventsOnDay,
   monthMatrix,
   monthTitle,
+  moveEvent,
   parseKey,
+  previewEvent,
   shiftMonth,
-  timeLabel,
   WEEKDAYS,
 } from './calendarMonth.ts';
+import { errorMessage, SaveMessage, type SaveState, Toast } from './SaveStatus.tsx';
 import type { WidgetProps } from './types.ts';
 
 /** Event titles per day in the month view, and bars per day in the agenda view. */
@@ -48,10 +53,18 @@ interface Drag {
   dy: number;
 }
 
+interface ChipDrag {
+  event: CalendarEvent;
+  /** Day under the pointer, null outside the grid. */
+  over: string | null;
+}
+
 interface ZoomCard {
   key: string;
   left: number;
-  top: number;
+  /** Offset of the clicked cell and the grid height, to place the card again when it grows. */
+  cellTop: number;
+  gridHeight: number;
   width: number;
   height: number;
   /** Where the clicked day sits inside the card, so the card grows out of that cell. */
@@ -61,15 +74,24 @@ interface ZoomCard {
 }
 
 const ZOOM_MAX_WIDTH = 280;
-const ZOOM_BASE_HEIGHT = 84;
+/** Heading and the add button. */
+const ZOOM_BASE_HEIGHT = 116;
 const ZOOM_EVENT_HEIGHT = 56;
-const ZOOM_MIN_HEIGHT = 130;
+const ZOOM_MIN_HEIGHT = 150;
 const ZOOM_MAX_HEIGHT = 340;
+/** The event editor needs this much; the card scrolls when the grid is smaller. */
+const ZOOM_EDIT_HEIGHT = 330;
+
+function zoomTop(cellTop: number, gridHeight: number, height: number): number {
+  return Math.min(Math.max(cellTop - 6, 4), Math.max(gridHeight - height - 4, 4));
+}
 
 /**
- * Month calendar of the cached Google Calendar events. Read only. Dragging the
- * bar between the grid and the day list switches between the full month view and
- * the compact grid with the selected day's agenda; the choice stays in this browser.
+ * Month calendar of the account's Google Calendar. Clicking a day opens it (a card in the month
+ * view, the list below in the agenda view) where events are added, edited and deleted; a chip
+ * dragged onto another day moves that event. Dragging the bar between the grid and the day list
+ * switches between the full month view and the compact grid with the selected day's agenda; the
+ * choice stays in this browser.
  */
 export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
   const cached = useCached(caches.calendar);
@@ -81,6 +103,11 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
   const [selected, setSelected] = useState(todayKey);
   // Month view: the clicked day grows into a card over the grid instead of collapsing the grid.
   const [zoom, setZoom] = useState<ZoomCard | null>(null);
+  const [zoomEditing, setZoomEditing] = useState(false);
+  // Shown instead of the cache from a write until the refetch lands (or the write fails).
+  const [pendingEvents, setPendingEvents] = useState<CalendarEvent[] | null>(null);
+  const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' });
+  const busy = saveState.kind === 'saving';
   const mode: CalendarView = instance.config.view === 'month' ? 'month' : 'agenda';
   const gridRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
@@ -108,6 +135,26 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
     },
   });
   const drag = pointer.drag?.data ?? null;
+  const chipPointer = usePointerDrag<ChipDrag>({
+    threshold: DRAG_THRESHOLD,
+    axis: 'distance',
+    // A plain press on a chip still opens its day.
+    capture: 'threshold',
+    onMove: (press, event) => {
+      const cell = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.calendar-month-day');
+      return { ...press.data, over: cell?.dataset.key ?? null };
+    },
+    onEnd: (press) => {
+      const { event, over } = press.data;
+      if (!press.moved || over === null || over === eventStartKey(event)) return;
+      const input = moveEvent(event, over);
+      void commit(
+        events.map((item) => (item.id === event.id ? previewEvent(event.id, input) : item)),
+        () => updateCalendarEvent(event.id, input),
+      );
+    },
+  });
+  const chipDrag = chipPointer.drag?.moved ? chipPointer.drag.data : null;
 
   useLayoutEffect(() => {
     const grid = gridRef.current;
@@ -157,12 +204,38 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
   }, []);
 
   const weeks = useMemo(() => monthMatrix(view.year, view.month), [view]);
-  const events = useMemo<CalendarEvent[]>(() => cached.data ?? [], [cached.data]);
+  const events = useMemo<CalendarEvent[]>(() => pendingEvents ?? cached.data ?? [], [pendingEvents, cached.data]);
   const byDay = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
     for (const cell of weeks.flat()) map.set(cell.key, eventsOnDay(events, cell.key));
     return map;
   }, [weeks, events]);
+
+  /** Shows `next` at once, sends the write, then refetches; a failure goes back to the cache. */
+  async function commit(next: CalendarEvent[], send: () => Promise<unknown>): Promise<boolean> {
+    if (busy) return false;
+    setPendingEvents(next);
+    setSaveState({ kind: 'saving' });
+    try {
+      await send();
+    } catch (error) {
+      setPendingEvents(null);
+      setSaveState({ kind: 'failed', message: errorMessage(error) });
+      return false;
+    }
+    const refreshed = await requestRefresh('calendar');
+    if (refreshed) setPendingEvents(null);
+    setSaveState({ kind: refreshed ? 'saved' : 'saved-not-refreshed' });
+    return true;
+  }
+
+  const create = (input: CalendarEventInput) =>
+    commit([...events, previewEvent('pending-new', input)], () => createCalendarEvent(input));
+  const update = (event: CalendarEvent, input: CalendarEventInput) =>
+    commit(events.map((item) => (item.id === event.id ? previewEvent(event.id, input) : item)), () =>
+      updateCalendarEvent(event.id, input));
+  const remove = (event: CalendarEvent) =>
+    commit(events.filter((item) => item.id !== event.id), () => deleteCalendarEvent(event.id));
 
   function setMode(next: CalendarView, timing: KeyframeAnimationOptions = SNAP) {
     setZoom(null);
@@ -203,20 +276,22 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
     }
     // Height follows the number of events, up to a cap (the card scrolls beyond it).
     const count = byDay.get(key)?.length ?? 0;
-    const room = grid.clientHeight - 8;
+    const gridHeight = grid.clientHeight;
     const height = Math.min(
       Math.max(ZOOM_BASE_HEIGHT + count * ZOOM_EVENT_HEIGHT, ZOOM_MIN_HEIGHT),
       ZOOM_MAX_HEIGHT,
-      room,
+      gridHeight - 8,
     );
     const width = Math.min(grid.clientWidth - 8, ZOOM_MAX_WIDTH);
     const centerX = cell.offsetLeft + cell.offsetWidth / 2;
     const left = Math.min(Math.max(centerX - width / 2, 4), grid.clientWidth - width - 4);
-    const top = Math.min(Math.max(cell.offsetTop - 6, 4), Math.max(grid.clientHeight - height - 4, 4));
+    const top = zoomTop(cell.offsetTop, gridHeight, height);
+    setZoomEditing(false);
     setZoom({
       key,
       left,
-      top,
+      cellTop: cell.offsetTop,
+      gridHeight,
       width,
       height,
       originX: centerX - left,
@@ -239,12 +314,21 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
 
   const selectedEvents = byDay.get(selected) ?? eventsOnDay(events, selected);
   const zoomEvents = zoom === null ? [] : (byDay.get(zoom.key) ?? []);
+  const zoomHeight = zoom === null ? 0 : zoomEditing ? Math.min(ZOOM_EDIT_HEIGHT, zoom.gridHeight - 8) : zoom.height;
+  const zoomTopNow = zoom === null ? 0 : zoomTop(zoom.cellTop, zoom.gridHeight, zoomHeight);
+  const dayEventsProps = {
+    loaded: cached.data !== null,
+    busy,
+    onCreate: create,
+    onUpdate: update,
+    onDelete: remove,
+  };
   // While dragging, the grid follows the pointer; on release it snaps to a view.
   const gridStyle =
     drag !== null && Math.abs(drag.dy) > DRAG_THRESHOLD ? { flex: `0 0 ${drag.startHeight + drag.dy}px` } : undefined;
 
   return (
-    <div className={`calendar-month is-${mode}${drag !== null ? ' is-dragging' : ''}`}>
+    <div className={`calendar-month is-${mode}${drag !== null ? ' is-dragging' : ''}${chipDrag !== null ? ' is-moving-event' : ''}`}>
       <CalendarStatus cached={cached} />
       <div className="calendar-month-nav">
         <button type="button" aria-label="이전 달" onClick={() => shift(-1)}>
@@ -279,27 +363,41 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
           const weekday = parseKey(cell.key).getDay();
           if (weekday === 0) classes.push('is-sunday');
           if (weekday === 6) classes.push('is-saturday');
+          if (chipDrag !== null && chipDrag.over === cell.key) classes.push('is-drop-target');
           return (
             <button
               key={cell.key}
               type="button"
               className={classes.join(' ')}
+              data-key={cell.key}
               aria-pressed={cell.key === selected}
               aria-label={`${dayHeading(cell.key)}${count > 0 ? `, 일정 ${count}개` : ''}`}
-              onClick={(event) => selectDay(cell.key, cell.inMonth, event.currentTarget)}
+              onClick={(event) => {
+                if (chipPointer.consumeClick(event)) return;
+                selectDay(cell.key, cell.inMonth, event.currentTarget);
+              }}
             >
               <span className="calendar-month-num">{cell.day}</span>
               {count > 0 &&
                 (mode === 'month' ? (
                   <span className="calendar-month-chips" aria-hidden="true">
-                    {dayEvents.slice(0, MAX_CHIPS).map((event) => (
-                      <span
-                        key={event.id}
-                        className={event.allDay ? 'calendar-month-chip is-all-day' : 'calendar-month-chip'}
-                      >
-                        {event.title}
-                      </span>
-                    ))}
+                    {dayEvents.slice(0, MAX_CHIPS).map((event) => {
+                      const chipClasses = ['calendar-month-chip'];
+                      if (event.allDay) chipClasses.push('is-all-day');
+                      if (chipDrag?.event.id === event.id) chipClasses.push('is-dragging');
+                      return (
+                        <span
+                          key={event.id}
+                          className={chipClasses.join(' ')}
+                          title="끌어서 다른 날로 옮기기"
+                          onPointerDown={(press) => {
+                            if (!busy) chipPointer.start(press, () => ({ event, over: null }));
+                          }}
+                        >
+                          {event.title}
+                        </span>
+                      );
+                    })}
                     {count > MAX_CHIPS && <span className="calendar-month-more">+{count - MAX_CHIPS}</span>}
                   </span>
                 ) : (
@@ -323,9 +421,9 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
             style={
               {
                 left: zoom.left,
-                top: zoom.top,
+                top: zoomTopNow,
                 width: zoom.width,
-                height: zoom.height,
+                height: zoomHeight,
                 transformOrigin: `${zoom.originX}px ${zoom.originY}px`,
               } as CSSProperties
             }
@@ -336,21 +434,13 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
                 ×
               </button>
             </div>
-            {zoomEvents.length === 0 ? (
-              <p>이 날은 일정이 없습니다.</p>
-            ) : (
-              <ul className="calendar-list">
-                {zoomEvents.map((event) => (
-                  <li key={event.id} className="calendar-event">
-                    <span className="calendar-time">{timeLabel(event)}</span>
-                    <span className="calendar-title">{event.title}</span>
-                    {event.location !== undefined && event.location !== '' && (
-                      <span className="calendar-location">{event.location}</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
+            <CalendarDayEvents
+              key={zoom.key}
+              dayKey={zoom.key}
+              events={zoomEvents}
+              onEditingChange={setZoomEditing}
+              {...dayEventsProps}
+            />
           </div>
         )}
       </div>
@@ -369,19 +459,18 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
         <div ref={detailRef} className="calendar-month-detail">
           <h3>{dayHeading(selected)}</h3>
           {cached.data === null && cached.error === null && <p>아직 일정을 가져오지 않았습니다.</p>}
-          {cached.data !== null && selectedEvents.length === 0 && <p>이 날은 일정이 없습니다.</p>}
-          <ul className="calendar-list">
-            {selectedEvents.map((event) => (
-              <li key={event.id} className="calendar-event">
-                <span className="calendar-time">{timeLabel(event)}</span>
-                <span className="calendar-title">{event.title}</span>
-                {event.location !== undefined && event.location !== '' && (
-                  <span className="calendar-location">{event.location}</span>
-                )}
-              </li>
-            ))}
-          </ul>
+          <CalendarDayEvents key={selected} dayKey={selected} events={selectedEvents} {...dayEventsProps} />
         </div>
+      )}
+      {busy && <Toast>일정을 저장하는 중입니다…</Toast>}
+      <SaveMessage state={saveState} />
+      {saveState.kind === 'failed' && saveState.message === CALENDAR_NOT_CONNECTED && (
+        <p className="calendar-connect" role="status">
+          일정을 바꾸려면 쓰기 권한으로 다시 연결해야 합니다.{' '}
+          <a className="pill pill-primary" href={LOGIN_PATH}>
+            Google 캘린더 다시 연결
+          </a>
+        </p>
       )}
       <LastUpdated cached={cached} />
     </div>

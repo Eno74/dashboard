@@ -640,6 +640,66 @@
   color: #b9b5d6;
   overflow-wrap: anywhere;
 }
+/* An event row opens its editor. */
+.calendar-event-button {
+  width: 100%;
+  border: 0;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.calendar-event-button:hover:not(:disabled) {
+  background: #ffffff12;
+}
+.calendar-add {
+  margin-top: 0.3rem;
+}
+.calendar-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+.calendar-editor input[type='text'],
+.calendar-editor input[type='date'],
+.calendar-editor input[type='time'] {
+  min-width: 0;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid #dbe8ff33;
+  border-radius: 0.4rem;
+  background: #ffffff0d;
+  color: inherit;
+  font: inherit;
+  color-scheme: dark;
+}
+.calendar-editor-title {
+  font-weight: 600;
+}
+.calendar-editor-check {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.calendar-editor-row {
+  display: grid;
+  grid-template-columns: 2.2rem minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.3rem;
+}
+.calendar-editor-row > span {
+  color: #b9b5d6;
+}
+.calendar-editor-problem {
+  color: #ffb4b4;
+}
+.calendar-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
 
 /* ---- calendar-month widget ---- */
 .calendar-month {
@@ -794,6 +854,20 @@
   text-align: left;
   white-space: nowrap;
   text-overflow: ellipsis;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.calendar-month-chip.is-dragging {
+  opacity: 0.4;
+}
+.calendar-month.is-moving-event,
+.calendar-month.is-moving-event .calendar-month-chip {
+  cursor: grabbing;
+}
+.calendar-month-day.is-drop-target {
+  border-color: var(--calendar-accent);
+  background: color-mix(in srgb, var(--calendar-accent) 18%, transparent);
 }
 .calendar-month-chip.is-all-day {
   border-left-color: transparent;

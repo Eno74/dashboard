@@ -142,6 +142,15 @@ export interface CalendarEvent {
   location?: string;
 }
 
+/** Body of POST /api/calendar/events and PATCH /api/calendar/events/{id}; '' location clears it. */
+export interface CalendarEventInput {
+  title: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  location: string;
+}
+
 /** Dormitory restaurant of SeoulTech housing (foodtype on housing.seoultech.ac.kr). */
 export type Dorm = 'kb' | 'sunglim' | 'surim';
 

@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { CalendarEvent } from '../lib/model.ts';
-import { dateKey, eventCoversDay, eventsOnDay, monthMatrix, shiftMonth, timeLabel } from './calendarMonth.ts';
+import {
+  dateKey,
+  eventCoversDay,
+  eventsOnDay,
+  eventToForm,
+  formToInput,
+  localIso,
+  monthMatrix,
+  moveEvent,
+  newEventForm,
+  shiftMonth,
+  timeLabel,
+} from './calendarMonth.ts';
 
 describe('monthMatrix', () => {
   it('starts weeks on Sunday and pads with neighbouring days (Nov 2026: 5 weeks)', () => {
@@ -74,5 +86,47 @@ describe('timeLabel', () => {
     const start = new Date(2026, 10, 15, 9, 5).toISOString();
     const end = new Date(2026, 10, 15, 10, 0).toISOString();
     expect(timeLabel({ id: 'b', title: 't', start, end, allDay: false })).toBe('09:05–10:00');
+  });
+});
+
+describe('moveEvent', () => {
+  it('moves an all-day event by whole days, keeping its length', () => {
+    const trip: CalendarEvent = { id: 'a', title: 'Trip', start: '2026-11-30', end: '2026-12-02', allDay: true, location: 'Busan' };
+    expect(moveEvent(trip, '2026-12-03')).toEqual({
+      title: 'Trip', allDay: true, location: 'Busan', start: '2026-12-03', end: '2026-12-05',
+    });
+  });
+
+  it('keeps the local start time and length of a timed event', () => {
+    const start = localIso(new Date(2026, 10, 16, 23, 30));
+    const end = localIso(new Date(2026, 10, 17, 0, 30));
+    const moved = moveEvent({ id: 'b', title: 'Late', start, end, allDay: false }, '2026-11-14');
+    expect(moved).toEqual({
+      title: 'Late', allDay: false, location: '',
+      start: localIso(new Date(2026, 10, 14, 23, 30)), end: localIso(new Date(2026, 10, 15, 0, 30)),
+    });
+  });
+});
+
+describe('event form', () => {
+  it('round-trips an all-day event with an inclusive end date in the form', () => {
+    const form = eventToForm({ id: 'a', title: 'Trip', start: '2026-11-21', end: '2026-11-23', allDay: true });
+    expect([form.startDate, form.endDate]).toEqual(['2026-11-21', '2026-11-22']);
+    expect(formToInput(form)).toEqual({ title: 'Trip', allDay: true, location: '', start: '2026-11-21', end: '2026-11-23' });
+  });
+
+  it('builds local RFC 3339 times for a timed event', () => {
+    const form = { ...newEventForm('2026-11-20'), title: ' Study ', startTime: '13:00', endTime: '14:30', location: ' Lib ' };
+    expect(formToInput(form)).toEqual({
+      title: 'Study', allDay: false, location: 'Lib',
+      start: localIso(new Date(2026, 10, 20, 13, 0)), end: localIso(new Date(2026, 10, 20, 14, 30)),
+    });
+  });
+
+  it('names what to fix', () => {
+    const form = { ...newEventForm('2026-11-20'), title: 'X' };
+    expect(formToInput({ ...form, title: '  ' })).toEqual({ error: '제목을 입력하세요.' });
+    expect(formToInput({ ...form, endTime: '09:00' })).toEqual({ error: '끝나는 시간이 시작 시간보다 늦어야 합니다.' });
+    expect(formToInput({ ...form, allDay: true, endDate: '2026-11-19' })).toEqual({ error: '끝나는 날이 시작하는 날보다 빠릅니다.' });
   });
 });

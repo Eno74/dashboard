@@ -23,7 +23,7 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 
 ## 범위 밖
 - 비밀번호·복구키 보관함 직접 구현: Vaultwarden(ser8)과 Bitwarden 확장을 쓰고 대시보드에는 바로가기만 둔다
-- 쓰기 작업: 캘린더 일정 생성·수정, eclass 과제 제출·메시지 발송 (조회만)
+- 쓰기 작업: eclass 과제 제출·메시지 발송 (조회만). 캘린더는 로그인한 계정의 `primary`에서 일정 추가·수정·삭제·날짜 이동만 한다
 - 두 PC에서 같은 메모를 동시에 편집할 때의 병합 (마지막 저장이 이김)
 - 모바일 최적화와 Firefox 확장 배포
 - AI 사용량 조회 (Claude 구독, Google Antigravity): 취소. 필요해지면 위젯으로 추가
@@ -79,7 +79,7 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 | eclass·FOR-S | FOR-S HTML 로컬 파싱, eclass는 브라우저 새 탭으로 강의실 선택 요청 | 학교 세션은 사용자의 브라우저에만 있으며 시간표의 강의실 이동만 지원 |
 | 서버 | Go `net/http` (ser8, Linux, systemd) | 정적 홈페이지와 API 제공 |
 | DB | SQLite (`modernc.org/sqlite`) | 계정별 자료를 파일 하나에 저장, cgo 없이 빌드 |
-| 구글 캘린더 | 배포 후 연동 예정 | 읽기 전용으로 추가 |
+| 구글 캘린더 | 배포 후 연동 예정 | 조회와 일정 추가·수정·삭제·이동 |
 | 서버 접속 | `tailscale serve` HTTPS (`https://ser8.<tailnet>.ts.net`) | tailnet 내부 HTTPS |
 | 비밀번호 | Vaultwarden (ser8) + Bitwarden | 검증된 암호화, 오프라인 캐시, 자동완성 |
 | 린트·포맷 | Biome (웹), gofmt (서버) | 코드 검사와 포맷 |

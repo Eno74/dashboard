@@ -5,6 +5,7 @@ import { isRecord } from './guards.ts';
 import type {
   Account,
   CalendarEvent,
+  CalendarEventInput,
   Dorm,
   DormMenu,
   DormMenuDay,
@@ -348,9 +349,42 @@ export async function getCalendarEvents(days = 14): Promise<CalendarEvent[]> {
   }
   const body = await readJson(response);
   if (!Array.isArray(body) || !body.every(isCalendarEvent)) throw new Error(BAD_SHAPE);
-  return body.map(({ id, title, start, end, allDay, location }) =>
-    location === undefined ? { id, title, start, end, allDay } : { id, title, start, end, allDay, location },
-  );
+  return body.map(toCalendarEvent);
+}
+
+function toCalendarEvent({ id, title, start, end, allDay, location }: CalendarEvent): CalendarEvent {
+  return location === undefined ? { id, title, start, end, allDay } : { id, title, start, end, allDay, location };
+}
+
+/** Sends one calendar write; a 403 means the grant lacks write access and must be connected again. */
+async function writeCalendar(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await request(`/api/calendar/events${path}`, init);
+  } catch (error) {
+    if (error instanceof ServerError && error.status === 403) throw new Error(CALENDAR_NOT_CONNECTED);
+    throw error;
+  }
+}
+
+async function readCalendarEvent(response: Response): Promise<CalendarEvent> {
+  const body = await readJson(response);
+  if (!isCalendarEvent(body)) throw new Error(BAD_SHAPE);
+  return toCalendarEvent(body);
+}
+
+export async function createCalendarEvent(input: CalendarEventInput): Promise<CalendarEvent> {
+  return readCalendarEvent(await writeCalendar('', { method: 'POST', headers: JSON_BODY_HEADERS, body: JSON.stringify(input) }));
+}
+
+/** Changes title, place and time; for a recurring event only this occurrence. */
+export async function updateCalendarEvent(id: string, input: CalendarEventInput): Promise<CalendarEvent> {
+  return readCalendarEvent(await writeCalendar(`/${encodeURIComponent(id)}`, {
+    method: 'PATCH', headers: JSON_BODY_HEADERS, body: JSON.stringify(input),
+  }));
+}
+
+export async function deleteCalendarEvent(id: string): Promise<void> {
+  await writeCalendar(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 // ---- meals ----

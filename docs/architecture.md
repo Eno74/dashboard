@@ -28,7 +28,7 @@ flowchart LR
 - WebGL2는 탭이 숨겨지면 정지하며 동작 줄이기 설정을 따른다. 일반 웹페이지는 Firefox 기본 검색엔진 API에 접근할 수 없다.
 - 대시보드에서 시작화면으로 복귀할 때 검색바의 최종 도착 좌표·크기를 다음 화면의 첫 애니메이션 프레임에 전달한다. 새로고침으로 진입 좌표가 사라지거나 화면 크기가 바뀌어도, 새 시작화면의 실제 배치로 연속해서 이동한다.
 - eclass 자료 수집·FOR-S 서버 직접 연동은 미구현이다. 시간표의 eclass 강의실 이동만 사용자의 브라우저 새 탭으로 제공한다. 비밀번호·쿠키를 추출하거나 서버로 전송하지 않는다.
-- Google Calendar는 로그인한 계정의 `primary`를 읽기 전용으로 조회한다.
+- Google Calendar는 로그인한 계정의 `primary`를 조회하고, 달력 위젯에서 일정을 추가·수정(제목·장소·시간만)·삭제·다른 날로 이동한다. 반복 일정은 해당 회차만 바뀐다.
 
 자체 서버의 메모·링크 저장과 FOR-S 결과 저장은 허용한다. **외부 시스템에 대한 조회 전용**이라는 제한과 구분한다.
 
@@ -78,6 +78,9 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | GET | `/api/timetable-settings` | 세션 쿠키 | 200 `TimetableSettings { semester: string \| null, eclassCourses: {학기: {과목명: ID}} }`, 미저장 시 `{"semester":null,"eclassCourses":{}}` |
 | PUT | `/api/timetable-settings` | `TimetableSettings`, 본문 최대 64KiB | 204, 계정의 표시 학기·eclass 과목 연결 전체 교체. JSON·학기 형식 오류, 누락·null인 `eclassCourses`, 빈 과목명, `A`+숫자가 아닌 ID는 400 |
 | GET | `/api/calendar/events?days=14` | `days` 1~60(기본 14), 세션 쿠키 | 200 `CalendarEvent[]`, 해당 계정의 `primary` 캘린더를 서울 날짜별 종일 일정 우선·시간 일정은 실제 시작 시각 순으로 반환. 반복 일정은 인스턴스로 펼침. 캘린더 미연결·권한 만료 403, 상위 실패 502, `days` 오류 400 |
+| POST | `/api/calendar/events` | `CalendarEventInput { title, start, end, allDay, location }`, `Content-Type: application/json`(아니면 415), 본문 최대 64KiB, 세션 쿠키 | 201 `CalendarEvent`. 제목 공백·500자 초과, 장소 1000자 초과, `allDay`와 맞지 않는 형식(종일 `YYYY-MM-DD`, 아니면 RFC 3339), `end`가 `start` 이후가 아니면 400. 제목이 `(제목 없음)`이면 Google에 제목을 보내지 않아 제목 없는 일정으로 남는다. 미연결이거나 저장된 권한에 쓰기 범위가 없으면 403, 상위 실패 502 |
+| PATCH | `/api/calendar/events/{id}` | `CalendarEventInput` | 200 `CalendarEvent`. 제목·장소·시간만 바꾸고 설명·참석자 등은 유지. `id`는 `[A-Za-z0-9_]` 1~1000자(아니면 400). 없거나 삭제된 일정 404, 그 밖은 POST와 같음 |
+| DELETE | `/api/calendar/events/{id}` | 없음 | 204. 오류는 PATCH와 같음 |
 | GET | `/api/meals?dorm=kb` | `dorm`은 `kb`·`sunglim`·`surim`(기본 `kb`) | 200 `DormMenu`, 생활관 사이트(`/livng/dining/?foodtype=`)의 이번 주 식단. 서버가 학사별로 30분 캐시한다. `dorm` 오류 400, 상위 실패·구조 변경(식단 행 없음) 502 |
 
 `/`은 홈페이지를 제공하며 미구현 `/api/*`는 404다. 제거된 `/api/layout`은 410 Gone으로 응답해 구버전 탭이 이를 정상 빈 배치로 해석하지 않게 한다. 배치 읽기·쓰기 기능은 제공하지 않는다. Todo 입력은 본문 1MiB 제한을 포함해 오류 시 400, 없음 404다.
@@ -87,7 +90,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 - `GET /api/timetable` 목록에서 고르는 표시 학기는 `PUT /api/timetable-settings`로 계정별 저장하여 기기 사이에 공유한다. 수업 데이터 자체를 PUT하거나 재가져오지는 않는다. 현재 시간표 스키마는 미저장 학기와 빈 학기를 구분하지 않으므로 수업을 모두 지운 학기는 목록에서 빠진다.
 - JSON 성공 응답은 `Content-Type: application/json`과 `json.NewEncoder`를 사용한다. 오류는 `http.Error`로 입력 400, 리소스 없음 404, 상위 실패 502를 반환한다.
 - 외부 응답 원문을 클라이언트나 로그에 전달하지 않는다. 로그에는 비밀값·개인정보를 제거한 진단 정보만 남긴다.
-- 인증 응답 4개는 `Cache-Control: no-store`다. 토큰 조회·저장용 공개 API, eclass 제출·발송 API, Calendar 쓰기 API는 제공하지 않는다.
+- 인증 응답 4개는 `Cache-Control: no-store`다. 토큰 조회·저장용 공개 API, eclass 제출·발송 API는 제공하지 않는다. Calendar 쓰기는 위 세 API로 `primary` 일정만 다룬다.
 
 ## 5. ser8·외부 연동 장애
 
@@ -118,7 +121,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | `DASHBOARD_WEB_DIR` | 정적 웹 빌드 경로. 비어 있으면 `web/dist` |
 | `DORM_MEAL_BASE_URL` | 생활관 사이트 주소 재정의(테스트용). 비어 있으면 `https://housing.seoultech.ac.kr` |
 
-Google 인증 환경변수 4개가 없거나 형식이 잘못되면 DB를 열기 전에 서버 시작을 중단하며 오류에는 변수 이름만 표시한다. Google Calendar는 읽기 전용(`https://www.googleapis.com/auth/calendar.events.readonly`)이다. 서버는 SQLite의 계정별 암호화 refresh token으로 access token을 발급받아 계정별 메모리에만 두고 `primary`를 조회한다. refresh token이 없거나 복호화할 수 없거나 `invalid_grant`이면 해당 토큰 행을 삭제하고 403을 반환한다. 다른 상위 실패는 502이며 기존 토큰을 유지한다. 테스트용 주소 재정의는 `GOOGLE_AUTH_URL`(기본 `https://accounts.google.com/o/oauth2/v2/auth`), `GOOGLE_TOKEN_URL`(기본 `https://oauth2.googleapis.com/token`), `GOOGLE_USERINFO_URL`(기본 `https://openidconnect.googleapis.com/v1/userinfo`), `GOOGLE_CALENDAR_BASE_URL`(기본 `https://www.googleapis.com/calendar/v3`)이다.
+Google 인증 환경변수 4개가 없거나 형식이 잘못되면 DB를 열기 전에 서버 시작을 중단하며 오류에는 변수 이름만 표시한다. 로그인은 Google Calendar 범위 `https://www.googleapis.com/auth/calendar.events`(일정 읽기·쓰기)를 요청한다. 다시 로그인할 때 이 범위나 이전의 `calendar.events.readonly` 중 하나라도 받으면 refresh token을 저장한다. 읽기 전용 동의로 저장된 계정은 조회는 되지만 쓰기에서 Google이 `insufficientPermissions`로 거절하며, 서버는 403을 반환하고 위젯은 다시 연결을 안내한다. 서버는 SQLite의 계정별 암호화 refresh token으로 access token을 발급받아 계정별 메모리에만 두고 `primary`를 조회·변경한다. refresh token이 없거나 복호화할 수 없거나 `invalid_grant`이면 해당 토큰 행을 삭제하고 403을 반환한다. 다른 상위 실패는 502이며 기존 토큰을 유지한다. 테스트용 주소 재정의는 `GOOGLE_AUTH_URL`(기본 `https://accounts.google.com/o/oauth2/v2/auth`), `GOOGLE_TOKEN_URL`(기본 `https://oauth2.googleapis.com/token`), `GOOGLE_USERINFO_URL`(기본 `https://openidconnect.googleapis.com/v1/userinfo`), `GOOGLE_CALENDAR_BASE_URL`(기본 `https://www.googleapis.com/calendar/v3`)이다.
 
 앱 인증은 Google 로그인과 세션 쿠키로 처리한다. 시작화면의 시계·검색·날씨는 로그인 없이 동작하며 링크는 로그인한 계정의 것만 표시한다. 대시보드는 로그인 패널을 제공하고 계정 자료는 서버에서 세션으로 제한한다. 별도 로그인 허용 목록은 없으며 Google 콘솔 테스트 사용자(게시 후에는 모든 계정)가 로그인할 수 있다. 로그인은 state·PKCE와 확인된 이메일을 사용한다. 세션 쿠키는 `__Host-dashboard_session`, OAuth 임시 쿠키는 `__Host-dashboard_oauth`이며 둘 다 `Secure`·`HttpOnly`·`SameSite=Lax`·`Path=/`, Domain 없음으로 설정·삭제한다. 세션은 30일, OAuth 쿠키는 10분이며 세션은 15일 미만 남았을 때 연장한다. DB에는 세션 쿠키의 SHA-256 해시만 저장한다. 쓰기 요청은 기존 동일 출처 검사와 SameSite로 보호한다.
 
@@ -158,7 +161,7 @@ systemd 유닛은 `WorkingDirectory=<RemoteDir>`, `ExecStart=<RemoteDir>/<Binary
 ## Google 로그인 설정
 
 1. Google Cloud 콘솔에서 **웹 애플리케이션** OAuth 클라이언트를 만든다. 승인된 redirect URI는 `https://dash.eno74.party/api/auth/callback`이며 `GOOGLE_REDIRECT_URL`과 일치해야 한다.
-2. 데이터 액세스 범위에 `openid`·`email`·`https://www.googleapis.com/auth/calendar.events.readonly`를 설정한다. 앱이 테스트 상태이면 사용할 Google 계정을 테스트 사용자에 추가한다.
+2. 데이터 액세스 범위에 `openid`·`email`·`https://www.googleapis.com/auth/calendar.events`를 설정한다. 앱이 테스트 상태이면 사용할 Google 계정을 테스트 사용자에 추가한다.
 3. ser8의 `server.env`에 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`·`GOOGLE_REDIRECT_URL`·`DASHBOARD_TOKEN_KEY`를 설정한다. 암호화 키는 `openssl rand -base64 32`로 생성하고 실제 값은 저장소·로그에 남기지 않는다.
 4. 첫 업데이트 전에 `dashboard.db`를 백업한다. 기존 할 일·링크·메모·시간표는 업데이트 후 처음 로그인한 계정이 가져가므로 소유자가 먼저 로그인한다.
 
