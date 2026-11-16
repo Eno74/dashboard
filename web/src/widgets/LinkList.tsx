@@ -105,6 +105,7 @@ export function LinkList() {
               >
                 <a
                   href={link.url}
+                  target="_blank"
                   rel="noopener noreferrer"
                   draggable={false}
                   onClick={(event) => {

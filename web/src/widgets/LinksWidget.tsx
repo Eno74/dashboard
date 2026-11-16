@@ -163,7 +163,7 @@ export function LinksWidget() {
             // biome-ignore lint/suspicious/noArrayIndexKey: the list is replaced as a whole and has no id
             <li key={`${index}:${link.url}`} className={rowClass(index)}>
               {isWebUrl(link.url) ? (
-                <a href={link.url} rel="noopener noreferrer">
+                <a href={link.url} target="_blank" rel="noopener noreferrer">
                   <LinkIcon key={link.url} url={link.url} title={link.title} />
                   <span className="link-title">{link.title}</span>
                 </a>
