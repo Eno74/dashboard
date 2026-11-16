@@ -33,8 +33,11 @@ export function parseCourseId(input: string): string | null {
   return KJKEY.exec(text)?.[1] ?? null;
 }
 
-/** The digit eclass puts after the year: confirmed 1학기 = 1, 여름학기 = 2, 2학기 = 3; 겨울학기 is unknown. */
-const TERM_DIGIT: Readonly<Record<string, string>> = { '1': '1', summer: '2', '2': '3' };
+/**
+ * The digit eclass puts after the year: confirmed 1학기 = 1, 여름학기 = 2, 2학기 = 3. 겨울학기 = 4
+ * is assumed (the next number) and not confirmed against eclass.
+ */
+const TERM_DIGIT: Readonly<Record<string, string>> = { '1': '1', summer: '2', '2': '3', winter: '4' };
 
 /**
  * The eclass course id of a course, `A` + year + term digit + 6-digit course code + 5-digit section
