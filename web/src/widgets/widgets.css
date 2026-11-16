@@ -206,7 +206,6 @@
   position: sticky;
   left: 0;
   z-index: 3;
-  background: #0a0f1cd9;
 }
 
 .timetable-grid-day {
@@ -222,34 +221,21 @@
 .timetable-grid-day.is-sunday { color: #ff8a8a; }
 
 /* Today: tinted column and header; the class under way is outlined; a line marks the current time. */
-.timetable-grid-day.is-today {
-  color: var(--widget-accent, #8fe3b0);
-  box-shadow: inset 0 -2px 0 var(--widget-accent, #8fe3b0);
-}
+.timetable-grid-day.is-today,
 .timetable-grid-cell.is-today {
-  background-color: color-mix(in srgb, var(--widget-accent, #8fe3b0) 8%, transparent);
+  background-color: #00000080;
 }
 .timetable-block.is-now {
-  border-color: var(--widget-accent, #8fe3b0);
-  box-shadow: 0 0 0 1px var(--widget-accent, #8fe3b0), inset 0 1px 0 #ffffff1f;
+  border-color: color-mix(in srgb, var(--widget-accent, #8fe3b0) 30%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--widget-accent, #8fe3b0) 30%, transparent), inset 0 1px 0 #ffffff40;
 }
 .timetable-now-line {
   position: relative;
   z-index: 3;
   align-self: start;
-  height: 2px;
-  background: #ff6b6b;
+  height: 1px;
+  background: #ffffff;
   pointer-events: none;
-}
-.timetable-now-line::before {
-  content: '';
-  position: absolute;
-  left: -3px;
-  top: -2px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #ff6b6b;
 }
 
 .timetable-grid-hour {
@@ -259,7 +245,6 @@
   box-sizing: border-box;
   min-height: var(--tt-hour);
   padding-right: 0.4rem;
-  background: #0a0f1cd9;
   text-align: right;
   color: #a7b4cc;
 }
@@ -284,10 +269,10 @@
   min-width: 0;
   margin: 1px 2px;
   padding: clamp(.12rem, .8cqi, .25rem) clamp(.15rem, 1cqi, .35rem);
-  border: 1px solid hsl(var(--tt-hue) 85% 82% / 0.42);
+  border: 1px solid hsl(var(--tt-hue) 85% 82% / 0.126);
   border-radius: 0.6rem;
-  background: hsl(var(--tt-hue) 80% 76% / 0.2);
-  box-shadow: inset 0 1px 0 #ffffff1f;
+  background: #0a0f1c80;
+  box-shadow: inset 0 1px 0 #ffffff40;
   color: hsl(var(--tt-hue) 90% 93%);
   word-break: keep-all;
   overflow-wrap: anywhere;
@@ -315,9 +300,9 @@
   justify-content: flex-start;
   width: auto;
   padding: 0.25rem 0.35rem;
-  border: 1px solid hsl(var(--tt-hue) 85% 82% / 0.42);
+  border: 1px solid hsl(var(--tt-hue) 85% 82% / 0.126);
   border-radius: 0.6rem;
-  background: hsl(var(--tt-hue) 80% 76% / 0.2);
+  background: #0a0f1c80;
   color: hsl(var(--tt-hue) 90% 93%);
   font: inherit;
   text-align: left;
@@ -326,8 +311,8 @@
 }
 
 .timetable-block-link:hover:not(:disabled) {
-  background: hsl(var(--tt-hue) 80% 76% / 0.32);
-  border-color: hsl(var(--tt-hue) 85% 82% / 0.7);
+  background: #1b2b42a6;
+  border-color: hsl(var(--tt-hue) 85% 82% / 0.21);
 }
 
 .timetable-eclass-note,
