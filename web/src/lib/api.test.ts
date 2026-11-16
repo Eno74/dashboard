@@ -80,6 +80,16 @@ describe('saved timetable catalog', () => {
     expect(await getTimetableSemesters()).toEqual([]);
   });
 
+  it('fills codes an older server omits and keeps sent ones, dropping unknown fields', async () => {
+    const entry = { course: 'A', day: 1, start: '09:00', end: '09:50', room: '', professor: '' };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json([entry])));
+    expect(await getTimetable('2026-2')).toEqual([{ ...entry, subjectCode: '', section: '' }]);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json([{ ...entry, subjectCode: '109004', section: '11002', extra: 'x' }])));
+    expect(await getTimetable('2026-2')).toEqual([{ ...entry, subjectCode: '109004', section: '11002' }]);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json([{ ...entry, subjectCode: 109004 }])));
+    await expect(getTimetable('2026-2')).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');
+  });
+
   it.each([null, {}, ['2026-3'], [2026], ['2026-1', null]].map((body) => ({ body })))(
     'rejects malformed catalogs: $body',
     async ({ body }) => {

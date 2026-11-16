@@ -1,8 +1,10 @@
 package main
 
 import (
+	"database/sql"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -36,5 +38,61 @@ func TestRemovedLayoutIsGoneNotAnEmptyDocument(t *testing.T) {
 	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	for _, method := range []string{http.MethodGet, http.MethodPut} {
 		expect(t, do(h, method, "/api/layout", `{}`), http.StatusGone)
+	}
+}
+
+func TestTimetableCodeColumnsMigrateInPlace(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "d.db")
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// After accounts, before the course codes.
+	if _, err := old.Exec(`CREATE TABLE timetable_entries (id INTEGER PRIMARY KEY, semester TEXT NOT NULL, course TEXT NOT NULL,
+		day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 7), start_time TEXT NOT NULL, end_time TEXT NOT NULL,
+		room TEXT NOT NULL DEFAULT '', professor TEXT NOT NULL DEFAULT '',
+		user_id INTEGER REFERENCES users (id) ON DELETE CASCADE) STRICT;
+		INSERT INTO timetable_entries (semester, course, day, start_time, end_time) VALUES ('2026-2', 'old course', 1, '09:00', '10:00');`); err != nil {
+		t.Fatal(err)
+	}
+	_ = old.Close()
+
+	columns := func(db *sql.DB) string {
+		rows, err := db.Query(`SELECT name FROM pragma_table_info('timetable_entries') ORDER BY cid`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var names []string
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				t.Fatal(err)
+			}
+			names = append(names, name)
+		}
+		return strings.Join(names, ",")
+	}
+	fresh, _ := newTestServer(t, filepath.Join(dir, "fresh.db"))
+	want := columns(fresh.db)
+	_ = fresh.db.Close()
+
+	const coded = `[{"course":"new course","day":2,"start":"10:00","end":"10:50","room":"R","professor":"P","subjectCode":"109004","section":"11002"}]`
+	for reopen := range 2 {
+		s, h := newTestServer(t, path)
+		if got := columns(s.db); got != want {
+			t.Fatalf("reopen %d columns = %s, want %s", reopen, got, want)
+		}
+		if reopen == 0 {
+			if got := body(t, h, http.MethodGet, "/api/timetable/2026-2", "", http.StatusOK); got != `[{"course":"old course","day":1,"start":"09:00","end":"10:00","room":"","professor":"","subjectCode":"","section":""}]` {
+				t.Fatalf("migrated row = %s", got)
+			}
+			expect(t, do(h, http.MethodPut, "/api/timetable/2026-2", coded), http.StatusNoContent)
+		}
+		if got := body(t, h, http.MethodGet, "/api/timetable/2026-2", "", http.StatusOK); got != coded {
+			t.Fatalf("reopen %d = %s", reopen, got)
+		}
+		_ = s.db.Close()
 	}
 }

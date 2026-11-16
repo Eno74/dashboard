@@ -98,11 +98,15 @@ func TestTimetableSemesterIsolation(t *testing.T) {
 	if got := body(t, h, "GET", "/api/timetable/2026-2", "", 200); got != "[]" {
 		t.Fatalf("unsaved semester = %s", got)
 	}
-	const a = `[{"course":"Math","day":1,"start":"09:00","end":"10:15","room":"R1","professor":"P"},` +
-		`{"course":"Math","day":3,"start":"09:00","end":"10:15","room":"R1","professor":"P"}]`
+	const a = `[{"course":"Math","day":1,"start":"09:00","end":"10:15","room":"R1","professor":"P","subjectCode":"109004","section":"11002"},` +
+		`{"course":"Math","day":3,"start":"09:00","end":"10:15","room":"R1","professor":"P","subjectCode":"","section":""}]`
 	const b = `[{"course":"Art","day":5,"start":"13:00","end":"14:00","room":"","professor":""}]`
 	expect(t, do(h, "PUT", "/api/timetable/2026-1", a), 204)
 	expect(t, do(h, "PUT", "/api/timetable/2026-2", b), 204)
+	// A body without the codes (an older client) is stored with empty codes.
+	if got := body(t, h, "GET", "/api/timetable/2026-2", "", 200); got != `[{"course":"Art","day":5,"start":"13:00","end":"14:00","room":"","professor":"","subjectCode":"","section":""}]` {
+		t.Fatalf("2026-2 without codes = %s", got)
+	}
 
 	if got := body(t, h, "GET", "/api/timetable/2026-1", "", 200); got != a {
 		t.Fatalf("2026-1 = %s", got)
@@ -122,6 +126,9 @@ func TestTimetableSemesterIsolation(t *testing.T) {
 			`{"course":"Y","day":8,"start":"09:00","end":"10:00","room":"","professor":""}]`), 400)
 	expect(t, do(h, "PUT", "/api/timetable/2026-1", `[{"course":"X","day":1,"start":"10:00","end":"09:00"}]`), 400)
 	expect(t, do(h, "PUT", "/api/timetable/2026-1", `[{"course":"X","day":1,"start":"9:00","end":"10:00"}]`), 400)
+	expect(t, do(h, "PUT", "/api/timetable/2026-1", `[{"course":"X","day":1,"start":"09:00","end":"10:00","subjectCode":"10900"}]`), 400)
+	expect(t, do(h, "PUT", "/api/timetable/2026-1", `[{"course":"X","day":1,"start":"09:00","end":"10:00","section":"1100x"}]`), 400)
+	expect(t, do(h, "PUT", "/api/timetable/2026-1", `[{"course":"X","day":1,"start":"09:00","end":"10:00","subjectCode":109004}]`), 400)
 	expect(t, do(h, "PUT", "/api/timetable/2026-1", `null`), 400)
 	expect(t, do(h, "PUT", "/api/timetable/2026-1", `{}`), 400)
 	expect(t, do(h, "PUT", "/api/timetable/bad", `[]`), 400)

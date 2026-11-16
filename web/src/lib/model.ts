@@ -43,6 +43,10 @@ export interface TimetableEntry {
   end: string;
   room: string;
   professor: string;
+  /** FOR-S course code (SUBJ_CD, 6 digits) of the imported confirmation; '' when unknown. */
+  subjectCode: string;
+  /** FOR-S section number (LECT_NUMB, 5 digits); '' when unknown. With subjectCode it gives the eclass id. */
+  section: string;
 }
 
 export interface Timetable {

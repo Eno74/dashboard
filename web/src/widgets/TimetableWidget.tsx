@@ -2,7 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { putTimetableSettings } from '../lib/api.ts';
 import { caches, getTimetableCache } from '../lib/cache.ts';
-import { adoptDeviceTimetableConfig, courseIdOf, openEclassCourse, readCourseIds, withCourseIds } from '../lib/eclassCourses.ts';
+import {
+  adoptDeviceTimetableConfig,
+  type CourseIds,
+  courseIdOf,
+  courseIdsFromEntries,
+  openEclassCourse,
+  readCourseIds,
+  withCourseIds,
+  withoutAutomatic,
+} from '../lib/eclassCourses.ts';
 import type { TimetableSettings } from '../lib/model.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
@@ -30,7 +39,10 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
   const cached = useCached(semester === null ? null : getTimetableCache(semester));
   const [editing, setEditing] = useState(false);
   const data = cached.data;
-  const courseIds = readCourseIds(settings?.eclassCourses ?? {}, semester);
+  const automaticIds: CourseIds = semester === null || data === null ? {} : courseIdsFromEntries(semester, data.entries);
+  const manualIds = readCourseIds(settings?.eclassCourses ?? {}, semester);
+  // A link entered by hand wins over the id derived from the saved course code and section.
+  const courseIds: CourseIds = { ...automaticIds, ...manualIds };
   const courseNames = [...new Set((data?.entries ?? []).map((entry) => entry.course).filter((name) => name !== ''))];
   const unlinked = courseNames.filter((name) => courseIdOf(courseIds, name) === null);
   const [openNote, setOpenNote] = useState<string | null>(null);
@@ -134,14 +146,16 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
           <SavedTimetablePicker onSelect={async (next) => {
             if (settings !== null && await saveSettings({ ...settings, semester: next })) setEditing(false);
           }} />
-          <TimetableImport onImported={async (next, ids) => {
+          <TimetableImport onImported={async (imported) => {
             if (settings === null) return false;
-            // Ids derived from the file win over earlier links of the same course names.
+            // Links equal to the ids the saved entries now give are redundant; only real overrides stay.
+            const manual = withoutAutomatic(
+              readCourseIds(settings.eclassCourses, imported.semester),
+              courseIdsFromEntries(imported.semester, imported.entries),
+            );
             const saved = await saveSettings({
-              semester: next,
-              eclassCourses: withCourseIds(settings.eclassCourses, next, {
-                ...readCourseIds(settings.eclassCourses, next), ...ids,
-              }),
+              semester: imported.semester,
+              eclassCourses: withCourseIds(settings.eclassCourses, imported.semester, manual),
             });
             if (saved) setEditing(false);
             return saved;
@@ -158,7 +172,8 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
                 key={`eclass-${semester}`}
                 semester={semester}
                 courseNames={courseNames}
-                saved={courseIds}
+                saved={manualIds}
+                automatic={automaticIds}
                 onSave={(ids) => settings === null ? Promise.resolve(false) : saveSettings({
                   ...settings, eclassCourses: withCourseIds(settings.eclassCourses, semester, ids),
                 })}
@@ -185,7 +200,7 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
           {unlinked.length > 0 && (
             <p className="timetable-eclass-hint">
               {unlinked.length === courseNames.length
-                ? '과목을 눌러 eclass 강의실을 열려면 연필의 "eclass 강의실 연결"에서 과목마다 강의실을 연결하세요.'
+                ? '과목을 눌러 eclass 강의실을 열려면 수강신청확인서를 다시 가져오세요. 과목코드로 강의실이 자동 연결됩니다. 직접 연결은 연필의 "eclass 강의실 연결"에서 합니다.'
                 : `강의실이 연결되지 않은 과목(${unlinked.length}개)은 눌러도 열리지 않습니다. 연필의 "eclass 강의실 연결"에서 연결하세요.`}
             </p>
           )}

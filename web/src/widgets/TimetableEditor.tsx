@@ -15,6 +15,8 @@ interface Row {
   end: string;
   room: string;
   professor: string;
+  subjectCode: string;
+  section: string;
 }
 
 function validate(rows: readonly Row[]): string | null {
@@ -57,7 +59,7 @@ export function TimetableEditor({
 
   function add() {
     const id = nextId.current++;
-    setRows((current) => [...current, { id, course: '', day: 1, start: '09:00', end: '10:00', room: '', professor: '' }]);
+    setRows((current) => [...current, { id, course: '', day: 1, start: '09:00', end: '10:00', room: '', professor: '', subjectCode: '', section: '' }]);
     setProblem(null);
   }
 
@@ -77,6 +79,8 @@ export function TimetableEditor({
           end: row.end,
           room: row.room.trim(),
           professor: row.professor.trim(),
+          subjectCode: row.subjectCode,
+          section: row.section,
         })),
       );
     } catch (error) {

@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { adoptDeviceTimetableConfig, buildCourseId, courseIdOf, parseCourseId, readCourseIds, withCourseIds } from './eclassCourses.ts';
+import {
+  adoptDeviceTimetableConfig,
+  buildCourseId,
+  courseIdOf,
+  courseIdsFromEntries,
+  parseCourseId,
+  readCourseIds,
+  withCourseIds,
+  withoutAutomatic,
+} from './eclassCourses.ts';
+import type { TimetableEntry } from './model.ts';
 
 const calculusId = 'A2026312345600001';
 
@@ -98,5 +108,33 @@ describe('buildCourseId', () => {
     expect(buildCourseId('2026-2', '10900', '11002')).toBeNull();
     expect(buildCourseId('2026-2', '109004', '1100x')).toBeNull();
     expect(buildCourseId('bad', '109004', '11002')).toBeNull();
+  });
+});
+
+function entry(course: string, subjectCode: string, section: string): TimetableEntry {
+  return { course, day: 1, start: '09:00', end: '09:50', room: '', professor: '', subjectCode, section };
+}
+
+describe('courseIdsFromEntries', () => {
+  it('builds ids from saved codes, skipping uncoded entries and names with two sections', () => {
+    expect(courseIdsFromEntries('2026-2', [
+      entry('A', '109004', '11002'), entry('A', '109004', '11002'), entry('B', '', ''),
+      entry('C', '100100', '11001'), entry('C', '100100', '11002'),
+      entry('D', '109482', '21002'), entry('D', '', ''),
+    ])).toEqual({ A: 'A2026310900411002', D: 'A2026310948221002' });
+  });
+
+  it('ignores cached entries saved before the codes existed', () => {
+    const old = { course: 'E', day: 1, start: '09:00', end: '09:50', room: '', professor: '' } as unknown as TimetableEntry;
+    expect(courseIdsFromEntries('2026-2', [old])).toEqual({});
+  });
+});
+
+describe('withoutAutomatic', () => {
+  it('drops links equal to the automatic id', () => {
+    expect(withoutAutomatic(
+      { A: 'A2026310900411002', B: 'A2026399999911001', C: 'A2026310000011001' },
+      { A: 'A2026310900411002', B: 'A2026310948221002' },
+    )).toEqual({ B: 'A2026399999911001', C: 'A2026310000011001' });
   });
 });

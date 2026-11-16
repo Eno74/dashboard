@@ -9,22 +9,27 @@ import (
 const maxTimetableBody = 1 << 20
 
 var (
-	semesterRe = regexp.MustCompile(`^\d{4}-(1|2|summer|winter)$`)
-	hhmmRe     = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+	semesterRe    = regexp.MustCompile(`^\d{4}-(1|2|summer|winter)$`)
+	hhmmRe        = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+	subjectCodeRe = regexp.MustCompile(`^(\d{6})?$`)
+	sectionRe     = regexp.MustCompile(`^(\d{5})?$`)
 )
 
 type TimetableEntry struct {
-	Course    string `json:"course"`
-	Day       int    `json:"day"`
-	Start     string `json:"start"`
-	End       string `json:"end"`
-	Room      string `json:"room"`
-	Professor string `json:"professor"`
+	Course      string `json:"course"`
+	Day         int    `json:"day"`
+	Start       string `json:"start"`
+	End         string `json:"end"`
+	Room        string `json:"room"`
+	Professor   string `json:"professor"`
+	SubjectCode string `json:"subjectCode"`
+	Section     string `json:"section"`
 }
 
 func validTimetableEntry(e TimetableEntry) bool {
 	return e.Course != "" && e.Day >= 1 && e.Day <= 7 &&
-		hhmmRe.MatchString(e.Start) && hhmmRe.MatchString(e.End) && e.Start < e.End
+		hhmmRe.MatchString(e.Start) && hhmmRe.MatchString(e.End) && e.Start < e.End &&
+		subjectCodeRe.MatchString(e.SubjectCode) && sectionRe.MatchString(e.Section)
 }
 
 // listTimetableSemesters lists only semesters that contain saved classes.
@@ -62,7 +67,7 @@ func (s *server) getTimetable(w http.ResponseWriter, r *http.Request, uid int64)
 		return
 	}
 	rows, err := s.db.QueryContext(r.Context(),
-		`SELECT course, day, start_time, end_time, room, professor
+		`SELECT course, day, start_time, end_time, room, professor, subject_code, section
 		 FROM timetable_entries WHERE semester = ? AND user_id = ? ORDER BY id`, sem, uid)
 	if err != nil {
 		internalError(w, "get timetable", err)
@@ -73,7 +78,7 @@ func (s *server) getTimetable(w http.ResponseWriter, r *http.Request, uid int64)
 	out := []TimetableEntry{}
 	for rows.Next() {
 		var e TimetableEntry
-		if err := rows.Scan(&e.Course, &e.Day, &e.Start, &e.End, &e.Room, &e.Professor); err != nil {
+		if err := rows.Scan(&e.Course, &e.Day, &e.Start, &e.End, &e.Room, &e.Professor, &e.SubjectCode, &e.Section); err != nil {
 			internalError(w, "scan timetable entry", err)
 			return
 		}
@@ -118,9 +123,9 @@ func (s *server) putTimetable(w http.ResponseWriter, r *http.Request, uid int64)
 	}
 	for _, e := range in {
 		if _, err := tx.ExecContext(r.Context(),
-			`INSERT INTO timetable_entries (semester, course, day, start_time, end_time, room, professor, user_id)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			sem, e.Course, e.Day, e.Start, e.End, e.Room, e.Professor, uid); err != nil {
+			`INSERT INTO timetable_entries (semester, course, day, start_time, end_time, room, professor, user_id, subject_code, section)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			sem, e.Course, e.Day, e.Start, e.End, e.Room, e.Professor, uid, e.SubjectCode, e.Section); err != nil {
 			internalError(w, "put timetable", err)
 			return
 		}

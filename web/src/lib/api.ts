@@ -272,7 +272,9 @@ export async function putTimetableSettings(settings: TimetableSettings): Promise
   if (response.status !== 204) throw new Error(BAD_SHAPE);
 }
 
-function isTimetableEntry(value: unknown): value is TimetableEntry {
+function isTimetableEntry(
+  value: unknown,
+): value is Omit<TimetableEntry, 'subjectCode' | 'section'> & Partial<Pick<TimetableEntry, 'subjectCode' | 'section'>> {
   if (!isRecord(value)) return false;
   return (
     typeof value.course === 'string' &&
@@ -283,7 +285,9 @@ function isTimetableEntry(value: unknown): value is TimetableEntry {
     typeof value.start === 'string' &&
     typeof value.end === 'string' &&
     typeof value.room === 'string' &&
-    typeof value.professor === 'string'
+    typeof value.professor === 'string' &&
+    (value.subjectCode === undefined || typeof value.subjectCode === 'string') &&
+    (value.section === undefined || typeof value.section === 'string')
   );
 }
 
@@ -303,7 +307,10 @@ export async function getTimetable(semester: string): Promise<TimetableEntry[]> 
     await request(`/api/timetable/${encodeURIComponent(semester)}`, { headers: JSON_HEADERS }),
   );
   if (!Array.isArray(body) || !body.every(isTimetableEntry)) throw new Error(BAD_SHAPE);
-  return body.map(({ course, day, start, end, room, professor }) => ({ course, day, start, end, room, professor }));
+  // An older server omits the codes.
+  return body.map(({ course, day, start, end, room, professor, subjectCode, section }) => ({
+    course, day, start, end, room, professor, subjectCode: subjectCode ?? '', section: section ?? '',
+  }));
 }
 
 /** Replaces only the selected semester; other semesters are preserved. */

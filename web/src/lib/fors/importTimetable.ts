@@ -1,7 +1,6 @@
 // Parses the rendered FOR-S enrollment confirmation saved with Ctrl+S.
 // A tokenizer reads only semester controls and jqGrid cells; no DOM, script
 // execution, resource loading, or original-file storage is involved.
-import { buildCourseId } from '../eclassCourses.ts';
 import type { Timetable, TimetableEntry, Weekday } from '../model.ts';
 
 /** Bound untrusted input before tokenization. */
@@ -305,6 +304,11 @@ export function parseTimetableHtml(html: string): Timetable {
     if (course === '') fail('과목명이 비어 있는 행이 있습니다.');
     const professor = required(row, 'PROF', course);
     const room = required(row, 'BLDG_KNM', course);
+    // Optional: without them the import still succeeds, only the eclass link is missing.
+    const code = row.cells.get('SUBJ_CD') ?? '';
+    const lectNumb = row.cells.get('LECT_NUMB') ?? '';
+    const subjectCode = /^\d{6}$/.test(code) ? code : '';
+    const section = /^\d{5}$/.test(lectNumb) ? lectNumb : '';
 
     let scheduled = false;
     for (const [column, day] of DAY_COLUMNS) {
@@ -326,6 +330,8 @@ export function parseTimetableHtml(html: string): Timetable {
           end: PERIOD_END[prev] as string,
           room,
           professor,
+          subjectCode,
+          section,
         });
         first = period;
         prev = period;
@@ -337,28 +343,4 @@ export function parseTimetableHtml(html: string): Timetable {
   if (entries.length > MAX_TIMETABLE_ENTRIES) fail(`시간표 항목이 ${MAX_TIMETABLE_ENTRIES}개를 넘어 가져올 수 없습니다.`);
   entries.sort((a, b) => a.day - b.day || a.start.localeCompare(b.start) || a.course.localeCompare(b.course));
   return { semester, entries };
-}
-
-/**
- * The eclass course id (KJKEY) of each course in a saved confirmation, by course name, built from
- * its 과목코드 (SUBJ_CD) and 강좌번호 (LECT_NUMB). A course without the two columns, with a name that
- * appears twice (two sections), or in a semester whose eclass digit is unknown is left out; the user
- * links those by hand. Call after parseTimetableHtml accepted the same HTML.
- */
-export function parseEclassCourseIds(html: string): Record<string, string> {
-  const extracted = extract(tokenize(html));
-  const semester = resolveSemester(extracted);
-  const counts = new Map<string, number>();
-  for (const row of extracted.rows) {
-    const name = row.cells.get('SUBJ_KNM') ?? '';
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  const ids: Record<string, string> = {};
-  for (const row of extracted.rows) {
-    const name = row.cells.get('SUBJ_KNM') ?? '';
-    if (name === '' || counts.get(name) !== 1) continue;
-    const id = buildCourseId(semester, row.cells.get('SUBJ_CD') ?? '', row.cells.get('LECT_NUMB') ?? '');
-    if (id !== null) ids[name] = id;
-  }
-  return ids;
 }

@@ -36,7 +36,7 @@ flowchart LR
 
 `web/`은 홈페이지, 위젯, 브라우저 저장소 및 독립 서버·날씨 source를 포함한다. `cmd/server/`는 기존 API와 정적 파일을 제공한다. FOR-S 저장 HTML은 브라우저에서 파싱한다. eclass 강의실 이동은 `web/src/lib/eclassCourses.ts`가 맡는다. 새 탭을 먼저 `/ilos/cls/st/co/eclass_room2.acl?KJKEY=<과목 ID>…`(GET, 로그인 세션에 과목 지정)으로 보내고 0.4초 뒤 `/ilos/cls/st/submain/submain_form.acl`로 보낸다. 다른 사이트의 POST·iframe 요청은 SameSite 기본값 때문에 eclass 로그인 쿠키가 붙지 않아 직전 과목이 열리는 것을 Orca 브라우저에서 확인했고, 최상위 GET 이동으로 바꿔 과목이 정확히 열리는 것을 확인했다. 학교 로그인 세션은 그 브라우저의 eclass 쿠키뿐이며 앱은 읽지 않는다.
 
-과목별 강의실 번호(`A`+숫자)는 사용자가 직접 입력한다(번호 또는 `KJKEY=`가 들어 있는 주소). 정규식에 맞는 번호만 저장·전송한다. 표시 학기와 학기별 과목명→ID 매핑은 계정별 `TimetableSettings`로 저장하며 같은 계정의 모든 기기에서 공유한다. 학교 로그인 세션은 공유하지 않으므로 해당 브라우저에서 eclass에 로그인해야 하며, 모바일에서도 동작한다.
+과목별 강의실 번호(`A`+숫자)는 가져온 시간표 항목에 저장된 과목코드·강좌번호로 자동 계산하고, 사용자가 직접 입력한 번호(번호 또는 `KJKEY=`가 들어 있는 주소)가 있으면 그것을 쓴다. 정규식에 맞는 번호만 저장·전송한다. 표시 학기와 학기별 과목명→ID 직접 연결은 계정별 `TimetableSettings`로 저장하며 같은 계정의 모든 기기에서 공유한다. 학교 로그인 세션은 공유하지 않으므로 해당 브라우저에서 eclass에 로그인해야 하며, 모바일에서도 동작한다.
 
 - 로그인 페이지가 HTTP 200으로 와도 정상 빈 데이터로 취급하지 않는다. 응답 형식 변경·필수 필드 누락도 수집 실패다.
 - 외부 조회가 메시지 읽음·출석 같은 상태를 바꾸는지 확인하고, 상태를 바꾸는 요청은 사용하지 않는다.
@@ -73,8 +73,8 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | PATCH | `/api/memo/sections/{id}` | `{name?, body?, position?}` | 200 `MemoSection`, 순서 변경도 원자적으로 반영 |
 | DELETE | `/api/memo/sections/{id}` | 없음 | 204 |
 | GET | `/api/timetable` | 없음 | 200 `string[]`, 저장된 수업이 있는 학기 목록을 최신 학기부터 반환. 내용은 변경하지 않음 |
-| GET | `/api/timetable/{semester}` | 없음 | 200 `TimetableEntry[]`, 미저장 학기도 빈 배열 |
-| PUT | `/api/timetable/{semester}` | `TimetableEntry[]` | 204, 해당 학기만 전체 교체 |
+| GET | `/api/timetable/{semester}` | 없음 | 200 `TimetableEntry[]`(`subjectCode`·`section` 포함), 미저장 학기도 빈 배열 |
+| PUT | `/api/timetable/{semester}` | `TimetableEntry[]` | 204, 해당 학기만 전체 교체. `subjectCode`는 6자리·`section`은 5자리 숫자 또는 빈 문자열이며 형식이 틀리면 400, 생략하면 `''` |
 | GET | `/api/timetable-settings` | 세션 쿠키 | 200 `TimetableSettings { semester: string \| null, eclassCourses: {학기: {과목명: ID}} }`, 미저장 시 `{"semester":null,"eclassCourses":{}}` |
 | PUT | `/api/timetable-settings` | `TimetableSettings`, 본문 최대 64KiB | 204, 계정의 표시 학기·eclass 과목 연결 전체 교체. JSON·학기 형식 오류, 누락·null인 `eclassCourses`, 빈 과목명, `A`+숫자가 아닌 ID는 400 |
 | GET | `/api/calendar/events?days=14` | `days` 1~60(기본 14), 세션 쿠키 | 200 `CalendarEvent[]`, 해당 계정의 `primary` 캘린더를 서울 날짜별 종일 일정 우선·시간 일정은 실제 시작 시각 순으로 반환. 반복 일정은 인스턴스로 펼침. 캘린더 미연결·권한 만료 403, 상위 실패 502, `days` 오류 400 |

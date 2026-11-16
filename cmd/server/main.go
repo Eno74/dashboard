@@ -54,6 +54,9 @@ func applySchema(db *sql.DB, schema string) error {
 	if err != nil {
 		return err
 	}
+	if err = addTimetableCodeColumns(tx); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(schema); err != nil {
 		return err
 	}
@@ -93,6 +96,31 @@ func migrateLegacy(tx *sql.Tx) (bool, error) {
 	}
 	_, err := tx.Exec(`DROP INDEX IF EXISTS timetable_entries_semester`)
 	return renamed, err
+}
+
+// addTimetableCodeColumns appends subject_code and section to a timetable_entries
+// table created before them, in schema order.
+func addTimetableCodeColumns(tx *sql.Tx) error {
+	var exists bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'timetable_entries')`).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return nil
+	}
+	for _, column := range []string{"subject_code", "section"} {
+		var has bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('timetable_entries') WHERE name = ?)`, column).Scan(&has); err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		if _, err := tx.Exec("ALTER TABLE timetable_entries ADD COLUMN " + column + " TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *server) routes() http.Handler {

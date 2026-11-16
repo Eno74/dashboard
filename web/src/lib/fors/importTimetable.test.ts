@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  MAX_TIMETABLE_COURSES,
-  MAX_TIMETABLE_HTML_LENGTH,
-  parseEclassCourseIds,
-  parseTimetableHtml,
-} from './importTimetable.ts';
+import { MAX_TIMETABLE_COURSES, MAX_TIMETABLE_HTML_LENGTH, parseTimetableHtml } from './importTimetable.ts';
 
 // 실제 저장본의 마크업 구조를 따르되 과목·교수·강의실은 모두 가짜 값이다.
 
@@ -21,6 +16,8 @@ interface Course {
   omit?: string[];
   /** 강좌번호; the LECT_NUMB column is left out when unset. */
   section?: string;
+  /** 과목코드; defaults to 10000{index}. */
+  code?: string;
 }
 
 function cell(column: string, text: string, hidden = false): string {
@@ -30,7 +27,7 @@ function cell(column: string, text: string, hidden = false): string {
 
 function row(index: number, c: Course): string {
   const columns: [string, string][] = [
-    ['SUBJ_CD', `10000${index}`],
+    ['SUBJ_CD', c.code ?? `10000${index}`],
     ...(c.section === undefined ? [] : [['LECT_NUMB', c.section] as [string, string]]),
     ['SUBJ_KNM', c.name ?? `가상과목${index}`],
     ['SUBJ_ENM', 'Fake Course'],
@@ -89,11 +86,11 @@ describe('parseTimetableHtml', () => {
     expect(parseTimetableHtml(html)).toEqual({
       semester: '2026-2',
       entries: [
-        { course: '가상영어', day: 1, start: '11:00', end: '11:50', room: '국제관(415)', professor: '홍길동' },
-        { course: '가상프로그래밍', day: 1, start: '14:00', end: '17:50', room: '가상관(101)', professor: '홍길동' },
-        { course: '가상수학', day: 2, start: '11:00', end: '12:50', room: '가상관(219)', professor: '김가상' },
-        { course: '가상영어', day: 4, start: '09:00', end: '10:50', room: '국제관(415)', professor: '홍길동' },
-        { course: '가상수학', day: 4, start: '11:00', end: '12:50', room: '가상관(219)', professor: '김가상' },
+        { course: '가상영어', day: 1, start: '11:00', end: '11:50', room: '국제관(415)', professor: '홍길동', subjectCode: '100002', section: '' },
+        { course: '가상프로그래밍', day: 1, start: '14:00', end: '17:50', room: '가상관(101)', professor: '홍길동', subjectCode: '100003', section: '' },
+        { course: '가상수학', day: 2, start: '11:00', end: '12:50', room: '가상관(219)', professor: '김가상', subjectCode: '100001', section: '' },
+        { course: '가상영어', day: 4, start: '09:00', end: '10:50', room: '국제관(415)', professor: '홍길동', subjectCode: '100002', section: '' },
+        { course: '가상수학', day: 4, start: '11:00', end: '12:50', room: '가상관(219)', professor: '김가상', subjectCode: '100001', section: '' },
       ],
     });
   });
@@ -138,7 +135,9 @@ describe('parseTimetableHtml', () => {
     const { entries } = parseTimetableHtml(
       page([{ name: 'A &amp; B &#40;가&#x29;', prof: '&nbsp;', room: '&nbsp;', mon: '1교시' }]),
     );
-    expect(entries).toEqual([{ course: 'A & B (가)', day: 1, start: '09:00', end: '09:50', room: '', professor: '' }]);
+    expect(entries).toEqual([
+      { course: 'A & B (가)', day: 1, start: '09:00', end: '09:50', room: '', professor: '', subjectCode: '100001', section: '' },
+    ]);
   });
 
   it('rejects unscheduled courses, naming the course', () => {
@@ -184,35 +183,20 @@ describe('parseTimetableHtml', () => {
   });
 });
 
-describe('parseEclassCourseIds', () => {
-  it('builds the eclass course id from 과목코드 and 강좌번호 for the confirmation semester', () => {
-    const html = page([
-      { name: '가', mon: '1교시', section: '11002' },
-      { name: '나', tue: '1교시', section: '31008' },
-    ]);
-    expect(parseEclassCourseIds(html)).toEqual({ 가: 'A2026310000111002', 나: 'A2026310000231008' });
+describe('course codes', () => {
+  it('keeps 과목코드 and 강좌번호 on every entry of the course', () => {
+    const { entries } = parseTimetableHtml(page([{ name: '가', mon: '1교시', wed: '3교시', section: '11002' }]));
+    expect(entries.length).toBe(2);
+    for (const entry of entries) {
+      expect([entry.subjectCode, entry.section]).toEqual(['100001', '11002']);
+    }
   });
 
-  it('uses the digit of each term', () => {
-    const course = [{ name: '가', mon: '1교시', section: '11002' }];
-    expect(parseEclassCourseIds(page(course, { term: '1', title: '2026/1학기 수강신청 확인 LIST' }))).toEqual({
-      가: 'A2026110000111002',
-    });
-    expect(parseEclassCourseIds(page(course, { term: '3', title: '2026/여름학기 수강신청 확인 LIST' }))).toEqual({
-      가: 'A2026210000111002',
-    });
-    expect(parseEclassCourseIds(page(course, { term: '4', title: '2026/겨울학기 수강신청 확인 LIST' }))).toEqual({
-      가: 'A2026410000111002',
-    });
-  });
-
-  it('skips courses without a section and course names that appear twice', () => {
-    const html = page([
-      { name: '가', mon: '1교시' },
-      { name: '나', tue: '1교시', section: '11001' },
-      { name: '나', wed: '1교시', section: '11002' },
-      { name: '다', thu: '1교시', section: '11003' },
-    ]);
-    expect(parseEclassCourseIds(html)).toEqual({ 다: 'A2026310000411003' });
+  it('leaves malformed codes empty and still imports the course', () => {
+    const { entries } = parseTimetableHtml(page([
+      { name: '가', mon: '1교시', section: '1100' },
+      { name: '나', tue: '1교시', section: '11002', code: '10900' },
+    ]));
+    expect(entries.map((e) => [e.course, e.subjectCode, e.section])).toEqual([['가', '100001', ''], ['나', '', '11002']]);
   });
 });

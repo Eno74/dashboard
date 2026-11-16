@@ -3,8 +3,9 @@
 -- Timestamps are Unix milliseconds (UTC).
 -- IDs sent to clients (todos, memo_sections) use AUTOINCREMENT so a deleted ID is
 -- never reused while the other PC may still hold it in its cache.
--- user_id is the last column of pre-account tables so that migrated databases
--- (ALTER TABLE ADD COLUMN) and fresh ones have the same column order.
+-- Columns added later (user_id, then subject_code and section of timetable_entries)
+-- are appended last in that order so that migrated databases (ALTER TABLE ADD COLUMN)
+-- and fresh ones have the same column order.
 -- user_id NULL marks rows created before accounts; the first account to sign in
 -- takes them.
 
@@ -64,16 +65,19 @@ CREATE INDEX IF NOT EXISTS memo_sections_user ON memo_sections (user_id);
 
 -- semester: '{year}-{term}', term is 1, 2, summer or winter (e.g. '2026-2').
 -- day: ISO weekday, 1 = Monday. start_time, end_time: 'HH:MM'.
+-- subject_code (FOR-S SUBJ_CD, 6 digits) and section (LECT_NUMB, 5 digits) of the imported confirmation; '' when unknown (added by hand or saved before the columns existed).
 CREATE TABLE IF NOT EXISTS timetable_entries (
-  id         INTEGER PRIMARY KEY,
-  semester   TEXT    NOT NULL,
-  course     TEXT    NOT NULL,
-  day        INTEGER NOT NULL CHECK (day BETWEEN 1 AND 7),
-  start_time TEXT    NOT NULL,
-  end_time   TEXT    NOT NULL,
-  room       TEXT    NOT NULL DEFAULT '',
-  professor  TEXT    NOT NULL DEFAULT '',
-  user_id    INTEGER REFERENCES users (id) ON DELETE CASCADE
+  id           INTEGER PRIMARY KEY,
+  semester     TEXT    NOT NULL,
+  course       TEXT    NOT NULL,
+  day          INTEGER NOT NULL CHECK (day BETWEEN 1 AND 7),
+  start_time   TEXT    NOT NULL,
+  end_time     TEXT    NOT NULL,
+  room         TEXT    NOT NULL DEFAULT '',
+  professor    TEXT    NOT NULL DEFAULT '',
+  user_id      INTEGER REFERENCES users (id) ON DELETE CASCADE,
+  subject_code TEXT    NOT NULL DEFAULT '',
+  section      TEXT    NOT NULL DEFAULT ''
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS timetable_entries_user_semester ON timetable_entries (user_id, semester);

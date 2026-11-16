@@ -33,7 +33,7 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `Todo` / `todos` | `id: number`, `title: string`, `done: boolean`, 내부 `user_id: integer \| null` | PK `id`, `(user_id)` 인덱스. eclass 할 일과 별개의 수동 할 일이다. |
 | `Link` / `links` | `title: string`, `url: string`, 내부 `id: integer`, `user_id: integer \| null`, `position: integer` | 내부 PK `id`는 API에 내보내지 않으며 `(user_id, position)`은 고유하다. 시작화면·대시보드는 로그인한 계정의 같은 목록을 사용한다. 해당 계정 목록 전체를 트랜잭션으로 교체한다. |
 | `MemoSection` / `memo_sections` | `id: number`, `name: string`, `body: string`, `position: number`, `updatedAt: string`, 내부 `user_id: integer \| null` | PK `id`, `(user_id)` 인덱스. 섹션 하나에 이름·평문 본문 하나. 계정별 `position`은 0부터 시작하며 목록은 이 순서다. `updated_at`은 서버가 기록한다. |
-| `TimetableEntry` / `timetable_entries` | `course: string`, `day: 1..7`, `start: string`, `end: string`, `room: string`, `professor: string`, 내부 `user_id: integer \| null` | 내부 PK `id`, 묶음 키 `semester: string`. `(user_id, semester)` 인덱스. 한 행은 수업 하나의 요일별 시간 구간이며 같은 수업이 여러 행일 수 있다. |
+| `TimetableEntry` / `timetable_entries` | `course: string`, `day: 1..7`, `start: string`, `end: string`, `room: string`, `professor: string`, `subjectCode: string`, `section: string`, 내부 `user_id: integer \| null` | 내부 PK `id`, 묶음 키 `semester: string`. `(user_id, semester)` 인덱스. 한 행은 수업 하나의 요일별 시간 구간이며 같은 수업이 여러 행일 수 있다. `subjectCode`(열 `subject_code`, FOR-S 과목코드 6자리 숫자)와 `section`(열 `section`, 강좌번호 5자리 숫자)은 가져온 수강신청확인서 값만 들어가며, 직접 추가한 수업과 이 열이 생기기 전에 저장한 수업은 빈 문자열이다. |
 | `TimetableSettings` / `timetable_settings` | `semester: string \| null`, `eclassCourses: {학기: {과목명: ID}}`, 내부 `user_id: integer`, `updated_at: integer` | PK·FK `user_id → users.id`, 계정 삭제 시 함께 삭제한다. 표시 학기와 eclass 연결을 계정당 한 문서로 저장하여 모든 기기에서 공유한다. `semester`는 nullable TEXT, `eclass_courses`는 JSON TEXT(기본 `{}`), `updated_at`은 서버가 기록하는 Unix 밀리초다. 미저장 API 응답은 `{"semester":null,"eclassCourses":{}}`다. |
 
 - 모든 계정 자료 조회·수정은 세션의 계정으로 한정한다. `todos`·`links`·`memo_sections`·`timetable_entries`의 `user_id`는 `users.id`를 참조하며 계정 삭제 시 함께 삭제한다. `NULL`은 계정 도입 전 자료로, 업데이트 후 **처음 로그인한 계정**이 한 트랜잭션으로 모두 가져간다.
@@ -42,7 +42,7 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 - 배치 문서(`DashboardLayout`)는 브라우저 저장소에만 둔다(4절 `dashboard:layout:<accountId>`). 계정별·기기별로 위젯 구성·위치·기기별 위젯 설정(`config`: 달력 보기, 식단 학사 등)이 따로이며 서버에 올리지 않는다. 시간표 표시 학기와 eclass 과목 연결은 배치가 아니라 서버의 계정별 `TimetableSettings`에 저장한다. 형식이 맞지 않는 배치 저장값은 버리고 기본 배치를 쓴다.
 - 학기 묶음은 API·웹 클라이언트에서 `Timetable { semester, entries }`로 다룬다. 서버의 학기별 GET/PUT 본문은 `TimetableEntry[]`이며 학기는 경로에 있다.
 - **가정:** 학기는 `{연도}-{1|2|summer|winter}`(예: `2026-2`)로 정규화한다. FOR-S 원래 코드·교시·분반·복수 요일의 변환 가능성은 확인하지 않았다. 실패한 수집을 빈 시간표로 저장하지 않는다.
-- 별도 과목 마스터 테이블은 만들지 않는다. 시간표의 `course` 이름과 eclass `Course.id`를 같은 과목이라고 자동 연결하지 않는다.
+- 별도 과목 마스터 테이블은 만들지 않는다. 시간표 과목의 eclass 강의실 ID는 과목 이름이 아니라 저장된 `subjectCode`·`section`으로 계산하며(`A`+연도+학기 숫자+과목코드+강좌번호), 계정 설정 `eclassCourses`의 직접 연결이 우선한다. `eclassCourses`에는 계산값과 다른 직접 연결만 남긴다.
 - 캘린더 이벤트·eclass 원문·학교 로그인 정보는 SQLite에 저장하지 않는다.
 
 ### 위젯 배치의 하위 엔티티

@@ -1,9 +1,10 @@
-// eclass course links of the timetable: ids are entered by hand per course and a course opens
-// in a new tab of the user's own browser, which already holds the eclass login. This module
-// never sees a password or cookie; only course ids are stored and sent.
+// eclass course links of the timetable: ids come from the course code and section saved with the
+// timetable, or are entered by hand, and a course opens in a new tab of the user's own browser,
+// which already holds the eclass login. This module never sees a password or cookie; only course
+// ids are stored and sent.
 import { isSemester } from './api.ts';
 import { isRecord } from './guards.ts';
-import type { TimetableSettings } from './model.ts';
+import type { TimetableEntry, TimetableSettings } from './model.ts';
 
 /** Regular eclass course ids, e.g. A2026310982911001. */
 const COURSE_ID = /^A\d+$/;
@@ -53,6 +54,27 @@ export function buildCourseId(semester: string, subjectCode: string, section: st
   if (digit === undefined || !/^\d{4}$/.test(year ?? '')) return null;
   if (!/^\d{6}$/.test(subjectCode) || !/^\d{5}$/.test(section)) return null;
   return `A${year}${digit}${subjectCode}${section}`;
+}
+
+/**
+ * Eclass ids derived from saved timetable entries, by course name. Entries without a well-formed
+ * code are ignored (classes added by hand, entries saved before the codes existed); a name whose
+ * entries give two different ids (two sections under one name) is left out.
+ */
+export function courseIdsFromEntries(semester: string, entries: readonly TimetableEntry[]): CourseIds {
+  const ids = new Map<string, string | null>();
+  for (const entry of entries) {
+    const id = buildCourseId(semester, entry.subjectCode, entry.section);
+    if (id === null || entry.course === '') continue;
+    if (!ids.has(entry.course)) ids.set(entry.course, id);
+    else if (ids.get(entry.course) !== id) ids.set(entry.course, null);
+  }
+  return Object.fromEntries([...ids].filter((pair): pair is [string, string] => pair[1] !== null));
+}
+
+/** Stored links that differ from the automatic ids; equal ones are redundant and dropped. */
+export function withoutAutomatic(manual: CourseIds, automatic: CourseIds): CourseIds {
+  return Object.fromEntries(Object.entries(manual).filter(([name, id]) => courseIdOf(automatic, name) !== id));
 }
 
 /**

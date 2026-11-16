@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { putTimetable } from '../lib/api.ts';
-import { parseEclassCourseIds, parseTimetableHtml } from '../lib/fors/importTimetable.ts';
+import { parseTimetableHtml } from '../lib/fors/importTimetable.ts';
 import type { Timetable } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { errorMessage, SaveMessage, type SaveState } from './SaveStatus.tsx';
@@ -11,13 +11,12 @@ const DAYS = ['', '월', '화', '수', '목', '금', '토', '일'];
 export function TimetableImport({
   onImported,
 }: {
-  /** `courseIds`: eclass course ids derived from the file, by course name (may be empty). */
-  onImported: (semester: string, courseIds: Record<string, string>) => Promise<boolean>;
+  /** Called after the entries are saved; sets the shown semester. */
+  onImported: (imported: Timetable) => Promise<boolean>;
 }) {
   const inputId = useId();
   const titleId = useId();
   const [preview, setPreview] = useState<Timetable | null>(null);
-  const [courseIds, setCourseIds] = useState<Record<string, string>>({});
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
   const [reading, setReading] = useState(false);
   const [fileName, setFileName] = useState('');
@@ -35,13 +34,8 @@ export function TimetableImport({
     }
     setReading(true);
     try {
-      const html = await file.text();
-      const parsed = parseTimetableHtml(html);
-      const ids = parseEclassCourseIds(html);
-      if (current === selection.current) {
-        setPreview(parsed);
-        setCourseIds(ids);
-      }
+      const parsed = parseTimetableHtml(await file.text());
+      if (current === selection.current) setPreview(parsed);
     } catch (error) {
       if (current === selection.current) setState({ kind: 'failed', message: errorMessage(error) });
     } finally {
@@ -59,7 +53,7 @@ export function TimetableImport({
       return;
     }
     const refreshed = await requestRefresh('timetable', { semester: preview.semester });
-    if (!await onImported(preview.semester, courseIds)) {
+    if (!await onImported(preview)) {
       setState({ kind: 'idle' });
       return;
     }
