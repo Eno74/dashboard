@@ -21,7 +21,6 @@ export function Dashboard() {
   const { session, account } = useActiveAccount();
   const dashboard = useDashboardLayout(account?.id ?? null);
   const [editing, setEditing] = useState(false);
-  const [toAdd, setToAdd] = useState(widgetDefinitions[0]?.type ?? '');
   const { width, containerRef, mounted } = useContainerWidth();
   const breakpoint = breakpointFor(width);
   // While resizing, the grid item follows the pointer but the result snaps to
@@ -96,7 +95,6 @@ export function Dashboard() {
   }, [layout]);
 
   // The grid container stays mounted so its width is measured from the first render.
-  const definitionToAdd = findWidget(toAdd);
 
   return (
     <main className="dashboard">
@@ -126,22 +124,26 @@ export function Dashboard() {
           </button>
         )}
         {account !== null && editing && (
-          <form
-            className="dashboard-add-pill"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (definitionToAdd !== undefined) dashboard.add(definitionToAdd);
-            }}
-          >
-            <button type="submit">위젯 추가</button>
-            <select aria-label="추가할 위젯 종류" value={toAdd} onChange={(event) => setToAdd(event.target.value)}>
+          <div className="dashboard-add-pill">
+            <select
+              aria-label="추가할 위젯 종류"
+              value=""
+              onChange={(event) => {
+                const definition = findWidget(event.target.value);
+                if (definition !== undefined) {
+                  dashboard.add(definition);
+                  setEditing(false);
+                }
+              }}
+            >
+              <option value="" disabled>위젯 추가</option>
               {widgetDefinitions.map((definition) => (
                 <option key={definition.type} value={definition.type}>
                   {definition.title}
                 </option>
               ))}
             </select>
-          </form>
+          </div>
         )}
         {account !== null && <AccountMenu key={account.id} account={account} />}
       </header>
