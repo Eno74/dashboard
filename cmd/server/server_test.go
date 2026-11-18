@@ -55,6 +55,8 @@ func withSession(h http.Handler, token string) http.Handler {
 
 func do(h http.Handler, method, target, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	// What a browser sends with its own fetch; writes with a session cookie need it.
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec

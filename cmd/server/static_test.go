@@ -154,9 +154,11 @@ func TestCrossOriginWritesRejected(t *testing.T) {
 	const self = "https://dash.tailnet.ts.net"
 	const todo = `{"title":"a"}`
 
-	// Same HTTPS origin and no Origin (non-browser client) are allowed.
+	// Same HTTPS origin is allowed. With the session cookie and no Origin, only a
+	// browser-marked same-origin request is.
 	expect(t, doOrigin(h, "POST", "/api/todos", todo, self), http.StatusCreated)
-	expect(t, doOrigin(h, "POST", "/api/todos", todo, ""), http.StatusCreated)
+	expect(t, doOrigin(h, "POST", "/api/todos", todo, ""), http.StatusForbidden)
+	expect(t, do(h, "POST", "/api/todos", todo), http.StatusCreated)
 	expect(t, doOrigin(h, "PUT", "/api/links", `[]`, self), http.StatusNoContent)
 
 	// Everything else with an Origin is rejected for every unsafe method.

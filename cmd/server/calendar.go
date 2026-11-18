@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -127,11 +129,24 @@ func (c *accessTokens) drop(uid int64) {
 var errCalendarUpstream = errors.New("calendar upstream failure")
 var errCalendarNotConnected = errors.New("calendar not connected")
 
+// envOr reads an upstream base URL override. Only HTTPS, or plain HTTP to a loopback
+// test server, is accepted: a stray value must not send secrets or tokens elsewhere.
 func envOr(key, fallback string) string {
-	if v := strings.TrimRight(os.Getenv(key), "/"); v != "" {
-		return v
+	v := strings.TrimRight(os.Getenv(key), "/")
+	if v == "" {
+		return fallback
 	}
-	return fallback
+	u, err := url.Parse(v)
+	if err != nil || u.Host == "" || u.User != nil || !(u.Scheme == "https" || u.Scheme == "http" && isLoopback(u.Hostname())) {
+		log.Printf("%s ignored: not an HTTPS URL", key)
+		return fallback
+	}
+	return v
+}
+
+func isLoopback(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
 }
 
 func (s *server) calendarAccessToken(ctx context.Context, uid int64) (string, error) {

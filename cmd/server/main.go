@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -56,6 +57,9 @@ func applySchema(db *sql.DB, schema string) error {
 		return err
 	}
 	if err = addTimetableCodeColumns(tx); err != nil {
+		return err
+	}
+	if err = addSessionCreatedColumn(tx); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(schema); err != nil {
@@ -124,6 +128,23 @@ func addTimetableCodeColumns(tx *sql.Tx) error {
 	return nil
 }
 
+// addSessionCreatedColumn appends sessions.created_at. Existing sessions count as
+// created now, so they get the full maximum lifetime instead of ending at once.
+func addSessionCreatedColumn(tx *sql.Tx) error {
+	var exists, has bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions')`).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'created_at')`).Scan(&has); err != nil || has {
+		return err
+	}
+	if _, err := tx.Exec(`ALTER TABLE sessions ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE sessions SET created_at = ?`, nowMillis())
+	return err
+}
+
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 
@@ -135,6 +156,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/auth/callback", s.callback)
 	mux.HandleFunc("GET /api/auth/me", s.authed(s.me))
 	mux.HandleFunc("POST /api/auth/logout", s.logout)
+	mux.HandleFunc("POST /api/auth/logout-all", s.authed(s.logoutAll))
 
 	// todo CRUD
 	mux.HandleFunc("GET /api/todos", s.authed(s.listTodos))
@@ -198,6 +220,11 @@ func main() {
 		webDir = defaultWebDir
 	}
 	s := &server{db: db, webDir: webDir, auth: auth}
+	backupDir := os.Getenv("DASHBOARD_BACKUP_DIR")
+	if backupDir == "" {
+		backupDir = filepath.Join(filepath.Dir(path), "backups")
+	}
+	go runDailyBackups(db, backupDir)
 
 	// Timeouts stop slow clients from holding connections. WriteTimeout covers two chained 15 s
 	// upstream calls (token refresh + Google) and meal fetches queued behind other dorms.

@@ -27,6 +27,8 @@ const (
 	oauthCookieName   = "__Host-dashboard_oauth"
 	sessionTTL        = 30 * 24 * time.Hour
 	sessionRenewBelow = 15 * 24 * time.Hour
+	// sessionMaxAge bounds renewal, so a stolen or forgotten session cannot live forever.
+	sessionMaxAge = 90 * 24 * time.Hour
 	oauthTTL          = 10 * time.Minute
 	calendarScope     = "https://www.googleapis.com/auth/calendar.events"
 	// Grants given before calendar writes existed; they still read the calendar.
@@ -279,7 +281,7 @@ func (s *server) signIn(ctx context.Context, sub, email string, tok googleTokenR
 	}
 	session := randomToken()
 	hash := sha256.Sum256([]byte(session))
-	if _, err = tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)`, hash[:], uid, now+sessionTTL.Milliseconds()); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`, hash[:], uid, now+sessionTTL.Milliseconds(), now); err != nil {
 		return "", err
 	}
 	if err = tx.Commit(); err != nil {
@@ -298,8 +300,8 @@ func (s *server) authed(h func(http.ResponseWriter, *http.Request, int64)) http.
 			return
 		}
 		hash := sha256.Sum256([]byte(cookie.Value))
-		var uid, expires int64
-		err = s.db.QueryRowContext(r.Context(), `SELECT user_id, expires_at FROM sessions WHERE token_hash = ?`, hash[:]).Scan(&uid, &expires)
+		var uid, expires, created int64
+		err = s.db.QueryRowContext(r.Context(), `SELECT user_id, expires_at, created_at FROM sessions WHERE token_hash = ?`, hash[:]).Scan(&uid, &expires, &created)
 		now := nowMillis()
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && expires <= now) {
 			if err == nil {
@@ -312,12 +314,13 @@ func (s *server) authed(h func(http.ResponseWriter, *http.Request, int64)) http.
 			internalError(w, "read session", err)
 			return
 		}
-		if expires-now < sessionRenewBelow.Milliseconds() {
-			if _, err = s.db.ExecContext(r.Context(), `UPDATE sessions SET expires_at = ? WHERE token_hash = ?`, now+sessionTTL.Milliseconds(), hash[:]); err != nil {
+		renewed := min(now+sessionTTL.Milliseconds(), created+sessionMaxAge.Milliseconds())
+		if expires-now < sessionRenewBelow.Milliseconds() && renewed > expires {
+			if _, err = s.db.ExecContext(r.Context(), `UPDATE sessions SET expires_at = ? WHERE token_hash = ?`, renewed, hash[:]); err != nil {
 				internalError(w, "renew session", err)
 				return
 			}
-			authCookie(w, sessionCookieName, cookie.Value, int(sessionTTL.Seconds()))
+			authCookie(w, sessionCookieName, cookie.Value, int((renewed-now)/1000))
 		}
 		h(w, r, uid)
 	}
@@ -348,6 +351,16 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 			internalError(w, "delete session", err)
 			return
 		}
+	}
+	authCookie(w, sessionCookieName, "", -1)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// logoutAll ends every session of the account, on all devices.
+func (s *server) logoutAll(w http.ResponseWriter, r *http.Request, uid int64) {
+	if _, err := s.db.ExecContext(r.Context(), `DELETE FROM sessions WHERE user_id = ?`, uid); err != nil {
+		internalError(w, "delete sessions", err)
+		return
 	}
 	authCookie(w, sessionCookieName, "", -1)
 	w.WriteHeader(http.StatusNoContent)

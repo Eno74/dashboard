@@ -3,9 +3,9 @@
 -- Timestamps are Unix milliseconds (UTC).
 -- IDs sent to clients (todos, memo_sections) use AUTOINCREMENT so a deleted ID is
 -- never reused while the other PC may still hold it in its cache.
--- Columns added later (user_id, then subject_code and section of timetable_entries)
--- are appended last in that order so that migrated databases (ALTER TABLE ADD COLUMN)
--- and fresh ones have the same column order.
+-- Columns added later (user_id, then subject_code and section of timetable_entries,
+-- then created_at of sessions) are appended last in that order so that migrated
+-- databases (ALTER TABLE ADD COLUMN) and fresh ones have the same column order.
 -- user_id NULL marks rows created before accounts; they remain unowned.
 
 CREATE TABLE IF NOT EXISTS users (
@@ -16,10 +16,12 @@ CREATE TABLE IF NOT EXISTS users (
 ) STRICT;
 
 -- token_hash: SHA-256 of the session cookie value. The cookie itself is not stored.
+-- created_at caps renewal: a session never lives past created_at + 90 days.
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash BLOB    PRIMARY KEY,
   user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-  expires_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);

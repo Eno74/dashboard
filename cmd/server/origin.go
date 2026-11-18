@@ -8,9 +8,10 @@ import (
 // sameOriginWrites rejects cross-site browser writes (CSRF). A mutating
 // request that carries an Origin header must come from exactly
 // "https://"+Host, the origin the browser used to reach this server (tailscale
-// serve terminates TLS and forwards the Host header). A missing Origin is
-// allowed so non-browser API clients keep working; browsers always send Origin
-// on cross-origin writes. Nothing from the request is logged.
+// serve terminates TLS and forwards the Host header). A write without Origin is
+// allowed only when it carries no session cookie (a non-browser client without
+// credentials) or the browser marks it Sec-Fetch-Site: same-origin; a cookie-bearing
+// write with neither is refused. Nothing from the request is logged.
 func sameOriginWrites(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Nothing here may be framed (clickjacking from sibling *.eno74.party sites) or type-sniffed.
@@ -37,6 +38,9 @@ func sameOriginWrites(next http.Handler) http.Handler {
 					http.Error(w, "cross-origin request rejected", http.StatusForbidden)
 					return
 				}
+			} else if _, err := r.Cookie(sessionCookieName); err == nil && r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+				http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+				return
 			}
 		}
 		next.ServeHTTP(w, r)
