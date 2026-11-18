@@ -38,6 +38,8 @@ const (
 type authConfig struct {
 	clientID, clientSecret, redirectURL string
 	tokenKey                            cipher.AEAD
+	// allowedEmails (lowercase) may create a new account; existing accounts always sign in.
+	allowedEmails map[string]bool
 }
 
 func loadAuthConfig() (authConfig, error) {
@@ -52,6 +54,12 @@ func loadAuthConfig() (authConfig, error) {
 		return c, fmt.Errorf("missing %s", strings.Join(missing, ", "))
 	}
 	c.clientID, c.clientSecret, c.redirectURL = os.Getenv("GOOGLE_CLIENT_ID"), os.Getenv("GOOGLE_CLIENT_SECRET"), os.Getenv("GOOGLE_REDIRECT_URL")
+	c.allowedEmails = map[string]bool{}
+	for _, email := range strings.Split(os.Getenv("DASHBOARD_ALLOWED_EMAILS"), ",") {
+		if email = strings.ToLower(strings.TrimSpace(email)); email != "" {
+			c.allowedEmails[email] = true
+		}
+	}
 	u, err := url.Parse(c.redirectURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "/api/auth/callback" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return authConfig{}, errors.New("GOOGLE_REDIRECT_URL must be an HTTPS URL with path /api/auth/callback")
@@ -180,6 +188,17 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 		redirect("failed")
 		return
 	}
+	allowed, err := s.mayCreateOrSignIn(r.Context(), user.Sub, user.Email)
+	if err != nil {
+		log.Print("google sign-in: database failure")
+		redirect("failed")
+		return
+	}
+	if !allowed {
+		log.Print("google sign-in: account not allowed")
+		redirect("failed")
+		return
+	}
 	previous := ""
 	if cookie, err := r.Cookie(sessionCookieName); err == nil {
 		previous = cookie.Value
@@ -209,6 +228,17 @@ func (c authConfig) open(uid int64, sealed []byte) (string, error) {
 	}
 	plain, err := c.tokenKey.Open(nil, sealed[:n], sealed[n:], []byte("google_tokens:"+strconv.FormatInt(uid, 10)))
 	return string(plain), err
+}
+
+// mayCreateOrSignIn lets existing accounts in and only allow-listed emails create a new one,
+// so a public OAuth app cannot be used to fill the server with strangers' data.
+func (s *server) mayCreateOrSignIn(ctx context.Context, sub, email string) (bool, error) {
+	if s.auth.allowedEmails[strings.ToLower(email)] {
+		return true, nil
+	}
+	var exists bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE google_sub = ?)`, sub).Scan(&exists)
+	return exists, err
 }
 
 func (s *server) signIn(ctx context.Context, sub, email string, tok googleTokenResponse, previous string) (string, error) {

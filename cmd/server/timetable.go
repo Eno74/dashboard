@@ -9,7 +9,7 @@ import (
 const maxTimetableBody = 1 << 20
 
 var (
-	semesterRe    = regexp.MustCompile(`^\d{4}-(1|2|summer|winter)$`)
+	semesterRe    = regexp.MustCompile(`^20\d{2}-(1|2|summer|winter)$`)
 	hhmmRe        = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 	subjectCodeRe = regexp.MustCompile(`^(\d{6})?$`)
 	sectionRe     = regexp.MustCompile(`^(\d{5})?$`)

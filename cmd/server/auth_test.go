@@ -243,6 +243,34 @@ func TestCallbackRejectsUpstreamFailures(t *testing.T) {
 	}
 }
 
+func TestCallbackCreatesOnlyAllowedAccounts(t *testing.T) {
+	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	s.auth.allowedEmails = map[string]bool{"new@example.com": true}
+	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"test-access"}`))
+	}))
+	defer token.Close()
+	var userBody string
+	userinfo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(userBody)) }))
+	defer userinfo.Close()
+	t.Setenv("GOOGLE_TOKEN_URL", token.URL)
+	t.Setenv("GOOGLE_USERINFO_URL", userinfo.URL)
+	for _, tc := range []struct{ name, user, result string }{
+		{"stranger", `{"sub":"sub-x","email":"x@example.com","email_verified":true}`, "failed"},
+		{"allowed email", `{"sub":"sub-n","email":"New@Example.com","email_verified":true}`, "ok"},
+		// sub-a exists already (newTestServer signed it in) and is not on the list.
+		{"existing account", `{"sub":"sub-a","email":"a@example.com","email_verified":true}`, "ok"},
+	} {
+		userBody = tc.user
+		cookie, q := beginLogin(t, s)
+		assertLoginResult(t, callbackRequest(s, cookie, url.Values{"state": {q.Get("state")}, "code": {"test-code"}}), tc.result)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE google_sub = 'sub-x'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("stranger account created: %d %v", n, err)
+	}
+}
+
 func TestSessionsLogoutExpiryAndRenewal(t *testing.T) {
 	for _, action := range []string{"logout", "expired", "renew", "fresh"} {
 		t.Run(action, func(t *testing.T) {

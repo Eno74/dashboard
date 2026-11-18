@@ -13,6 +13,12 @@ import (
 // on cross-origin writes. Nothing from the request is logged.
 func sameOriginWrites(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Nothing here may be framed (clickjacking from sibling *.eno74.party sites) or type-sniffed.
+		h := w.Header()
+		h.Set("Content-Security-Policy", "frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
 		if r.URL.Path == "/api" || strings.ContainsAny(r.URL.Path, "\\\x00") {
 			http.NotFound(w, r)
 			return

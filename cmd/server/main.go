@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -198,6 +199,15 @@ func main() {
 	}
 	s := &server{db: db, webDir: webDir, auth: auth}
 
-	// wait for response
-	log.Fatal(http.ListenAndServe("100.88.225.5:8090", s.routes()))
+	// Timeouts stop slow clients from holding connections. WriteTimeout covers two chained 15 s
+	// upstream calls (token refresh + Google) and meal fetches queued behind other dorms.
+	srv := &http.Server{
+		Addr:              "100.88.225.5:8090",
+		Handler:           s.routes(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	log.Fatal(srv.ListenAndServe())
 }

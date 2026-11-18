@@ -66,7 +66,9 @@ func TestListMeals(t *testing.T) {
 	fixture := loadMealsFixture(t)
 	status := http.StatusOK
 	var gotType string
+	requests := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
 		if r.URL.Path != "/livng/dining/" {
 			http.NotFound(w, r)
 			return
@@ -114,5 +116,13 @@ func TestListMeals(t *testing.T) {
 	listMeals(rec, httptest.NewRequest("GET", "/api/meals", nil))
 	if rec.Code != 502 {
 		t.Errorf("upstream 500 status = %d", rec.Code)
+	}
+
+	// The failure is remembered, so a burst during an outage reaches upstream once.
+	before := requests
+	rec = httptest.NewRecorder()
+	listMeals(rec, httptest.NewRequest("GET", "/api/meals", nil))
+	if rec.Code != 502 || requests != before {
+		t.Errorf("cached failure status = %d, upstream requests = %d", rec.Code, requests-before)
 	}
 }

@@ -19,6 +19,7 @@ import (
 const (
 	mealsDefaultBase = "https://housing.seoultech.ac.kr"
 	mealsCacheTTL    = 30 * time.Minute
+	mealsFailureTTL  = 2 * time.Minute
 )
 
 var mealsClient = &http.Client{Timeout: 15 * time.Second}
@@ -41,6 +42,8 @@ type DormMenuDay struct {
 type mealsCacheEntry struct {
 	fetchedAt time.Time
 	menu      DormMenu
+	// failed marks a recent upstream failure, answered with 502 until mealsFailureTTL passes.
+	failed bool
 }
 
 // mealsCache is keyed by base URL + dorm so tests pointing at different
@@ -49,6 +52,28 @@ var mealsCache = struct {
 	sync.Mutex
 	m map[string]mealsCacheEntry
 }{m: map[string]mealsCacheEntry{}}
+
+// mealsFetch lets one upstream request run at a time, so anonymous traffic during
+// an outage cannot multiply load on the school site.
+var mealsFetch sync.Mutex
+
+// cachedMeals returns a fresh entry for key, if any.
+func cachedMeals(key string) (mealsCacheEntry, bool) {
+	mealsCache.Lock()
+	defer mealsCache.Unlock()
+	e, ok := mealsCache.m[key]
+	ttl := mealsCacheTTL
+	if e.failed {
+		ttl = mealsFailureTTL
+	}
+	return e, ok && time.Since(e.fetchedAt) < ttl
+}
+
+func storeMeals(key string, e mealsCacheEntry) {
+	mealsCache.Lock()
+	mealsCache.m[key] = e
+	mealsCache.Unlock()
+}
 
 func resetMealsCache() {
 	mealsCache.Lock()
@@ -179,23 +204,28 @@ func listMeals(w http.ResponseWriter, r *http.Request) {
 	base := strings.TrimRight(envOr("DORM_MEAL_BASE_URL", mealsDefaultBase), "/")
 	key := base + "|" + dorm
 
-	mealsCache.Lock()
-	e, ok := mealsCache.m[key]
-	mealsCache.Unlock()
-
-	menu := e.menu
-	if !ok || time.Since(e.fetchedAt) >= mealsCacheTTL {
-		var err error
-		menu, err = fetchDormMenu(r, base, dorm)
-		if err != nil {
-			log.Printf("meals upstream failed (%s): %v", dorm, err)
-			http.Error(w, "meals upstream failed", http.StatusBadGateway)
-			return
+	e, fresh := cachedMeals(key)
+	if !fresh {
+		mealsFetch.Lock()
+		// Another request may have fetched while this one waited.
+		if e, fresh = cachedMeals(key); !fresh {
+			menu, err := fetchDormMenu(r, base, dorm)
+			if err != nil {
+				log.Printf("meals upstream failed (%s): %v", dorm, err)
+			}
+			e = mealsCacheEntry{fetchedAt: time.Now(), menu: menu, failed: err != nil}
+			// A client that gave up says nothing about the upstream.
+			if r.Context().Err() == nil {
+				storeMeals(key, e)
+			}
 		}
-		mealsCache.Lock()
-		mealsCache.m[key] = mealsCacheEntry{fetchedAt: time.Now(), menu: menu}
-		mealsCache.Unlock()
+		mealsFetch.Unlock()
 	}
+	if e.failed {
+		http.Error(w, "meals upstream failed", http.StatusBadGateway)
+		return
+	}
+	menu := e.menu
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(menu)

@@ -56,6 +56,9 @@ func TestStaticServesHomepageAndFiles(t *testing.T) {
 		if got := rec.Header().Get("Content-Type"); got != tc.typ {
 			t.Errorf("%s content-type = %q, want %q", tc.target, got, tc.typ)
 		}
+		if rec.Header().Get("X-Frame-Options") != "DENY" || rec.Header().Get("X-Content-Type-Options") != "nosniff" || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+			t.Errorf("%s lacks anti-framing/nosniff headers", tc.target)
+		}
 		if !strings.Contains(rec.Body.String(), tc.body) {
 			t.Errorf("%s body = %q", tc.target, rec.Body.String())
 		}
