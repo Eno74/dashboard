@@ -23,6 +23,7 @@ type server struct {
 	webDir string // built homepage directory; empty disables static serving
 	auth   authConfig
 	tokens accessTokens
+	stocks *stocksService // nil: DASHBOARD_STOCKS_EMAIL unset
 }
 
 // openDB opens the SQLite file at path and applies the embedded schema.
@@ -190,6 +191,22 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/calendar/events", s.authed(s.createCalendarEvent))
 	mux.HandleFunc("PATCH /api/calendar/events/{id}", s.authed(s.updateCalendarEvent))
 	mux.HandleFunc("DELETE /api/calendar/events/{id}", s.authed(s.deleteCalendarEvent))
+	// stocks (DASHBOARD_STOCKS_EMAIL account only)
+	mux.HandleFunc("GET /api/stocks/watchlist", s.stocksAuthed(s.getStockWatchlist))
+	mux.HandleFunc("PUT /api/stocks/watchlist", s.stocksAuthed(s.putStockWatchlist))
+	mux.HandleFunc("GET /api/stocks/accounts", s.stocksAuthed(s.listStockAccounts))
+	mux.HandleFunc("POST /api/stocks/accounts", s.stocksAuthed(s.createStockAccount))
+	mux.HandleFunc("PATCH /api/stocks/accounts/{id}", s.stocksAuthed(s.renameStockAccount))
+	mux.HandleFunc("DELETE /api/stocks/accounts/{id}", s.stocksAuthed(s.deleteStockAccount))
+	mux.HandleFunc("POST /api/stocks/manual-trades", s.stocksAuthed(s.createManualTrade))
+	mux.HandleFunc("PATCH /api/stocks/manual-trades/{id}", s.stocksAuthed(s.updateManualTrade))
+	mux.HandleFunc("DELETE /api/stocks/manual-trades/{id}", s.stocksAuthed(s.deleteManualTrade))
+	mux.HandleFunc("GET /api/stocks/search", s.stocksAuthed(s.searchStocks))
+	mux.HandleFunc("GET /api/stocks/quotes", s.stocksAuthed(s.getStockQuotes))
+	mux.HandleFunc("GET /api/stocks/candles", s.stocksAuthed(s.getStockCandles))
+	mux.HandleFunc("GET /api/stocks/indices", s.stocksAuthed(s.getMarketIndices))
+	mux.HandleFunc("GET /api/stocks/portfolio", s.stocksAuthed(s.getPortfolio))
+	mux.HandleFunc("GET /api/stocks/trades", s.stocksAuthed(s.getStockTrades))
 	mux.HandleFunc("GET /api/meals", limited(mealsLimit, listMeals))
 
 	// A removed resource is gone, not a successfully read empty layout.
@@ -224,6 +241,7 @@ func main() {
 		webDir = defaultWebDir
 	}
 	s := &server{db: db, webDir: webDir, auth: auth}
+	s.stocks = newStocksService()
 	backupDir := os.Getenv("DASHBOARD_BACKUP_DIR")
 	if backupDir == "" {
 		backupDir = filepath.Join(filepath.Dir(path), "backups")

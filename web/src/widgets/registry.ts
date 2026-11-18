@@ -9,6 +9,7 @@ import { CalendarWidget } from './CalendarWidget.tsx';
 import { LinksWidget } from './LinksWidget.tsx';
 import { MealWidget } from './MealWidget.tsx';
 import { MemoWidget } from './MemoWidget.tsx';
+import { StocksWidget } from './StocksWidget.tsx';
 import { TimetableWidget } from './TimetableWidget.tsx';
 import { TodoWidget } from './TodoWidget.tsx';
 import type { WidgetProps } from './types.ts';
@@ -44,6 +45,7 @@ export const widgetDefinitions: readonly WidgetDefinition[] = [
   },
   { type: 'meals', title: '식단', component: MealWidget, defaultSize: { w: 4, h: 7 }, minSize: { w: 3, h: 4 } },
   { type: 'todos', title: '할 일', component: TodoWidget, defaultSize: { w: 4, h: 6 }, minSize: { w: 3, h: 4 } },
+  { type: 'stocks', title: '주식', component: StocksWidget, defaultSize: { w: 4, h: 7 }, minSize: { w: 3, h: 4 } },
 ];
 
 /** Removed widget kinds. Saved instances are dropped instead of shown as unsupported. */

@@ -35,6 +35,9 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `MemoSection` / `memo_sections` | `id: number`, `name: string`, `body: string`, `position: number`, `updatedAt: string`, 내부 `user_id: integer \| null` | PK `id`, `(user_id)` 인덱스. 섹션 하나에 이름·평문 본문 하나. 계정별 `position`은 0부터 시작하며 목록은 이 순서다. `updated_at`은 서버가 기록한다. |
 | `TimetableEntry` / `timetable_entries` | `course: string`, `day: 1..7`, `start: string`, `end: string`, `room: string`, `professor: string`, `subjectCode: string`, `section: string`, 내부 `user_id: integer \| null` | 내부 PK `id`, 묶음 키 `semester: string`. `(user_id, semester)` 인덱스. 한 행은 수업 하나의 요일별 시간 구간이며 같은 수업이 여러 행일 수 있다. `subjectCode`(열 `subject_code`, FOR-S 과목코드 6자리 숫자)와 `section`(열 `section`, 강좌번호 5자리 숫자)은 가져온 수강신청확인서 값만 들어가며, 직접 추가한 수업과 이 열이 생기기 전에 저장한 수업은 빈 문자열이다. |
 | `TimetableSettings` / `timetable_settings` | `semester: string \| null`, `eclassCourses: {학기: {과목명: ID}}`, 내부 `user_id: integer`, `updated_at: integer` | PK·FK `user_id → users.id`, 계정 삭제 시 함께 삭제한다. 표시 학기와 eclass 연결을 계정당 한 문서로 저장하여 모든 기기에서 공유한다. `semester`는 nullable TEXT, `eclass_courses`는 JSON TEXT(기본 `{}`), `updated_at`은 서버가 기록하는 Unix 밀리초다. 미저장 API 응답은 `{"semester":null,"eclassCourses":{}}`다. |
+| 관심 종목 / `stock_watchlist` | `user_id: integer`, `position: integer`, `symbol: string` | PK `(user_id, position)`, 고유 `(user_id, symbol)`. FK `user_id → users.id`, 계정 삭제 시 함께 삭제. 계정당 최대 50개를 표시 순서대로 전체 교체한다. |
+| `ManualAccount` / `stock_accounts` | `id: number`, `user_id: integer`, `name: string` | 자동 증가 PK `id`, FK `user_id → users.id`, 계정 삭제 시 함께 삭제. `(user_id)` 인덱스. 이름은 앞뒤 공백을 뺀 1~40자이며 제어 문자는 금지한다. 계정당 최대 20개다. |
+| `ManualTrade` / `stock_trades` | `id: number`, `account_id: integer`, `traded_on: string`, `symbol: string`, `side: 'buy' \| 'sell'`, `quantity: number`, `price: number`, `fee: number` | 자동 증가 PK `id`, FK `account_id → stock_accounts.id`, 계좌 삭제 시 함께 삭제. `(account_id, symbol)` 인덱스. 날짜는 `YYYY-MM-DD`, 수량·단가는 양수, 수수료는 0 이상(기본 0)이다. 금액은 종목 통화 단위다. |
 
 - 모든 계정 자료 조회·수정은 세션의 계정으로 한정한다. `todos`·`links`·`memo_sections`·`timetable_entries`의 `user_id`는 `users.id`를 참조하며 계정 삭제 시 함께 삭제한다. `NULL`인 계정 도입 전 자료는 DB에 남지만 어떤 계정에도 자동 귀속되지 않고 API에 표시되지 않는다. 이미 귀속된 자료는 변경하지 않는다.
 - 링크는 비밀값을 포함하지 않는 `http`/`https` 바로가기다. Vaultwarden 로그인 정보, 토큰 포함 URL, 검색어 기록을 저장하지 않는다.
@@ -44,6 +47,10 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 - **가정:** 학기는 `{연도}-{1|2|summer|winter}`(예: `2026-2`)로 정규화한다. FOR-S 원래 코드·교시·분반·복수 요일의 변환 가능성은 확인하지 않았다. 실패한 수집을 빈 시간표로 저장하지 않는다.
 - 별도 과목 마스터 테이블은 만들지 않는다. 시간표 과목의 eclass 강의실 ID는 과목 이름이 아니라 저장된 `subjectCode`·`section`으로 계산하며(`A`+연도+학기 숫자+과목코드+강좌번호), 계정 설정 `eclassCourses`의 직접 연결이 우선한다. `eclassCourses`에는 계산값과 다른 직접 연결만 남긴다.
 - 캘린더 이벤트·eclass 원문·학교 로그인 정보는 SQLite에 저장하지 않는다.
+- 주식 데이터는 `DASHBOARD_STOCKS_EMAIL` 계정에만 허용한다. 심볼은 토스 심볼을 그대로 쓰며 `^[0-9A-Z][0-9A-Z.\-]{0,11}$`에 맞아야 한다. 웹은 전송 전에 앞뒤 공백을 지우고 대문자로 바꾼다. `^[0-9][0-9A-Z]{5}$`이면 국내(`KR`·`KRW`), 그 밖은 미국(`US`·`USD`)이다.
+- 직접 입력 보유는 `(traded_on, id)` 순서로 이동평균법을 적용한다. 매수 시 수량과 `수량 × 단가 + 수수료`를 더하고, 매도 시 기존 평균단가만큼 원가를 줄인다(매도 수수료는 원가에서 제외). 매 단계 수량은 소수 6자리로 맞춘다. 매매 추가·수정·삭제 뒤 어느 시점이든 매도가 보유를 넘으면 트랜잭션을 롤백하고 409 `sell exceeds holdings`를 반환한다. 수정은 이전·이후 계좌와 종목을 모두 검사한다.
+- 주식 금액·수량은 JSON number이며 `changeRate`·`profitRate`는 퍼센트 값이다(`1.25 = 1.25%`, 토스 소수 비율은 ×100). 상위 숫자 문자열 파싱 실패는 해당 연동 실패다. 국내 거래일은 서울 날짜, 미국 거래일은 시각에 4시간을 더한 뉴욕 날짜다. 일봉 날짜는 원본 시각의 시장 현지 날짜를 쓴다.
+- 포트폴리오 계좌 ID는 `toss:<accountSeq>`, 토스 전체 실패는 `toss`, 한투는 `kis`, 직접 입력은 `manual:<id>`다. 거래 ID는 `toss:<orderId>`, `kis:<ord_dt>:<odno>`, `kis:us:<ord_dt>:<odno>`, `manual:<id>`다. 계좌번호 전체는 보내지 않고 이름에 마지막 4자리만 표시한다.
 
 ### 위젯 배치의 하위 엔티티
 
@@ -73,10 +80,16 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `dashboard:cache:weather` | `Cached<Weather>` | Open-Meteo 직접 조회. 위치를 바꾸면 이전 위치 캐시는 초기화한다. |
 | `dashboard:cache:weatherOrigin` | `GeoLocation \| null` | 날씨 캐시의 좌표와 설정이 일치하는지 확인한다. |
 | `dashboard:cache:meals:<dorm>` | `Cached<DormMenu>` | `kb`·`sunglim`·`surim`별 이번 주 식단. 각 생활관의 데이터·오류·갱신 시각을 별도로 보존한다. |
+| `dashboard:cache:stocksWatchlist` | `Cached<string[]>` | 계정의 관심 종목 심볼을 표시 순서대로 보관한다. |
+| `dashboard:cache:stocksQuotes` | `Cached<StockQuote[]>` | 관심 종목 시세. 시세가 없거나 상장 중이 아닌 종목은 빠진다. |
+| `dashboard:cache:stocksIndices` | `Cached<MarketIndex[]>` | 국내·미국 지수 5개와 항목별 연동 오류. |
+| `dashboard:cache:stocksPortfolio` | `Cached<Portfolio>` | 증권사·직접 입력 보유, 연결 상태와 원/달러 환율. |
+| `dashboard:cache:stocksTrades` | `Cached<StockTradeList>` | 증권사 최근 90일 체결·직접 입력 전체 매매와 조회 실패 계좌. |
+| `dashboard:cache:stocksAccounts` | `Cached<ManualAccount[]>` | 직접 입력 계좌 목록, id 순. |
 
 `Todo`는 3절의 기존 서버 엔티티를 그대로 캐시하며 브라우저 전용 엔티티를 따로 두지 않는다. 할 일 위젯은 추가(`POST`), 완료 전환(`PATCH`), 삭제(`DELETE`)를 서버에 먼저 반영하고 성공한 뒤 `todos` 캐시를 다시 받는다.
 
-계정이 바뀌거나 로그아웃·401 응답이 발생하면 계정 캐시(`links`·`memo`·`todos`·`calendar`·`timetable`·`timetable:*`·`timetableSettings`)를 지운다. 아직 메모리에 등록되지 않은 학기 키도 삭제하고, 초기화 전에 시작한 갱신은 이후 계정 캐시에 결과나 오류를 쓰지 않는다. 날씨·식단·설정·계정별 배치는 유지한다. 네트워크 실패로 로그인 상태를 확인할 수 없을 때는 저장된 계정과 캐시를 유지한다.
+계정이 바뀌거나 로그아웃·401 응답이 발생하면 계정 캐시(`links`·`memo`·`todos`·`calendar`·`timetable`·`timetable:*`·`timetableSettings`·`stocksWatchlist`·`stocksQuotes`·`stocksIndices`·`stocksPortfolio`·`stocksTrades`·`stocksAccounts`)를 지운다. 아직 메모리에 등록되지 않은 학기 키도 삭제하고, 초기화 전에 시작한 갱신은 이후 계정 캐시에 결과나 오류를 쓰지 않는다. 날씨·식단·설정·계정별 배치는 유지한다. 네트워크 실패로 로그인 상태를 확인할 수 없을 때는 저장된 계정과 캐시를 유지한다.
 
 기존 위젯 `config.semester`·`config.eclassCourses`는 계정 설정을 조회한 뒤에만 이전한다. 계정 설정이 비어 있으면 유효한 기기 설정을 서버에 저장하고 갱신한 뒤 배치에서 옛 키를 지운다. 계정 설정이 이미 있으면 서버 값을 우선하고 옛 키만 지운다. 저장 실패 시 옛 설정을 유지한다.
 
@@ -105,6 +118,22 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `CalendarEventInput` | `title: string`, `start: string`, `end: string`, `allDay: boolean`, `location: string` | `POST /api/calendar/events`·`PATCH /api/calendar/events/{id}` 본문. 시간 형식은 `CalendarEvent`와 같고(종일 `end`는 포함하지 않는 날), 웹은 시간 일정을 브라우저 시간대 오프셋이 붙은 RFC 3339로 보낸다. 빈 `location`은 장소를 지운다. 수정은 이 다섯 값만 바꾼다. |
 | `DormMenu` | `dorm: 'kb' \| 'sunglim' \| 'surim'`, `week: string`, `days: DormMenuDay[]` | 생활관(KB·성림·수림학사) 한 곳의 한 주 식단. `week`는 사이트 표기(예: `2026년 11월 2주`). 서버가 `GET /api/meals`로 조회해 주며 SQLite에 저장하지 않는다. 브라우저 캐시 키는 `meals`. |
 | `DormMenuDay` | `date: string`, `breakfast: string[]`, `lunch: string[]`, `dinner: string[]` | `date`는 `YYYY-MM-DD`, 월요일부터 일요일 순. 메뉴는 사이트의 쉼표 구분 항목이며 비어 있으면 `[]`. |
+| `StockCurrency` | `'KRW' \| 'USD'` | 종목 가격·금액·수수료의 통화. |
+| `StockInterval` | `'day' \| 'week' \| 'month'` | 일·주·월봉 집계 간격. |
+| `StockBroker` | `'toss' \| 'kis' \| 'manual'` | 토스증권·한국투자증권·직접 입력 구분. |
+| `MarketIndexCode` | `'KOSPI' \| 'KOSDAQ' \| 'SPX' \| 'COMP' \| 'DJI'` | 지원 지수 5개의 코드. |
+| `StockQuote` | `symbol: string`, `name: string`, `market: string`, `currency: StockCurrency`, `price: number`, `previousClose: number \| null`, `change: number \| null`, `changeRate: number \| null`, `at: string \| null` | 최신 시세와 전일 종가 대비 등락. 등락률은 퍼센트이며 전일 종가 조회 실패 시 등락 필드는 null이다. |
+| `StockCandle` | `date: string`, `open: number`, `high: number`, `low: number`, `close: number`, `volume: number` | 날짜 오름차순 OHLCV 봉. 주·월봉 날짜는 묶음의 첫 거래일이다. |
+| `StockSearchResult` | `symbol: string`, `name: string`, `market: string` | 종목명·심볼 검색 결과, 최대 20개. |
+| `MarketIndex` | `code: MarketIndexCode`, `name: string`, `value: number \| null`, `change: number \| null`, `changeRate: number \| null`, `at: string \| null`, `error: 'not-configured' \| 'upstream' \| null` | KOSPI·KOSDAQ·SPX·COMP·DJI 순서. 각 항목의 설정·조회 실패를 독립적으로 표시한다. |
+| `StockHolding` | `symbol: string`, `name: string`, `currency: StockCurrency`, `quantity: number`, `averagePrice: number`, `price: number \| null`, `marketValue: number \| null`, `profitLoss: number \| null`, `profitRate: number \| null` | 계좌별 보유와 평가. 직접 입력 평균단가는 이동평균 원가/수량이며 시세가 없으면 평가 필드는 null이다. |
+| `PortfolioAccount` | `id: string`, `broker: StockBroker`, `name: string`, `holdings: StockHolding[]`, `error: 'upstream' \| null` | 증권사 또는 직접 입력 계좌. 실패 계좌의 보유는 빈 배열이며 다른 계좌는 유지한다. |
+| `Portfolio` | `brokers: { toss: boolean, kis: boolean }`, `usdKrw: number \| null`, `accounts: PortfolioAccount[]` | 연동 설정 여부·원/달러 환율·계좌 목록. 계좌는 토스(accountSeq 순)·한투·직접 입력(id 순) 순서다. |
+| `StockTrade` | `id: string`, `accountId: string`, `broker: StockBroker`, `date: string`, `symbol: string`, `name: string`, `side: 'buy' \| 'sell'`, `quantity: number`, `price: number \| null`, `amount: number \| null`, `fee: number \| null`, `currency: StockCurrency` | 증권사 체결 또는 직접 입력 매매. 거래일·id 내림차순이며 외부 주문을 실행하지 않는다. |
+| `StockTradeList` | `trades: StockTrade[]`, `failed: string[]` | 증권사 최근 90일·직접 입력 전체 매매와 조회하지 못한 계좌 ID 목록. |
+| `ManualAccount` | `id: number`, `name: string` | 서버에 저장한 직접 입력 계좌의 공개 필드. |
+| `ManualTradeInput` | `accountId: number`, `date: string`, `symbol: string`, `side: 'buy' \| 'sell'`, `quantity: number`, `price: number`, `fee: number` | 직접 입력 매매 생성·수정 전체 본문. 날짜는 1990-01-01부터 서울 오늘까지, 수량은 소수 6자리 이내다. 수량·단가는 0 초과 10억 이하, 수수료는 0 이상 10억 이하다. |
+| `ManualTrade` | `ManualTradeInput`의 모든 필드와 `id: number` | 저장한 직접 입력 매매. 입력 필드는 중첩하지 않고 같은 객체에 둔다. |
 
 시계·검색·블랙홀 모션에는 영속 엔티티가 필요 없다.
 

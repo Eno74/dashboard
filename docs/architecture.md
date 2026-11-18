@@ -41,6 +41,7 @@ flowchart LR
 - 로그인 페이지가 HTTP 200으로 와도 정상 빈 데이터로 취급하지 않는다. 응답 형식 변경·필수 필드 누락도 수집 실패다.
 - 외부 조회가 메시지 읽음·출석 같은 상태를 바꾸는지 확인하고, 상태를 바꾸는 요청은 사용하지 않는다.
 - 한 연동의 오류는 다른 연동으로 전파하지 않는다. 파서 테스트 자료에 개인정보·쿠키·토큰을 넣지 않는다.
+- 주식 외부 연동은 증권사마다 파일 하나(`stocks_toss.go`, `stocks_kis.go`)에 격리한다. 토스증권은 시세·차트·국내 지수·환율·보유·체결, 한국투자증권은 미국 지수·보유·체결을 조회한다. 한 증권사가 실패해도 다른 증권사와 직접 입력 자료는 표시된다. 주문·조건주문 API는 부르지 않는다.
 
 ### 서버 경계
 
@@ -55,6 +56,8 @@ DB·상위 API가 꺼져도 다른 리소스의 요청을 불필요하게 묶어
 ### 구현된 서버 API
 
 Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수정은 세션의 계정으로 한정한다. 이 리소스와 캘린더·`/api/auth/me`는 유효한 세션이 없으면 401 `login required`를 반환한다. 다른 계정의 Todo·메모 ID는 404로 처리한다. 대시보드 배치 API는 없다(배치는 계정별·기기별 브라우저 저장소). 식단·제거된 `/api/layout`은 로그인 없이 기존 동작을 유지한다.
+
+`/api/stocks/*`는 세션이 없으면 401이며, 세션이 있어도 `DASHBOARD_STOCKS_EMAIL` 계정이 아니거나 설정이 비어 있으면 403 `stocks not enabled`다. 토스가 설정되지 않았을 때 시세·차트·검색은 503 `stock quotes not configured`를 반환한다.
 
 | 메서드 | 경로 | 요청 | 응답 |
 |---|---|---|---|
@@ -82,6 +85,21 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | POST | `/api/calendar/events` | `CalendarEventInput { title, start, end, allDay, location }`, `Content-Type: application/json`(아니면 415), 본문 최대 64KiB, 세션 쿠키 | 201 `CalendarEvent`. 제목 공백·500자 초과, 장소 1000자 초과, `allDay`와 맞지 않는 형식(종일 `YYYY-MM-DD`, 아니면 RFC 3339), `end`가 `start` 이후가 아니면 400. 제목이 `(제목 없음)`이면 Google에 제목을 보내지 않아 제목 없는 일정으로 남는다. 미연결이거나 저장된 권한에 쓰기 범위가 없으면 403, 상위 실패 502 |
 | PATCH | `/api/calendar/events/{id}` | `CalendarEventInput` | 200 `CalendarEvent`. 제목·장소·시간만 바꾸고 설명·참석자 등은 유지. `id`는 `[A-Za-z0-9_]` 1~1000자(아니면 400). 없거나 삭제된 일정 404, 그 밖은 POST와 같음 |
 | DELETE | `/api/calendar/events/{id}` | 없음 | 204. 오류는 PATCH와 같음 |
+| GET | `/api/stocks/watchlist` | 없음 | 200 `string[]` 순서대로 |
+| PUT | `/api/stocks/watchlist` | `string[]` 최대 50개, 중복 없음, 심볼 형식, 본문 16KiB | 204 전체 교체, 아니면 400 |
+| GET | `/api/stocks/search?q=` | `q` 1~40자 | 200 `StockSearchResult[]` 최대 20개. 토스 미설정 503, 상위 실패 502 |
+| GET | `/api/stocks/quotes?symbols=A,B` | 1~100개 | 200 `StockQuote[]` 요청 순서대로이며 토스에 없거나 상장 중이 아닌 종목은 뺀다. 형식 오류 400, 미설정 503, 상위 실패 502 |
+| GET | `/api/stocks/candles?symbol=&interval=day\|week\|month` | | 200 `StockCandle[]` 오래된 것부터(일봉 약 1년, 주봉 약 3년, 월봉 약 10년). 없는 종목 404, 미설정 503, 상위 실패 502 |
+| GET | `/api/stocks/indices` | 없음 | 200 `MarketIndex[]` 항상 5개(KOSPI, KOSDAQ, SPX, COMP, DJI). 항목마다 `error` |
+| GET | `/api/stocks/portfolio` | 없음 | 200 `Portfolio`. 증권사 실패는 그 계좌의 `error: 'upstream'` |
+| GET | `/api/stocks/trades` | 없음 | 200 `StockTradeList`. 증권사 계좌는 최근 90일, 직접 입력은 전체. 가져오지 못한 계좌 ID는 `failed` |
+| GET | `/api/stocks/accounts` | 없음 | 200 `ManualAccount[]` id 순 |
+| POST | `/api/stocks/accounts` | `{name}` 1~40자 | 201 `ManualAccount`. 계정당 20개 초과·형식 오류 400 |
+| PATCH | `/api/stocks/accounts/{id}` | `{name}` | 200 `ManualAccount`, 없음 404 |
+| DELETE | `/api/stocks/accounts/{id}` | 없음 | 204, 그 계좌의 매매도 삭제. 없음 404 |
+| POST | `/api/stocks/manual-trades` | `ManualTradeInput`, 본문 16KiB | 201 `ManualTrade`. 형식 오류 400, 계좌 없음 404, 그 시점 보유보다 많은 매도 409 |
+| PATCH | `/api/stocks/manual-trades/{id}` | `ManualTradeInput` 전체 | 200 `ManualTrade`. 오류는 POST와 같다 |
+| DELETE | `/api/stocks/manual-trades/{id}` | 없음 | 204. 남은 매도가 보유를 넘게 되면 409, 없음 404 |
 | GET | `/api/meals?dorm=kb` | `dorm`은 `kb`·`sunglim`·`surim`(기본 `kb`) | 200 `DormMenu`, 생활관 사이트(`/livng/dining/?foodtype=`)의 이번 주 식단. 서버가 학사별로 30분 캐시한다. `dorm` 오류 400, 상위 실패·구조 변경(식단 행 없음) 502 |
 
 `/`은 홈페이지를 제공하며 미구현 `/api/*`는 404다. 제거된 `/api/layout`은 410 Gone으로 응답해 구버전 탭이 이를 정상 빈 배치로 해석하지 않게 한다. 배치 읽기·쓰기 기능은 제공하지 않는다. Todo 입력은 본문 1MiB 제한을 포함해 오류 시 400, 없음 404다.
@@ -119,8 +137,16 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | `GOOGLE_REDIRECT_URL` | 필수. HTTPS·호스트·`/api/auth/callback` 경로가 필요. 예: `https://dash.eno74.party/api/auth/callback` |
 | `DASHBOARD_TOKEN_KEY` | 필수. `openssl rand -base64 32`로 생성한 32바이트 키의 base64 값. 계정별 refresh token을 AES-256-GCM으로 암호화 |
 | `DASHBOARD_DB` | SQLite 파일 경로. 비어 있으면 작업 디렉터리의 `dashboard.db` |
+| `DASHBOARD_STOCKS_EMAIL` | 선택. 주식 기능을 사용할 계정 이메일. 앞뒤 공백·대소문자를 무시하며 비우면 모든 주식 API는 403 |
+| `TOSS_CLIENT_ID`, `TOSS_CLIENT_SECRET` | 선택. 토스증권 Open API 자격 증명. 둘 다 있어야 토스 연동 사용 |
+| `KIS_APP_KEY`, `KIS_APP_SECRET`, `KIS_ACCOUNT` | 선택. 한국투자증권 Open API 자격 증명과 `12345678-01` 같은 8-2자리 계좌번호. 모두 유효해야 한투 연동 사용 |
+| `TOSS_BASE_URL`, `KIS_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://openapi.tossinvest.com`, `https://openapi.koreainvestment.com:9443` |
 | `DASHBOARD_WEB_DIR` | 정적 웹 빌드 경로. 비어 있으면 `web/dist` |
 | `DORM_MEAL_BASE_URL` | 생활관 사이트 주소 재정의(테스트용). 비어 있으면 `https://housing.seoultech.ac.kr` |
+
+주식 시세는 증권사 약관의 본인 투자 목적에만 사용하며 제3자에게 배포하지 않는다. 보유·체결도 개인정보이므로 모든 `/api/stocks/*` 조회·저장은 세션 계정의 이메일이 `DASHBOARD_STOCKS_EMAIL`과 일치할 때만 허용한다. 토스 WTS 설정 > Open API에서 키를 발급하고 ser8 공인 IP를 허용 IP로 등록해야 한다. 한투는 IP 제한이 없다.
+
+증권사 키·계좌번호는 서버 환경변수로만 읽고, 발급 토큰은 서버 메모리에만 둔다. 키·토큰·계좌번호 전체·증권사 응답 본문은 로그나 응답에 넣지 않는다. 로그에는 경로·HTTP 상태와 토스 `error.code` 또는 KIS `msg_cd`만 남긴다. 화면 계좌 이름은 `토스증권 ··8901`, `한국투자증권 ··5678`처럼 마지막 4자리만 보인다.
 
 Google 인증 환경변수 4개가 없거나 형식이 잘못되면 DB를 열기 전에 서버 시작을 중단하며 오류에는 변수 이름만 표시한다. 로그인은 Google Calendar 범위 `https://www.googleapis.com/auth/calendar.events`(일정 읽기·쓰기)를 요청한다. 다시 로그인할 때 이 범위나 이전의 `calendar.events.readonly` 중 하나라도 받으면 refresh token을 저장한다. 읽기 전용 동의로 저장된 계정은 조회는 되지만 쓰기에서 Google이 `insufficientPermissions`로 거절하며, 서버는 403을 반환하고 위젯은 다시 연결을 안내한다. 서버는 SQLite의 계정별 암호화 refresh token으로 access token을 발급받아 계정별 메모리에만 두고 `primary`를 조회·변경한다. refresh token이 없거나 복호화할 수 없거나 `invalid_grant`이면 해당 토큰 행을 삭제하고 403을 반환한다. 다른 상위 실패는 502이며 기존 토큰을 유지한다. 테스트용 주소 재정의는 `GOOGLE_AUTH_URL`(기본 `https://accounts.google.com/o/oauth2/v2/auth`), `GOOGLE_TOKEN_URL`(기본 `https://oauth2.googleapis.com/token`), `GOOGLE_USERINFO_URL`(기본 `https://openidconnect.googleapis.com/v1/userinfo`), `GOOGLE_CALENDAR_BASE_URL`(기본 `https://www.googleapis.com/calendar/v3`)이다.
 

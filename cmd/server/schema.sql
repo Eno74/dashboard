@@ -91,3 +91,35 @@ CREATE TABLE IF NOT EXISTS timetable_settings (
   eclass_courses TEXT    NOT NULL DEFAULT '{}',
   updated_at     INTEGER NOT NULL
 ) STRICT;
+
+-- Stock watchlist of an account; position is the display order and the whole list is replaced on save.
+CREATE TABLE IF NOT EXISTS stock_watchlist (
+  user_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  symbol   TEXT    NOT NULL,
+  PRIMARY KEY (user_id, position),
+  UNIQUE (user_id, symbol)
+) STRICT;
+
+-- Brokerage accounts kept by hand (brokers without an API). Their holdings come from stock_trades.
+CREATE TABLE IF NOT EXISTS stock_accounts (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  name    TEXT    NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS stock_accounts_user ON stock_accounts (user_id);
+
+-- Trades entered by hand. traded_on: 'YYYY-MM-DD'. quantity, price and fee are in the symbol's currency.
+CREATE TABLE IF NOT EXISTS stock_trades (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL REFERENCES stock_accounts (id) ON DELETE CASCADE,
+  traded_on  TEXT    NOT NULL,
+  symbol     TEXT    NOT NULL,
+  side       TEXT    NOT NULL CHECK (side IN ('buy', 'sell')),
+  quantity   REAL    NOT NULL CHECK (quantity > 0),
+  price      REAL    NOT NULL CHECK (price > 0),
+  fee        REAL    NOT NULL DEFAULT 0 CHECK (fee >= 0)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS stock_trades_account ON stock_trades (account_id, symbol);

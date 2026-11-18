@@ -127,6 +127,7 @@
 .widget-frame[data-type='calendar-month'] { --widget-accent: #ffb07c; }
 .widget-frame[data-type='meals'] { --widget-accent: #f6c177; }
 .widget-frame[data-type='todos'] { --widget-accent: #9be28f; }
+.widget-frame[data-type='stocks'] { --widget-accent: #c3a6ff; }
 .widget-frame:has(.widget-handle) {
   border-style: dashed;
   border-color: color-mix(in srgb, var(--widget-accent) 45%, transparent);

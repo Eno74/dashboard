@@ -4,7 +4,13 @@ import {
   getCalendarEvents,
   getLinks,
   getMeals,
+  getMarketIndices,
   getMemoSections,
+  getPortfolio,
+  getStockAccounts,
+  getStockQuotes,
+  getStockTrades,
+  getStockWatchlist,
   getTimetable,
   getTimetableSettings,
   getTodos,
@@ -13,7 +19,7 @@ import {
 } from '../../lib/api.ts';
 import { caches, getMealsCache, getTimetableCache, layoutStoreFor, refreshCache } from '../../lib/cache.ts';
 import type { Dorm } from '../../lib/model.ts';
-import { activeRefreshOptions, type RefreshOptions } from '../../lib/refresh.ts';
+import { activeRefreshOptions, isRefreshTargetActive, type RefreshOptions } from '../../lib/refresh.ts';
 import { activeAccount } from '../../lib/session.ts';
 
 export function refreshLinks(): Promise<boolean> {
@@ -52,14 +58,42 @@ export function refreshMealsFor(options: RefreshOptions): Promise<boolean> {
   return options.dorm === undefined ? Promise.resolve(false) : refreshMeals(options.dorm);
 }
 
+/** Watchlist, then its quotes, together with the indices. An unknown watchlist leaves the quotes alone. */
+export async function refreshStocksMarket(): Promise<boolean> {
+  const [quotes, indices] = await Promise.all([
+    refreshCache(caches.stocksWatchlist, getStockWatchlist).then((watchlistOk) => {
+      const symbols = caches.stocksWatchlist.get().data;
+      if (symbols === null) return false;
+      return refreshCache(caches.stocksQuotes, async () => symbols.length === 0 ? [] : getStockQuotes(symbols))
+        .then((ok) => ok && watchlistOk);
+    }),
+    refreshCache(caches.stocksIndices, getMarketIndices),
+  ]);
+  return quotes && indices;
+}
+
+export function refreshStocksPortfolio(): Promise<boolean> {
+  return refreshCache(caches.stocksPortfolio, getPortfolio);
+}
+
+export async function refreshStocksLedger(): Promise<boolean> {
+  const results = await Promise.all([
+    refreshCache(caches.stocksAccounts, getStockAccounts),
+    refreshCache(caches.stocksTrades, getStockTrades),
+  ]);
+  return results.every(Boolean);
+}
+
 /** Refresh of everything the server owns. Independent: one failure does not affect the rest. */
 export async function refreshServer(): Promise<void> {
   const semesters = new Set<string>();
   const dorms = new Set<Dorm>();
   const account = activeAccount();
   const layout = account === null ? null : layoutStoreFor(account.id).get();
+  let stocks = isRefreshTargetActive('stocksMarket');
   for (const widget of layout?.widgets ?? []) {
     if (widget.type === 'meals') dorms.add(isDorm(widget.config.dorm) ? widget.config.dorm : 'kb');
+    if (widget.type === 'stocks') stocks = true;
   }
   for (const options of activeRefreshOptions('timetable')) {
     if (typeof options.semester === 'string' && isSemester(options.semester)) semesters.add(options.semester);
@@ -78,6 +112,8 @@ export async function refreshServer(): Promise<void> {
     }),
     ...[...semesters].map(refreshTimetable),
     ...[...dorms].map(refreshMeals),
+    ...(stocks ? [refreshStocksMarket(), refreshStocksPortfolio()] : []),
+    ...(isRefreshTargetActive('stocksLedger') ? [refreshStocksLedger()] : []),
   ]);
 }
 

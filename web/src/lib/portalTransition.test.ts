@@ -66,3 +66,67 @@ it('preserves the endpoint when the start screen layout changed since dashboard 
   expect(bounds.width).toBeCloseTo(495.6);
   expect(bounds.height).toBeCloseTo(51.92);
 });
+
+function classes() {
+  return { add() {}, remove() {} };
+}
+
+function diveStage() {
+  const keyframes = new Map<string, Keyframe[][]>();
+  const element = (name: string, bounds: DOMRect, extra: object = {}) => ({
+    getBoundingClientRect: () => bounds,
+    animate: (frames: Keyframe[]) => {
+      keyframes.set(name, [...(keyframes.get(name) ?? []), frames]);
+      return { finished: Promise.resolve(), cancel: vi.fn() };
+    },
+    classList: classes(),
+    ...extra,
+  });
+  const widget = { classList: classes() };
+  const frames: unknown[] = [];
+  const dashboard = {
+    classList: classes(),
+    matches: () => false,
+    querySelector: () => null,
+    querySelectorAll: (selector: string) => selector === '.widget-frame' ? frames : [],
+  };
+  const closest = (selector: string) => selector === '.dashboard' ? dashboard : selector === '.widget' ? widget : null;
+  const a = element('a', rect(200, 100, 200, 200), { closest });
+  const b = element('b', rect(600, 100, 200, 200), { closest });
+  frames.push(a, b);
+  const page = element('page', rect(0, 0, 1000, 800), { querySelectorAll: () => [] });
+  const container = { current: { closest } };
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: false }), getSelection: () => null, scrollY: 0, scrollTo: () => {} });
+  vi.stubGlobal('innerWidth', 1000);
+  vi.stubGlobal('innerHeight', 800);
+  vi.stubGlobal('location', { hash: '#/dashboard' });
+  vi.stubGlobal('document', { activeElement: null });
+  vi.stubGlobal('HTMLElement', class {});
+  return { keyframes, a: a as unknown as HTMLElement, page: page as unknown as HTMLElement, container };
+}
+
+it('surfaces back into the widget the camera dived into', async () => {
+  const stage = diveStage();
+  const { diveIntoWidget, surfaceToDashboard, useDashboardSurface } = await import('./portalTransition.ts');
+  await diveIntoWidget(stage.a, '#/stocks', new AbortController().signal);
+  expect(location.hash).toBe('#/stocks');
+  await surfaceToDashboard(stage.page, new AbortController().signal);
+  expect(location.hash).toBe('#/dashboard');
+  stage.keyframes.clear();
+  useDashboardSurface(stage.container as never, true);
+  expect(stage.keyframes.get('a')?.[0]?.[0]?.transform).toBe('translate(0px, 0px) scale(5)');
+  expect(stage.keyframes.get('b')?.[0]?.[0]?.transform).toBe('translate(1600px, 0px) scale(5)');
+});
+
+it('surfaces into the viewport centre without a dive after a reload', async () => {
+  const stage = diveStage();
+  const panel = {
+    getBoundingClientRect: () => rect(100, 100, 200, 100),
+    animate: (frames: Keyframe[]) => { stage.keyframes.set('panel', [frames]); return { finished: Promise.resolve(), cancel: vi.fn() }; },
+  };
+  const page = { classList: classes(), querySelectorAll: () => [panel] } as unknown as HTMLElement;
+  const { surfaceToDashboard } = await import('./portalTransition.ts');
+  await surfaceToDashboard(page, new AbortController().signal);
+  // Panel centre (200, 150) collapses into (500, 400).
+  expect(stage.keyframes.get('panel')?.[0]?.[1]?.transform).toBe('translate(300px, 250px) scale(0.15)');
+});

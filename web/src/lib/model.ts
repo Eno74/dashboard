@@ -170,3 +170,131 @@ export interface DormMenuDay {
   lunch: string[];
   dinner: string[];
 }
+
+// ---- stocks (DASHBOARD_STOCKS_EMAIL account only) ----
+
+/** Currency used for a stock's prices, amounts and fees. */
+export type StockCurrency = 'KRW' | 'USD';
+
+/** Aggregation interval of stock chart candles. */
+export type StockInterval = 'day' | 'week' | 'month';
+
+/** Brokerage integration or a manually maintained account. */
+export type StockBroker = 'toss' | 'kis' | 'manual';
+
+/** Supported domestic and US market indices. */
+export type MarketIndexCode = 'KOSPI' | 'KOSDAQ' | 'SPX' | 'COMP' | 'DJI';
+
+/** Latest stock price with nullable previous-close changes in percent. */
+export interface StockQuote {
+  symbol: string;
+  name: string;
+  market: string;
+  currency: StockCurrency;
+  price: number;
+  previousClose: number | null;
+  change: number | null;
+  changeRate: number | null;
+  at: string | null;
+}
+
+/** OHLCV candle dated by the market's local trading day. */
+export interface StockCandle {
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+/** Listed stock matching a symbol or company-name search. */
+export interface StockSearchResult {
+  symbol: string;
+  name: string;
+  market: string;
+}
+
+/** Latest index value with an independent integration error. */
+export interface MarketIndex {
+  code: MarketIndexCode;
+  name: string;
+  value: number | null;
+  change: number | null;
+  changeRate: number | null;
+  at: string | null;
+  error: 'not-configured' | 'upstream' | null;
+}
+
+/** Account position with nullable valuation and percentage return. */
+export interface StockHolding {
+  symbol: string;
+  name: string;
+  currency: StockCurrency;
+  quantity: number;
+  averagePrice: number;
+  price: number | null;
+  marketValue: number | null;
+  profitLoss: number | null;
+  profitRate: number | null;
+}
+
+/** Brokerage or manual account with its holdings and fetch status. */
+export interface PortfolioAccount {
+  id: string;
+  broker: StockBroker;
+  name: string;
+  holdings: StockHolding[];
+  error: 'upstream' | null;
+}
+
+/** All accounts, configured brokers and the current USD-to-KRW rate. */
+export interface Portfolio {
+  brokers: { toss: boolean; kis: boolean };
+  usdKrw: number | null;
+  accounts: PortfolioAccount[];
+}
+
+/** Read-only broker execution or manually entered trade. */
+export interface StockTrade {
+  id: string;
+  accountId: string;
+  broker: StockBroker;
+  date: string;
+  symbol: string;
+  name: string;
+  side: 'buy' | 'sell';
+  quantity: number;
+  price: number | null;
+  amount: number | null;
+  fee: number | null;
+  currency: StockCurrency;
+}
+
+/** Trade history and account IDs whose broker fetch failed. */
+export interface StockTradeList {
+  trades: StockTrade[];
+  failed: string[];
+}
+
+/** Manually maintained brokerage account owned by the signed-in user. */
+export interface ManualAccount {
+  id: number;
+  name: string;
+}
+
+/** Complete input for creating or replacing a manually entered trade. */
+export interface ManualTradeInput {
+  accountId: number;
+  date: string;
+  symbol: string;
+  side: 'buy' | 'sell';
+  quantity: number;
+  price: number;
+  fee: number;
+}
+
+/** Stored manual trade with its server-issued ID. */
+export interface ManualTrade extends ManualTradeInput {
+  id: number;
+}

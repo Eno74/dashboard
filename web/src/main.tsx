@@ -8,6 +8,7 @@ import './style.css';
 import './styles/shared.css';
 import './start/start.css';
 import './dashboard/dashboard.css';
+import './stocks/stocks.css';
 import './widgets/widgets.css';
 
 startApp();

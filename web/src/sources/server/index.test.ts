@@ -9,6 +9,7 @@ import {
   refreshMeals,
   refreshMemo,
   refreshServer,
+  refreshStocksMarket,
   refreshTimetable,
   refreshTimetableSettings,
 } from './index.ts';
@@ -238,5 +239,32 @@ describe('refreshCalendar', () => {
     const cached = caches.calendar.get();
     expect(cached.data).toEqual(events);
     expect(cached.error?.message).toBe('서버가 오류를 반환했습니다. (HTTP 503)');
+  });
+});
+
+describe('refreshStocksMarket', () => {
+  it('requests quotes for the watchlist symbols', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/stocks/watchlist') return Response.json(['005930']);
+      return Response.json([]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await refreshStocksMarket();
+
+    const urls = fetchMock.mock.calls.map(([input]) => String(input));
+    expect(urls.some((url) => url.startsWith('/api/stocks/quotes?') && url.includes('symbols=005930'))).toBe(true);
+  });
+
+  it('stores empty quotes without a request for an empty watchlist', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => Response.json([]));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await refreshStocksMarket();
+
+    const urls = fetchMock.mock.calls.map(([input]) => String(input));
+    expect(urls.some((url) => url.startsWith('/api/stocks/quotes'))).toBe(false);
+    expect(caches.stocksQuotes.get().data).toEqual([]);
   });
 });

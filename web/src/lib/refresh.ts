@@ -4,7 +4,10 @@ import type { Dorm } from './model.ts';
 // source. The page registers the sources once at start-up (see bootstrap.ts);
 // widgets call requestRefresh, which reports the outcome only.
 
-export const REFRESH_TARGETS = ['links', 'memo', 'timetable', 'timetableSettings', 'calendar', 'meals', 'todos'] as const;
+export const REFRESH_TARGETS = [
+  'links', 'memo', 'timetable', 'timetableSettings', 'calendar', 'meals', 'todos',
+  'stocksMarket', 'stocksPortfolio', 'stocksLedger',
+] as const;
 
 export type RefreshTarget = (typeof REFRESH_TARGETS)[number];
 
@@ -35,6 +38,10 @@ export function trackRefreshTarget(target: RefreshTarget, options: RefreshOption
     if (!active.delete(options)) return;
     if (active.size === 0) activeTargets.delete(target);
   };
+}
+
+export function isRefreshTargetActive(target: RefreshTarget): boolean {
+  return activeTargets.has(target);
 }
 
 export function activeRefreshOptions(target: RefreshTarget): Iterable<RefreshOptions> {

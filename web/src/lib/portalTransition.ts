@@ -1,5 +1,5 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import { START_HASH } from './route.ts';
+import { DASHBOARD_HASH, START_HASH } from './route.ts';
 
 interface SearchBounds {
   x: number;
@@ -25,6 +25,34 @@ const SEARCH_ARRIVE_MS = 560;
 const WIDGET_EASING = 'cubic-bezier(.33, 1, .68, 1)';
 /** Size at the search box; big enough to read as a small card rather than a speck. */
 const WIDGET_START_SCALE = .15;
+/** Camera push into a widget: same projection, time and curve as the start-screen portal. */
+const DIVE_MS = 950;
+const DIVE_SCALE = 5;
+const DIVE_EASING = 'cubic-bezier(.55, 0, .25, 1)';
+/** Time-reversed DIVE_EASING, so surfacing plays the dive backwards. */
+const SURFACE_EASING = 'cubic-bezier(.75, 0, .45, 1)';
+/** Widget centre the camera dived into (viewport coordinates at dashboard scroll `scrollY`), for the page entrance and its exit. */
+let dive: { x: number; y: number; scrollY: number; at: number } | null = null;
+/** Vanishing point the page collapsed into and the dashboard scroll to restore, for the dashboard's re-entry. */
+let surfacing: { x: number; y: number; scrollY: number; at: number } | null = null;
+const BUSY = '.portal-widgets, .portal-returning, .portal-diving, .portal-surfacing';
+
+function reducedMotion(): boolean {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function centerOf(element: Element): { x: number; y: number } {
+  const rect = element.getBoundingClientRect();
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
+
+function diveTargets(root: Element): HTMLElement[] {
+  return [
+    ...root.querySelectorAll<HTMLElement>('.widget-frame'),
+    ...root.querySelectorAll<HTMLElement>('.dashboard-search .search'),
+    ...root.querySelectorAll<HTMLElement>('.dashboard-bar'),
+  ];
+}
 
 /** Retains only the search origin for the immediately following dashboard mount. */
 export function preparePortal(rect: DOMRect): void {
@@ -195,4 +223,157 @@ export function useStartReturn(): void {
     void Promise.all(animations.map((animation) => animation.finished)).then(() => { returning = null; }, () => {});
     return () => { for (const animation of animations) animation.cancel(); };
   }, []);
+}
+
+/** Pushes the camera into a widget, the dashboard flying outward, then opens `hash`. */
+export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: AbortSignal): Promise<void> {
+  if (reducedMotion()) {
+    location.hash = hash;
+    return;
+  }
+  const root = frame.closest<HTMLElement>('.dashboard');
+  if (!root || root.matches(BUSY) || root.querySelector(BUSY)) return;
+  window.getSelection()?.removeAllRanges();
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  const { x, y } = centerOf(frame);
+  // Coming back must not replay the start-screen entrance; the origin stays for the start return.
+  if (portal) portal.at = Number.NEGATIVE_INFINITY;
+  const item = frame.closest('.widget');
+  root.classList.add('portal-diving');
+  item?.classList.add('portal-dive-target');
+  const animations: Animation[] = [];
+  const cancel = () => { for (const animation of animations) animation.cancel(); };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    for (const element of diveTargets(root)) {
+      const c = centerOf(element);
+      const dx = (c.x - x) * (DIVE_SCALE - 1);
+      const dy = (c.y - y) * (DIVE_SCALE - 1);
+      animations.push(element.animate([
+        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+        { opacity: 1, offset: element === frame ? .7 : .45 },
+        { transform: `translate(${dx}px, ${dy}px) scale(${DIVE_SCALE})`, opacity: 0 },
+      ], { duration: DIVE_MS, easing: DIVE_EASING, fill: 'forwards' }));
+    }
+    await Promise.all(animations.map((animation) => animation.finished));
+    if (!signal.aborted) {
+      dive = { x, y, scrollY: window.scrollY, at: performance.now() };
+      location.hash = hash;
+    }
+  } catch {
+    // Navigation cancels the transition, never redirects after unmount.
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    root.classList.remove('portal-diving');
+    item?.classList.remove('portal-dive-target');
+  }
+}
+
+/** Panels of the page opened by a dive grow out of the widget's centre. */
+export function useDiveArrival(root: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const origin = dive;
+    const page = root.current;
+    if (!page || origin === null || performance.now() - origin.at > 2500 || reducedMotion()) return;
+    page.classList.add('portal-arriving');
+    const animations: Animation[] = [];
+    for (const [index, panel] of Array.from(page.querySelectorAll<HTMLElement>('.stocks-panel')).entries()) {
+      const c = centerOf(panel);
+      animations.push(panel.animate([
+        { transform: `translate(${origin.x - c.x}px, ${origin.y - c.y}px) scale(${WIDGET_START_SCALE})`, opacity: 0 },
+        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+      ], { duration: WIDGET_MS, delay: Math.min(index, 8) * WIDGET_STAGGER_MS, easing: WIDGET_EASING, fill: 'backwards' }));
+    }
+    let active = true;
+    void Promise.all(animations.map((animation) => animation.finished.catch(() => {})))
+      .then(() => { if (active) page.classList.remove('portal-arriving'); });
+    return () => {
+      active = false;
+      for (const animation of animations) animation.cancel();
+      page.classList.remove('portal-arriving');
+    };
+  }, [root]);
+}
+
+/** Collapses the page's panels into the dive point, then returns to the dashboard. */
+export async function surfaceToDashboard(root: HTMLElement, signal: AbortSignal): Promise<void> {
+  if (reducedMotion()) {
+    location.hash = DASHBOARD_HASH;
+    return;
+  }
+  // After a reload there is no dive; collapse into the viewport centre.
+  const vp = dive ?? { x: innerWidth / 2, y: innerHeight / 2, scrollY: 0 };
+  const panels = Array.from(root.querySelectorAll<HTMLElement>('.stocks-panel'));
+  const animations: Animation[] = [];
+  root.classList.add('portal-leaving');
+  const cancel = () => { for (const animation of animations) animation.cancel(); };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    const last = Math.min(panels.length - 1, 8);
+    for (const [index, panel] of panels.entries()) {
+      const c = centerOf(panel);
+      animations.push(panel.animate([
+        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+        { transform: `translate(${vp.x - c.x}px, ${vp.y - c.y}px) scale(${WIDGET_START_SCALE})`, opacity: 0 },
+      ], { duration: WIDGET_MS, delay: (last - Math.min(index, 8)) * WIDGET_STAGGER_MS, easing: WIDGET_EASING, fill: 'forwards' }));
+    }
+    await Promise.all(animations.map((animation) => animation.finished));
+    if (!signal.aborted) {
+      surfacing = { x: vp.x, y: vp.y, scrollY: vp.scrollY, at: performance.now() };
+      dive = null;
+      location.hash = DASHBOARD_HASH;
+    }
+  } catch {
+    // Navigation cancels the transition, never redirects after unmount.
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    root.classList.remove('portal-leaving');
+  }
+}
+
+/** Plays the dive backwards when the dashboard remounts after surfacing. */
+export function useDashboardSurface(container: RefObject<HTMLDivElement | null>, mounted: boolean): void {
+  useLayoutEffect(() => {
+    const point = surfacing;
+    if (!mounted || point === null || performance.now() - point.at > 2500 || reducedMotion()) return;
+    const root = container.current?.closest<HTMLElement>('.dashboard');
+    if (!root) return;
+    // The remounted dashboard starts at the top; put the dived widget back under the vanishing point.
+    window.scrollTo(0, point.scrollY);
+    const frames = Array.from(root.querySelectorAll<HTMLElement>('.widget-frame'));
+    let target: HTMLElement | null = null;
+    let best = Number.POSITIVE_INFINITY;
+    for (const frame of frames) {
+      const c = centerOf(frame);
+      const distance = Math.hypot(c.x - point.x, c.y - point.y);
+      if (distance < best) { best = distance; target = frame; }
+    }
+    const { x, y } = target ? centerOf(target) : point;
+    const item = target?.closest('.widget');
+    item?.classList.add('portal-dive-target');
+    root.classList.add('portal-surfacing');
+    const animations: Animation[] = [];
+    for (const element of diveTargets(root)) {
+      const c = centerOf(element);
+      const dx = (c.x - x) * (DIVE_SCALE - 1);
+      const dy = (c.y - y) * (DIVE_SCALE - 1);
+      animations.push(element.animate([
+        { transform: `translate(${dx}px, ${dy}px) scale(${DIVE_SCALE})`, opacity: 0 },
+        { opacity: 1, offset: element === target ? .3 : .55 },
+        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+      ], { duration: DIVE_MS, easing: SURFACE_EASING, fill: 'backwards' }));
+    }
+    let active = true;
+    const clear = () => {
+      root.classList.remove('portal-surfacing');
+      item?.classList.remove('portal-dive-target');
+    };
+    void Promise.all(animations.map((animation) => animation.finished.catch(() => {})))
+      .then(() => { if (active) { surfacing = null; clear(); } });
+    return () => {
+      active = false;
+      for (const animation of animations) animation.cancel();
+      clear();
+    };
+  }, [container, mounted]);
 }

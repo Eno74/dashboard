@@ -3,7 +3,7 @@ import { type LayoutItem, ResponsiveGridLayout, useContainerWidth, verticalCompa
 import { calcGridColWidth, calcGridItemWHPx } from 'react-grid-layout/core';
 import { BREAKPOINTS, breakpointFor, COLS } from '../lib/layout.ts';
 import type { WidgetInstance } from '../lib/model.ts';
-import { useWidgetEntrance } from '../lib/portalTransition.ts';
+import { useDashboardSurface, useWidgetEntrance } from '../lib/portalTransition.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { findWidget, widgetDefinitions } from '../widgets/registry.ts';
 import { WidgetBoundary } from '../widgets/WidgetBoundary.tsx';
@@ -66,6 +66,7 @@ export function Dashboard() {
   });
   const { layout } = dashboard;
   useWidgetEntrance(containerRef, mounted);
+  useDashboardSurface(containerRef, mounted);
 
   // Minimum sizes come from the registry; unknown widget types have none. A saved
   // size below the minimum (older layouts, narrower breakpoints) is enlarged so

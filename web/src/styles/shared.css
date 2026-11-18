@@ -128,6 +128,9 @@ body:has(.start .search-expansion) .app-space::before {
 .portal-returning .widget { overflow: visible; }
 .portal-returning { pointer-events: none; }
 .portal-returning .dashboard-bar { opacity: 0; }
+.portal-diving, .portal-surfacing, .portal-arriving, .portal-leaving { pointer-events: none; }
+.portal-diving .widget, .portal-surfacing .widget { overflow: visible; }
+.portal-dive-target { z-index: 5; }
 
 @media (max-width: 640px) {
   /* Search is 20% narrower than its desktop width. */

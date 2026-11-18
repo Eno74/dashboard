@@ -7,8 +7,13 @@ import type {
   DormMenu,
   GeoLocation,
   Link,
+  ManualAccount,
+  MarketIndex,
   MemoSection,
+  Portfolio,
   Settings,
+  StockQuote,
+  StockTradeList,
   Timetable,
   TimetableSettings,
   Todo,
@@ -59,13 +64,19 @@ export const caches = {
   calendar: defineCache<CalendarEvent[]>('calendar'),
   todos: defineCache<Todo[]>('todos'),
   timetableSettings: defineCache<TimetableSettings>('timetableSettings'),
+  stocksWatchlist: defineCache<string[]>('stocksWatchlist'),
+  stocksQuotes: defineCache<StockQuote[]>('stocksQuotes'),
+  stocksIndices: defineCache<MarketIndex[]>('stocksIndices'),
+  stocksPortfolio: defineCache<Portfolio>('stocksPortfolio'),
+  stocksTrades: defineCache<StockTradeList>('stocksTrades'),
+  stocksAccounts: defineCache<ManualAccount[]>('stocksAccounts'),
 };
 
 const timetableCaches = new Map<string, CacheItem<Timetable>>();
 const mealsCaches = new Map<Dorm, CacheItem<DormMenu>>();
 
 function isAccountCacheKey(key: string): boolean {
-  return /^dashboard:cache:(links|memo|todos|calendar|timetable|timetableSettings)$/.test(key) ||
+  return /^dashboard:cache:(links|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts)$/.test(key) ||
     key.startsWith('dashboard:cache:timetable:');
 }
 

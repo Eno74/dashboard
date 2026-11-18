@@ -3,7 +3,7 @@
 // There is no background process on the web: the open page itself refreshes
 // the caches, on start and then on a timer while the page is visible.
 import { adoptLegacyCalendarViews, adoptLegacyLayout, settings } from './lib/cache.ts';
-import { registerRefreshers } from './lib/refresh.ts';
+import { isRefreshTargetActive, registerRefreshers } from './lib/refresh.ts';
 import {
   activeAccount,
   canRefresh,
@@ -19,6 +19,9 @@ import {
   refreshMealsFor,
   refreshMemo,
   refreshServer,
+  refreshStocksLedger,
+  refreshStocksMarket,
+  refreshStocksPortfolio,
   refreshTimetableFor,
   refreshTimetableSettings,
   refreshTodos,
@@ -27,6 +30,9 @@ import { refreshWeather, WEATHER_REFRESH_MINUTES } from './sources/weather/index
 
 const SERVER_PERIOD_MS = 15 * 60_000;
 const WEATHER_PERIOD_MS = WEATHER_REFRESH_MINUTES * 60_000;
+// The timer checks once a minute, so these leave 5 seconds of slack.
+const STOCKS_MARKET_PERIOD_MS = 55_000;
+const STOCKS_PORTFOLIO_PERIOD_MS = 295_000;
 /** How often the timer checks whether a source is due. */
 const CHECK_MS = 60_000;
 
@@ -48,10 +54,15 @@ export function startApp(): () => void {
     calendar: () => canRefresh() ? refreshCalendar() : Promise.resolve(false),
     meals: refreshMealsFor,
     todos: () => canRefresh() ? refreshTodos() : Promise.resolve(false),
+    stocksMarket: () => canRefresh() ? refreshStocksMarket() : Promise.resolve(false),
+    stocksPortfolio: () => canRefresh() ? refreshStocksPortfolio() : Promise.resolve(false),
+    stocksLedger: () => canRefresh() ? refreshStocksLedger() : Promise.resolve(false),
   });
 
   let serverAt = 0;
   let weatherAt = 0;
+  let stocksMarketAt = 0;
+  let stocksPortfolioAt = 0;
   let checkedAt = Date.now();
   let refreshedFor: string | null = null;
   const unsubscribeSession = subscribeSession(() => {
@@ -76,6 +87,15 @@ export function startApp(): () => void {
     if (canRefresh() && now - serverAt >= SERVER_PERIOD_MS) {
       serverAt = now;
       void refreshServer();
+    }
+    if (canRefresh() && isRefreshTargetActive('stocksMarket') && now - stocksMarketAt >= STOCKS_MARKET_PERIOD_MS) {
+      stocksMarketAt = now;
+      void refreshStocksMarket();
+    }
+    if (canRefresh() && isRefreshTargetActive('stocksPortfolio') &&
+      now - stocksPortfolioAt >= STOCKS_PORTFOLIO_PERIOD_MS) {
+      stocksPortfolioAt = now;
+      void refreshStocksPortfolio();
     }
     if (now - weatherAt >= WEATHER_PERIOD_MS) {
       weatherAt = now;

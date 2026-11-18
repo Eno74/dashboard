@@ -12,6 +12,19 @@ import type {
   Link,
   MemoSection,
   TimetableEntry,
+  ManualAccount,
+  ManualTrade,
+  ManualTradeInput,
+  MarketIndex,
+  Portfolio,
+  PortfolioAccount,
+  StockCandle,
+  StockHolding,
+  StockInterval,
+  StockQuote,
+  StockSearchResult,
+  StockTrade,
+  StockTradeList,
   TimetableSettings,
   Todo,
 } from './model.ts';
@@ -421,4 +434,236 @@ export async function getMeals(dorm: Dorm): Promise<DormMenu> {
     week: body.week,
     days: days.map(({ date, breakfast, lunch, dinner }) => ({ date, breakfast, lunch, dinner })),
   };
+}
+
+// ---- stocks ----
+
+export const STOCKS_NOT_ALLOWED = '이 계정에서는 주식 기능을 쓸 수 없습니다.';
+export const STOCKS_NOT_CONFIGURED = '토스증권 Open API가 서버에 설정되지 않았습니다.';
+export const STOCKS_OVERSOLD = '그 날짜의 보유 수량보다 많이 파는 기록이 생깁니다.';
+
+const STOCK_ERRORS: Readonly<Record<number, string>> = {
+  403: STOCKS_NOT_ALLOWED,
+  503: STOCKS_NOT_CONFIGURED,
+  409: STOCKS_OVERSOLD,
+};
+
+/** request() with the stock-specific statuses turned into fixed messages; the body is never read. */
+async function stocksRequest(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await request(`/api/stocks${path}`, init);
+  } catch (error) {
+    const message = error instanceof ServerError ? STOCK_ERRORS[error.status] : undefined;
+    if (message !== undefined) throw new Error(message);
+    throw error;
+  }
+}
+
+async function readStocks(path: string): Promise<unknown> {
+  return readJson(await stocksRequest(path, { headers: JSON_HEADERS }));
+}
+
+function isNum(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isNumOrNull(value: unknown): value is number | null {
+  return value === null || isNum(value);
+}
+
+function isStrOrNull(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
+}
+
+function isCurrency(value: unknown): value is 'KRW' | 'USD' {
+  return value === 'KRW' || value === 'USD';
+}
+
+function isBroker(value: unknown): value is 'toss' | 'kis' | 'manual' {
+  return value === 'toss' || value === 'kis' || value === 'manual';
+}
+
+function isSide(value: unknown): value is 'buy' | 'sell' {
+  return value === 'buy' || value === 'sell';
+}
+
+function isStockQuote(v: unknown): v is StockQuote {
+  return isRecord(v) && typeof v.symbol === 'string' && typeof v.name === 'string' && typeof v.market === 'string' &&
+    isCurrency(v.currency) && isNum(v.price) && isNumOrNull(v.previousClose) && isNumOrNull(v.change) &&
+    isNumOrNull(v.changeRate) && isStrOrNull(v.at);
+}
+
+function isStockCandle(v: unknown): v is StockCandle {
+  return isRecord(v) && typeof v.date === 'string' && isNum(v.open) && isNum(v.high) && isNum(v.low) &&
+    isNum(v.close) && isNum(v.volume);
+}
+
+function isStockSearchResult(v: unknown): v is StockSearchResult {
+  return isRecord(v) && typeof v.symbol === 'string' && typeof v.name === 'string' && typeof v.market === 'string';
+}
+
+function isMarketIndex(v: unknown): v is MarketIndex {
+  return isRecord(v) &&
+    (v.code === 'KOSPI' || v.code === 'KOSDAQ' || v.code === 'SPX' || v.code === 'COMP' || v.code === 'DJI') &&
+    typeof v.name === 'string' && isNumOrNull(v.value) && isNumOrNull(v.change) && isNumOrNull(v.changeRate) &&
+    isStrOrNull(v.at) && (v.error === null || v.error === 'not-configured' || v.error === 'upstream');
+}
+
+function isStockHolding(v: unknown): v is StockHolding {
+  return isRecord(v) && typeof v.symbol === 'string' && typeof v.name === 'string' && isCurrency(v.currency) &&
+    isNum(v.quantity) && isNum(v.averagePrice) && isNumOrNull(v.price) && isNumOrNull(v.marketValue) &&
+    isNumOrNull(v.profitLoss) && isNumOrNull(v.profitRate);
+}
+
+function isPortfolioAccount(v: unknown): v is PortfolioAccount {
+  return isRecord(v) && typeof v.id === 'string' && isBroker(v.broker) && typeof v.name === 'string' &&
+    Array.isArray(v.holdings) && v.holdings.every(isStockHolding) && (v.error === null || v.error === 'upstream');
+}
+
+function isStockTrade(v: unknown): v is StockTrade {
+  return isRecord(v) && typeof v.id === 'string' && typeof v.accountId === 'string' && isBroker(v.broker) &&
+    typeof v.date === 'string' && typeof v.symbol === 'string' && typeof v.name === 'string' && isSide(v.side) &&
+    isNum(v.quantity) && isNumOrNull(v.price) && isNumOrNull(v.amount) && isNumOrNull(v.fee) &&
+    isCurrency(v.currency);
+}
+
+function isManualAccount(v: unknown): v is ManualAccount {
+  return isRecord(v) && Number.isInteger(v.id) && typeof v.name === 'string';
+}
+
+function isManualTrade(v: unknown): v is ManualTrade {
+  return isRecord(v) && Number.isInteger(v.id) && Number.isInteger(v.accountId) && typeof v.date === 'string' &&
+    typeof v.symbol === 'string' && isSide(v.side) && isNum(v.quantity) && isNum(v.price) && isNum(v.fee);
+}
+
+function toQuote(q: StockQuote): StockQuote {
+  const { symbol, name, market, currency, price, previousClose, change, changeRate, at } = q;
+  return { symbol, name, market, currency, price, previousClose, change, changeRate, at };
+}
+
+function toHolding(h: StockHolding): StockHolding {
+  const { symbol, name, currency, quantity, averagePrice, price, marketValue, profitLoss, profitRate } = h;
+  return { symbol, name, currency, quantity, averagePrice, price, marketValue, profitLoss, profitRate };
+}
+
+function toManualAccount({ id, name }: ManualAccount): ManualAccount {
+  return { id, name };
+}
+
+function toManualTrade(t: ManualTrade): ManualTrade {
+  const { id, accountId, date, symbol, side, quantity, price, fee } = t;
+  return { id, accountId, date, symbol, side, quantity, price, fee };
+}
+
+async function readManualAccount(response: Response): Promise<ManualAccount> {
+  const body = await readJson(response);
+  if (!isManualAccount(body)) throw new Error(BAD_SHAPE);
+  return toManualAccount(body);
+}
+
+async function readManualTrade(response: Response): Promise<ManualTrade> {
+  const body = await readJson(response);
+  if (!isManualTrade(body)) throw new Error(BAD_SHAPE);
+  return toManualTrade(body);
+}
+
+/** GET /api/stocks/watchlist in display order. */
+export async function getStockWatchlist(): Promise<string[]> {
+  const body = await readStocks('/watchlist');
+  if (!isStringArray(body)) throw new Error(BAD_SHAPE);
+  return [...body];
+}
+
+/** PUT /api/stocks/watchlist replaces the whole list. */
+export async function putStockWatchlist(symbols: readonly string[]): Promise<void> {
+  await stocksRequest('/watchlist', { method: 'PUT', headers: JSON_BODY_HEADERS, body: JSON.stringify(symbols) });
+}
+
+export async function searchStocks(query: string): Promise<StockSearchResult[]> {
+  const body = await readStocks(`/search?q=${encodeURIComponent(query)}`);
+  if (!Array.isArray(body) || !body.every(isStockSearchResult)) throw new Error(BAD_SHAPE);
+  return body.map(({ symbol, name, market }) => ({ symbol, name, market }));
+}
+
+export async function getStockQuotes(symbols: readonly string[]): Promise<StockQuote[]> {
+  const body = await readStocks(`/quotes?symbols=${encodeURIComponent(symbols.join(','))}`);
+  if (!Array.isArray(body) || !body.every(isStockQuote)) throw new Error(BAD_SHAPE);
+  return body.map(toQuote);
+}
+
+export async function getStockCandles(symbol: string, interval: StockInterval): Promise<StockCandle[]> {
+  const body = await readStocks(
+    `/candles?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}`,
+  );
+  if (!Array.isArray(body) || !body.every(isStockCandle)) throw new Error(BAD_SHAPE);
+  return body.map(({ date, open, high, low, close, volume }) => ({ date, open, high, low, close, volume }));
+}
+
+export async function getMarketIndices(): Promise<MarketIndex[]> {
+  const body = await readStocks('/indices');
+  if (!Array.isArray(body) || !body.every(isMarketIndex)) throw new Error(BAD_SHAPE);
+  return body.map(({ code, name, value, change, changeRate, at, error }) =>
+    ({ code, name, value, change, changeRate, at, error }));
+}
+
+export async function getPortfolio(): Promise<Portfolio> {
+  const body = await readStocks('/portfolio');
+  if (!isRecord(body) || !isRecord(body.brokers) || typeof body.brokers.toss !== 'boolean' ||
+    typeof body.brokers.kis !== 'boolean' || !isNumOrNull(body.usdKrw) ||
+    !Array.isArray(body.accounts) || !body.accounts.every(isPortfolioAccount)) throw new Error(BAD_SHAPE);
+  return {
+    brokers: { toss: body.brokers.toss, kis: body.brokers.kis },
+    usdKrw: body.usdKrw,
+    accounts: body.accounts.map(({ id, broker, name, holdings, error }) =>
+      ({ id, broker, name, holdings: holdings.map(toHolding), error })),
+  };
+}
+
+export async function getStockTrades(): Promise<StockTradeList> {
+  const body = await readStocks('/trades');
+  if (!isRecord(body) || !Array.isArray(body.trades) || !body.trades.every(isStockTrade) ||
+    !isStringArray(body.failed)) throw new Error(BAD_SHAPE);
+  return {
+    trades: body.trades.map(({ id, accountId, broker, date, symbol, name, side, quantity, price, amount, fee, currency }) =>
+      ({ id, accountId, broker, date, symbol, name, side, quantity, price, amount, fee, currency })),
+    failed: [...body.failed],
+  };
+}
+
+export async function getStockAccounts(): Promise<ManualAccount[]> {
+  const body = await readStocks('/accounts');
+  if (!Array.isArray(body) || !body.every(isManualAccount)) throw new Error(BAD_SHAPE);
+  return body.map(toManualAccount);
+}
+
+export async function createStockAccount(name: string): Promise<ManualAccount> {
+  return readManualAccount(await stocksRequest('/accounts', {
+    method: 'POST', headers: JSON_BODY_HEADERS, body: JSON.stringify({ name }),
+  }));
+}
+
+export async function renameStockAccount(id: number, name: string): Promise<ManualAccount> {
+  return readManualAccount(await stocksRequest(`/accounts/${encodeURIComponent(String(id))}`, {
+    method: 'PATCH', headers: JSON_BODY_HEADERS, body: JSON.stringify({ name }),
+  }));
+}
+
+export async function deleteStockAccount(id: number): Promise<void> {
+  await stocksRequest(`/accounts/${encodeURIComponent(String(id))}`, { method: 'DELETE' });
+}
+
+export async function createManualTrade(input: ManualTradeInput): Promise<ManualTrade> {
+  return readManualTrade(await stocksRequest('/manual-trades', {
+    method: 'POST', headers: JSON_BODY_HEADERS, body: JSON.stringify(input),
+  }));
+}
+
+export async function updateManualTrade(id: number, input: ManualTradeInput): Promise<ManualTrade> {
+  return readManualTrade(await stocksRequest(`/manual-trades/${encodeURIComponent(String(id))}`, {
+    method: 'PATCH', headers: JSON_BODY_HEADERS, body: JSON.stringify(input),
+  }));
+}
+
+export async function deleteManualTrade(id: number): Promise<void> {
+  await stocksRequest(`/manual-trades/${encodeURIComponent(String(id))}`, { method: 'DELETE' });
 }

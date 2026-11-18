@@ -1,14 +1,17 @@
 import { useSyncExternalStore } from 'react';
 
-// One HTML page, two views. The hash picks the view, so the server needs no
-// route table and the browser's back button returns to the start screen.
-export type Route = 'start' | 'dashboard';
+// One HTML page, three views. The hash picks the view, so the server needs no
+// route table and the browser's back button returns to the previous view.
+export type Route = 'start' | 'dashboard' | 'stocks';
 
 export const DASHBOARD_HASH = '#/dashboard';
 export const START_HASH = '#/';
+export const STOCKS_HASH = '#/stocks';
 
 export function routeOf(hash: string): Route {
-  return hash === DASHBOARD_HASH ? 'dashboard' : 'start';
+  if (hash === DASHBOARD_HASH) return 'dashboard';
+  if (hash === STOCKS_HASH) return 'stocks';
+  return 'start';
 }
 
 function subscribe(listener: () => void): () => void {
