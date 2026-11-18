@@ -217,21 +217,12 @@ func (s *server) signIn(ctx context.Context, sub, email string, tok googleTokenR
 		return "", err
 	}
 	defer tx.Rollback()
-	var count, uid int64
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
-		return "", err
-	}
+	var uid int64
 	now := nowMillis()
 	if err = tx.QueryRowContext(ctx, `INSERT INTO users (google_sub, email, created_at) VALUES (?, ?, ?) ON CONFLICT (google_sub) DO UPDATE SET email = excluded.email RETURNING id`, sub, email, now).Scan(&uid); err != nil {
 		return "", err
 	}
-	if count == 0 {
-		for _, table := range []string{"todos", "links", "memo_sections", "timetable_entries"} {
-			if _, err = tx.ExecContext(ctx, "UPDATE "+table+" SET user_id = ? WHERE user_id IS NULL", uid); err != nil {
-				return "", err
-			}
-		}
-	}
+	// Unowned legacy data must not be assigned by whoever signs in first.
 	hasCalendar := false
 	for _, scope := range strings.Fields(tok.Scope) {
 		if scope == calendarScope || scope == calendarReadonlyScope {

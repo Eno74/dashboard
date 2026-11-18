@@ -110,7 +110,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 
 - 서버와 홈페이지는 같은 출처를 사용한다. 학교 사이트는 CORS 및 세션 정책을 별도 확인해야 한다.
 - 개인 데이터는 브라우저 저장소와 SQLite에 저장되므로 OS·브라우저 프로필 접근 통제에 의존한다.
-- 접속 경로는 두 가지다. 공개 주소 `https://dash.eno74.party`는 Cloudflare Tunnel `ser8-dashboard`가 `http://100.88.225.5:8090`으로 연결하며, 앞에 Cloudflare Access(허용: eno.tetris@gmail.com)를 둔다. 터널은 ser8 `dashboard` 사용자의 `systemctl --user` 서비스 `cloudflared`(linger 켬, 토큰은 `~/.config/cloudflared/tunnel.env`)로 돈다. tailnet 전용 주소 `https://ser8.tail2ba958.ts.net`은 `tailscale serve`로 연결한다. Google redirect URI는 공개 주소 하나이므로 로그인은 `dash.eno74.party`에서 한다. 고정 바인드 `100.88.225.5:8090`과 serve·터널 구성은 서로 의존하므로 함께 확인하고 임의로 바꾸지 않는다.
+- 접속 경로는 두 가지다. 공개 주소 `https://dash.eno74.party`는 Cloudflare Tunnel `ser8-dashboard`가 `http://100.88.225.5:8090`으로 연결하며, Cloudflare Access는 사용하지 않는다. 터널은 ser8 `dashboard` 사용자의 `systemctl --user` 서비스 `cloudflared`(linger 켬, 토큰은 `~/.config/cloudflared/tunnel.env`)로 돈다. tailnet 전용 주소 `https://ser8.tail2ba958.ts.net`은 `tailscale serve`로 연결한다. Google redirect URI는 공개 주소 하나이므로 로그인은 `dash.eno74.party`에서 한다. 고정 바인드 `100.88.225.5:8090`과 serve·터널 구성은 서로 의존하므로 함께 확인하고 임의로 바꾸지 않는다.
 
 | 환경변수 | 상태·역할 |
 |---|---|
@@ -125,7 +125,7 @@ Google 인증 환경변수 4개가 없거나 형식이 잘못되면 DB를 열기
 
 앱 인증은 Google 로그인과 세션 쿠키로 처리한다. 시작화면의 시계·검색·날씨는 로그인 없이 동작하며 링크는 로그인한 계정의 것만 표시한다. 대시보드는 로그인 패널을 제공하고 계정 자료는 서버에서 세션으로 제한한다. 별도 로그인 허용 목록은 없으며 Google 콘솔 테스트 사용자(게시 후에는 모든 계정)가 로그인할 수 있다. 로그인은 state·PKCE와 확인된 이메일을 사용한다. 세션 쿠키는 `__Host-dashboard_session`, OAuth 임시 쿠키는 `__Host-dashboard_oauth`이며 둘 다 `Secure`·`HttpOnly`·`SameSite=Lax`·`Path=/`, Domain 없음으로 설정·삭제한다. 세션은 30일, OAuth 쿠키는 10분이며 세션은 15일 미만 남았을 때 연장한다. DB에는 세션 쿠키의 SHA-256 해시만 저장한다. 쓰기 요청은 기존 동일 출처 검사와 SameSite로 보호한다.
 
-네트워크 접근 경계는 tailnet ACL과 공개 주소 앞의 Cloudflare Access이며, IP 바인드 자체가 사용자 인증을 대신하지 않는다. 계정 자료가 없는 식단은 앱 로그인 없이 제공하므로 Access 정책과 ACL의 허용 범위를 확인한다. 웹 클라이언트에 공통 비밀 키를 내장하지 않는다. 계정 전환·로그아웃·401에서는 계정 캐시만 지우고 계정별·기기별 배치는 보존한다.
+공개 주소는 인터넷에 노출되며 개인 데이터는 앱의 Google 로그인과 세션으로 보호한다. tailnet 경로에는 ACL이 적용되며, IP 바인드 자체가 사용자 인증을 대신하지 않는다. 계정 자료가 없는 식단은 앱 로그인 없이 제공한다. 웹 클라이언트에 공통 비밀 키를 내장하지 않는다. 계정 전환·로그아웃·401에서는 계정 캐시만 지우고 계정별·기기별 배치는 보존한다.
 
 ## 7. 새 위젯 추가 절차 — 현재 구현 계약
 
@@ -163,6 +163,6 @@ systemd 유닛은 `WorkingDirectory=<RemoteDir>`, `ExecStart=<RemoteDir>/<Binary
 1. Google Cloud 콘솔에서 **웹 애플리케이션** OAuth 클라이언트를 만든다. 승인된 redirect URI는 `https://dash.eno74.party/api/auth/callback`이며 `GOOGLE_REDIRECT_URL`과 일치해야 한다.
 2. 데이터 액세스 범위에 `openid`·`email`·`https://www.googleapis.com/auth/calendar.events`를 설정한다. 앱이 테스트 상태이면 사용할 Google 계정을 테스트 사용자에 추가한다.
 3. ser8의 `server.env`에 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`·`GOOGLE_REDIRECT_URL`·`DASHBOARD_TOKEN_KEY`를 설정한다. 암호화 키는 `openssl rand -base64 32`로 생성하고 실제 값은 저장소·로그에 남기지 않는다.
-4. 첫 업데이트 전에 `dashboard.db`를 백업한다. 기존 할 일·링크·메모·시간표는 업데이트 후 처음 로그인한 계정이 가져가므로 소유자가 먼저 로그인한다.
+4. 첫 업데이트 전에 `dashboard.db`를 백업한다. 계정 도입 전 자료는 DB에 남지만 어느 계정에도 자동 귀속되지 않으며 API에서 보이지 않는다. 이미 계정에 귀속된 자료는 변경하지 않는다.
 
 OAuth 앱이 '테스트' 상태이면 refresh token이 7일 뒤 만료될 수 있다. 이때 캘린더는 403을 반환하며 위젯의 'Google 캘린더 연결'로 다시 동의한다. 캘린더 권한 없이도 앱 로그인은 가능하다. `DASHBOARD_TOKEN_KEY`를 바꾸면 기존 토큰을 복호화할 수 없어 각 계정이 다시 연결해야 한다. 앱 게시 여부는 운영자가 결정한다.

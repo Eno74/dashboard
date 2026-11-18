@@ -36,7 +36,7 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `TimetableEntry` / `timetable_entries` | `course: string`, `day: 1..7`, `start: string`, `end: string`, `room: string`, `professor: string`, `subjectCode: string`, `section: string`, 내부 `user_id: integer \| null` | 내부 PK `id`, 묶음 키 `semester: string`. `(user_id, semester)` 인덱스. 한 행은 수업 하나의 요일별 시간 구간이며 같은 수업이 여러 행일 수 있다. `subjectCode`(열 `subject_code`, FOR-S 과목코드 6자리 숫자)와 `section`(열 `section`, 강좌번호 5자리 숫자)은 가져온 수강신청확인서 값만 들어가며, 직접 추가한 수업과 이 열이 생기기 전에 저장한 수업은 빈 문자열이다. |
 | `TimetableSettings` / `timetable_settings` | `semester: string \| null`, `eclassCourses: {학기: {과목명: ID}}`, 내부 `user_id: integer`, `updated_at: integer` | PK·FK `user_id → users.id`, 계정 삭제 시 함께 삭제한다. 표시 학기와 eclass 연결을 계정당 한 문서로 저장하여 모든 기기에서 공유한다. `semester`는 nullable TEXT, `eclass_courses`는 JSON TEXT(기본 `{}`), `updated_at`은 서버가 기록하는 Unix 밀리초다. 미저장 API 응답은 `{"semester":null,"eclassCourses":{}}`다. |
 
-- 모든 계정 자료 조회·수정은 세션의 계정으로 한정한다. `todos`·`links`·`memo_sections`·`timetable_entries`의 `user_id`는 `users.id`를 참조하며 계정 삭제 시 함께 삭제한다. `NULL`은 계정 도입 전 자료로, 업데이트 후 **처음 로그인한 계정**이 한 트랜잭션으로 모두 가져간다.
+- 모든 계정 자료 조회·수정은 세션의 계정으로 한정한다. `todos`·`links`·`memo_sections`·`timetable_entries`의 `user_id`는 `users.id`를 참조하며 계정 삭제 시 함께 삭제한다. `NULL`인 계정 도입 전 자료는 DB에 남지만 어떤 계정에도 자동 귀속되지 않고 API에 표시되지 않는다. 이미 귀속된 자료는 변경하지 않는다.
 - 링크는 비밀값을 포함하지 않는 `http`/`https` 바로가기다. Vaultwarden 로그인 정보, 토큰 포함 URL, 검색어 기록을 저장하지 않는다.
 - 메모 생성 시 빈 본문으로 맨 뒤에 추가한다. 이동·삭제 시 순서를 다시 매긴다. 섹션 수정과 순서 변경은 한 트랜잭션으로 처리한다.
 - 배치 문서(`DashboardLayout`)는 브라우저 저장소에만 둔다(4절 `dashboard:layout:<accountId>`). 계정별·기기별로 위젯 구성·위치·기기별 위젯 설정(`config`: 달력 보기, 식단 학사 등)이 따로이며 서버에 올리지 않는다. 시간표 표시 학기와 eclass 과목 연결은 배치가 아니라 서버의 계정별 `TimetableSettings`에 저장한다. 형식이 맞지 않는 배치 저장값은 버리고 기본 배치를 쓴다.
@@ -144,4 +144,4 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 
 - FOR-S 시간표의 학기 코드·교시·세션 사용 가능성, eclass의 위 후보 필드·조회 부작용은 로그인 후 확인 전까지 미확인이다.
 - 앱 인증은 Google 로그인과 세션 쿠키로 처리하며 tailnet 허용 기기 범위는 별도로 확인한다. 개인 메모·일정·시간표의 로컬 캐시와 SQLite는 별도 암호화를 제공하는 보관함이 아니므로 OS·브라우저 프로필 접근 통제에 의존한다.
-- 배포 전 Google 웹 클라이언트의 redirect URI·캘린더 일정 범위(`calendar.events`)·테스트 사용자를 설정한다. 최초 마이그레이션 전에 DB를 백업하고 기존 자료를 가져갈 소유자가 가장 먼저 로그인해야 한다.
+- 배포 전 Google 웹 클라이언트의 redirect URI·캘린더 일정 범위(`calendar.events`)·테스트 사용자를 설정한다. 최초 마이그레이션 전에 DB를 백업한다.

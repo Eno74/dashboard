@@ -85,8 +85,12 @@ func TestTimetableCodeColumnsMigrateInPlace(t *testing.T) {
 			t.Fatalf("reopen %d columns = %s, want %s", reopen, got, want)
 		}
 		if reopen == 0 {
-			if got := body(t, h, http.MethodGet, "/api/timetable/2026-2", "", http.StatusOK); got != `[{"course":"old course","day":1,"start":"09:00","end":"10:00","room":"","professor":"","subjectCode":"","section":""}]` {
-				t.Fatalf("migrated row = %s", got)
+			if got := body(t, h, http.MethodGet, "/api/timetable/2026-2", "", http.StatusOK); got != `[]` {
+				t.Fatalf("unowned row visible: %s", got)
+			}
+			var subjectCode, section string
+			if err := s.db.QueryRow(`SELECT subject_code, section FROM timetable_entries WHERE user_id IS NULL`).Scan(&subjectCode, &section); err != nil || subjectCode != "" || section != "" {
+				t.Fatalf("migrated codes = %q, %q, err = %v", subjectCode, section, err)
 			}
 			expect(t, do(h, http.MethodPut, "/api/timetable/2026-2", coded), http.StatusNoContent)
 		}

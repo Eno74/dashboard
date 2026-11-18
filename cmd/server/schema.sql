@@ -6,8 +6,7 @@
 -- Columns added later (user_id, then subject_code and section of timetable_entries)
 -- are appended last in that order so that migrated databases (ALTER TABLE ADD COLUMN)
 -- and fresh ones have the same column order.
--- user_id NULL marks rows created before accounts; the first account to sign in
--- takes them.
+-- user_id NULL marks rows created before accounts; they remain unowned.
 
 CREATE TABLE IF NOT EXISTS users (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -105,8 +105,7 @@ export function LinkList() {
               >
                 <a
                   href={link.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  rel="noreferrer"
                   draggable={false}
                   onClick={(event) => {
                     if (!pointer.consumeClick(event)) return;

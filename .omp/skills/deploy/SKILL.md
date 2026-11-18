@@ -37,7 +37,7 @@ powershell -ExecutionPolicy Bypass -File scripts/deploy.ps1
 ## 배포 후
 
 - 성공 출력: `deployed to dashboard@ser8:<RemoteDir> (dashboard restarted)`.
-- 확인 주소: `https://dash.eno74.party` (Cloudflare Access 뒤, Google 로그인은 이 주소에서) 또는 `https://ser8.tail2ba958.ts.net` (tailnet 내부). 정적 앱은 서비스 워커가 캐시하므로 새로고침 두 번 또는 강력 새로고침이 필요할 수 있다.
+- 확인 주소: `https://dash.eno74.party` (Google 로그인은 이 주소에서) 또는 `https://ser8.tail2ba958.ts.net` (tailnet 내부). 정적 앱은 서비스 워커가 캐시하므로 새로고침 두 번 또는 강력 새로고침이 필요할 수 있다.
 - 웹을 되돌려야 하면 직전 빌드가 ser8의 `<RemoteDir>/web/dist.old`에 남아 있다. 서버 바이너리 이전 버전은 남지 않는다.
 
 ## 문제

@@ -438,7 +438,7 @@ CREATE TABLE IF NOT EXISTS timetable_entries (
 CREATE INDEX IF NOT EXISTS timetable_entries_semester ON timetable_entries (semester);
 `
 
-func TestLegacyMigrationFirstAccountAndReopen(t *testing.T) {
+func TestLegacyMigrationRemainsUnownedAndReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -463,27 +463,22 @@ INSERT INTO layout VALUES ('untouched');
 		s, a := newTestServer(t, path)
 		b := withSession(s.routes(), signInForTest(t, s, "sub-b", "b@example.com"))
 		for resource, marker := range map[string]string{"/api/todos": "legacy todo", "/api/links": "legacy link", "/api/memo/sections": "legacy memo", "/api/timetable/2026-2": "legacy course"} {
-			rec := do(a, "GET", resource, "")
-			expect(t, rec, 200)
-			if !strings.Contains(rec.Body.String(), marker) {
-				t.Fatalf("legacy resource missing: %s", resource)
-			}
-			rec = do(b, "GET", resource, "")
-			expect(t, rec, 200)
-			if strings.TrimSpace(rec.Body.String()) != "[]" {
-				t.Fatalf("legacy resource assigned twice: %s", resource)
+			for _, h := range []http.Handler{a, b} {
+				rec := do(h, "GET", resource, "")
+				expect(t, rec, 200)
+				if strings.Contains(rec.Body.String(), marker) {
+					t.Fatalf("legacy resource visible to account: %s", resource)
+				}
 			}
 		}
-		var todos []Todo
-		rec := do(a, "GET", "/api/todos", "")
-		if err := json.Unmarshal(rec.Body.Bytes(), &todos); err != nil {
-			t.Fatal(err)
-		}
-		if len(todos) == 0 || todos[0].ID != 2 {
-			t.Fatal("legacy todo ID changed")
+		for _, table := range []string{"todos", "links", "memo_sections", "timetable_entries"} {
+			var count int
+			if err := s.db.QueryRow("SELECT COUNT(*) FROM " + table + " WHERE user_id IS NULL").Scan(&count); err != nil || count != 1 {
+				t.Fatalf("legacy rows in %s: count=%d err=%v", table, count, err)
+			}
 		}
 		if reopen == 0 {
-			rec = do(a, "POST", "/api/todos", `{"title":"new todo"}`)
+			rec := do(a, "POST", "/api/todos", `{"title":"new todo"}`)
 			expect(t, rec, 201)
 			var todo Todo
 			if err := json.Unmarshal(rec.Body.Bytes(), &todo); err != nil {
