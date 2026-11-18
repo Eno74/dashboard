@@ -28,7 +28,7 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | 엔티티 / 테이블 | 필드와 형식 | 식별·관계·저장 규칙 |
 |---|---|---|
 | `Account` / `users` | `id: number`, `google_sub: string`, `email: string`, `created_at: integer` | PK `id`는 자동 증가, `google_sub`는 고유하다. API에는 `id`·`email`만 반환한다. |
-| 세션 / `sessions` | `token_hash: BLOB`, `user_id: integer`, `expires_at: integer` | PK는 쿠키 원문의 SHA-256(32바이트). `user_id`는 `users.id`를 참조하며 계정 삭제 시 함께 삭제한다. `(user_id)` 인덱스. 유효기간은 30일이며 15일 미만 남으면 갱신한다. |
+| 세션 / `sessions` | `token_hash: BLOB`, `user_id: integer`, `expires_at: integer`, `created_at: integer` | PK는 쿠키 원문의 SHA-256(32바이트). `user_id`는 `users.id`를 참조하며 계정 삭제 시 함께 삭제한다. `(user_id)` 인덱스. 유효기간은 30일이며 15일 미만 남으면 갱신하되 `created_at`부터 90일을 넘기지 않는다. `created_at`은 나중에 추가한 열이며, 이전 세션은 추가된 시각을 받는다. |
 | Google 토큰 / `google_tokens` | `user_id: integer`, `refresh_token: BLOB`, `updated_at: integer` | PK·FK `user_id → users.id`, 계정 삭제 시 함께 삭제한다. 토큰은 AES-256-GCM의 `nonce(12바이트) + ciphertext`로 저장하며 계정 ID를 추가 인증 데이터에 결합한다. |
 | `Todo` / `todos` | `id: number`, `title: string`, `done: boolean`, 내부 `user_id: integer \| null` | PK `id`, `(user_id)` 인덱스. eclass 할 일과 별개의 수동 할 일이다. |
 | `Link` / `links` | `title: string`, `url: string`, 내부 `id: integer`, `user_id: integer \| null`, `position: integer` | 내부 PK `id`는 API에 내보내지 않으며 `(user_id, position)`은 고유하다. 시작화면·대시보드는 로그인한 계정의 같은 목록을 사용한다. 해당 계정 목록 전체를 트랜잭션으로 교체한다. |

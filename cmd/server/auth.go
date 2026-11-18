@@ -29,8 +29,8 @@ const (
 	sessionRenewBelow = 15 * 24 * time.Hour
 	// sessionMaxAge bounds renewal, so a stolen or forgotten session cannot live forever.
 	sessionMaxAge = 90 * 24 * time.Hour
-	oauthTTL          = 10 * time.Minute
-	calendarScope     = "https://www.googleapis.com/auth/calendar.events"
+	oauthTTL      = 10 * time.Minute
+	calendarScope = "https://www.googleapis.com/auth/calendar.events"
 	// Grants given before calendar writes existed; they still read the calendar.
 	calendarReadonlyScope    = "https://www.googleapis.com/auth/calendar.events.readonly"
 	defaultGoogleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"

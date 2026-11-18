@@ -62,6 +62,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | GET | `/api/auth/callback` | `code`, `state` 또는 `error` | OAuth 쿠키 삭제, 성공 시 세션 쿠키 설정. `/?login=ok#/dashboard`·`/?login=denied#/dashboard`·`/?login=failed#/dashboard`로 303 이동 |
 | GET | `/api/auth/me` | 세션 쿠키 | 200 `Account { id, email }`, 세션 없음·만료 시 401 |
 | POST | `/api/auth/logout` | 세션 쿠키(선택) | 세션 삭제·쿠키 만료 후 204. 세션이 없어도 204 |
+| POST | `/api/auth/logout-all` | 세션 쿠키 | 이 계정의 모든 세션 삭제·쿠키 만료 후 204, 세션 없음 401 |
 | GET | `/api/todos` | 없음 | 200 `Todo[]` |
 | POST | `/api/todos` | `{title, done?}` (`id`는 서버가 발급) | 201 `Todo` |
 | PATCH | `/api/todos/{id}` | `{title?, done?}` | 200 `Todo` |
@@ -123,7 +124,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 
 Google 인증 환경변수 4개가 없거나 형식이 잘못되면 DB를 열기 전에 서버 시작을 중단하며 오류에는 변수 이름만 표시한다. 로그인은 Google Calendar 범위 `https://www.googleapis.com/auth/calendar.events`(일정 읽기·쓰기)를 요청한다. 다시 로그인할 때 이 범위나 이전의 `calendar.events.readonly` 중 하나라도 받으면 refresh token을 저장한다. 읽기 전용 동의로 저장된 계정은 조회는 되지만 쓰기에서 Google이 `insufficientPermissions`로 거절하며, 서버는 403을 반환하고 위젯은 다시 연결을 안내한다. 서버는 SQLite의 계정별 암호화 refresh token으로 access token을 발급받아 계정별 메모리에만 두고 `primary`를 조회·변경한다. refresh token이 없거나 복호화할 수 없거나 `invalid_grant`이면 해당 토큰 행을 삭제하고 403을 반환한다. 다른 상위 실패는 502이며 기존 토큰을 유지한다. 테스트용 주소 재정의는 `GOOGLE_AUTH_URL`(기본 `https://accounts.google.com/o/oauth2/v2/auth`), `GOOGLE_TOKEN_URL`(기본 `https://oauth2.googleapis.com/token`), `GOOGLE_USERINFO_URL`(기본 `https://openidconnect.googleapis.com/v1/userinfo`), `GOOGLE_CALENDAR_BASE_URL`(기본 `https://www.googleapis.com/calendar/v3`)이다.
 
-앱 인증은 Google 로그인과 세션 쿠키로 처리한다. 시작화면의 시계·검색·날씨는 로그인 없이 동작하며 링크는 로그인한 계정의 것만 표시한다. 대시보드는 로그인 패널을 제공하고 계정 자료는 서버에서 세션으로 제한한다. 이미 계정이 있는 Google 계정은 항상 로그인하고, 새 계정은 `DASHBOARD_ALLOWED_EMAILS`(쉼표 구분, 대소문자 무시)에 있는 이메일만 만들 수 있다. 목록에 없으면 계정을 만들지 않고 `login=failed`로 돌려보낸다. 로그인은 state·PKCE와 확인된 이메일을 사용한다. 세션 쿠키는 `__Host-dashboard_session`, OAuth 임시 쿠키는 `__Host-dashboard_oauth`이며 둘 다 `Secure`·`HttpOnly`·`SameSite=Lax`·`Path=/`, Domain 없음으로 설정·삭제한다. 세션은 30일, OAuth 쿠키는 10분이며 세션은 15일 미만 남았을 때 연장한다. DB에는 세션 쿠키의 SHA-256 해시만 저장한다. 쓰기 요청은 기존 동일 출처 검사와 SameSite로 보호한다. 모든 응답에 `frame-ancestors 'none'` CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`을 붙인다. 서버는 헤더 10초·요청 30초·응답 60초·유휴 120초 타임아웃을 둔다. 학식 상위 실패는 2분간 502로 기억하고 상위 요청은 한 번에 하나만 보낸다.
+앱 인증은 Google 로그인과 세션 쿠키로 처리한다. 시작화면의 시계·검색·날씨는 로그인 없이 동작하며 링크는 로그인한 계정의 것만 표시한다. 대시보드는 로그인 패널을 제공하고 계정 자료는 서버에서 세션으로 제한한다. 이미 계정이 있는 Google 계정은 항상 로그인하고, 새 계정은 `DASHBOARD_ALLOWED_EMAILS`(쉼표 구분, 대소문자 무시)에 있는 이메일만 만들 수 있다. 목록에 없으면 계정을 만들지 않고 `login=failed`로 돌려보낸다. 로그인은 state·PKCE와 확인된 이메일을 사용한다. 세션 쿠키는 `__Host-dashboard_session`, OAuth 임시 쿠키는 `__Host-dashboard_oauth`이며 둘 다 `Secure`·`HttpOnly`·`SameSite=Lax`·`Path=/`, Domain 없음으로 설정·삭제한다. 세션은 30일, OAuth 쿠키는 10분이며 세션은 15일 미만 남았을 때 연장하되 처음 로그인한 때로부터 90일을 넘기지 않는다. DB에는 세션 쿠키의 SHA-256 해시만 저장한다. 쓰기 요청은 동일 출처 검사와 SameSite로 보호한다. `Origin`이 없는 쓰기는 세션 쿠키가 없거나 `Sec-Fetch-Site: same-origin`일 때만 받는다. 상위 주소 재정의 환경변수(`GOOGLE_*_URL`, `DORM_MEAL_BASE_URL`)는 HTTPS(테스트용 loopback HTTP 포함)만 받고 아니면 기본값을 쓴다. 모든 응답에 `frame-ancestors 'none'` CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`을 붙인다. 서버는 헤더 10초·요청 30초·응답 60초·유휴 120초 타임아웃을 둔다. 학식 상위 실패는 2분간 502로 기억하고 상위 요청은 한 번에 하나만 보낸다.
 
 공개 주소는 인터넷에 노출되며 개인 데이터는 앱의 Google 로그인과 세션으로 보호한다. tailnet 경로에는 ACL이 적용되며, IP 바인드 자체가 사용자 인증을 대신하지 않는다. 계정 자료가 없는 식단은 앱 로그인 없이 제공한다. 웹 클라이언트에 공통 비밀 키를 내장하지 않는다. 계정 전환·로그아웃·401에서는 계정 캐시만 지우고 계정별·기기별 배치는 보존한다.
 
@@ -155,7 +156,7 @@ systemd 유닛은 `WorkingDirectory=<RemoteDir>`, `ExecStart=<RemoteDir>/<Binary
 
 - 로그인 셸이 없는 전용 계정 `vaultwarden`의 rootless podman 컨테이너다. Quadlet 사용자 유닛 `vaultwarden.service`이고, linger를 켜서 재부팅 후 자동으로 시작한다. 이미지는 `podman-auto-update`가 갱신한다.
 - `127.0.0.1:8222`에만 바인드하고, `tailscale serve`가 `https://ser8.tail2ba958.ts.net:8443`(tailnet 전용)으로 연결한다. tailnet ACL이 8443을 본인 기기에만 열어야 한다는 전제는 '6절' 인증 결정과 같다.
-- 데이터는 `/home/vaultwarden/data`(700)에 있다. 백업은 아직 없다.
+- 데이터는 `/home/vaultwarden/data`(700)에 있다. Vaultwarden 백업은 아직 없다. 대시보드 DB는 서버가 하루 한 번 `backups/`에 5일치 보관한다.
 - 가입은 첫 계정을 만든 뒤 `SIGNUPS=false`로 다시 실행해 닫았다. 초대·비밀번호 힌트·관리자 페이지(`ADMIN_TOKEN`)는 쓰지 않는다.
 
 ## Google 로그인 설정

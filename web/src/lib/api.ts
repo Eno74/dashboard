@@ -101,8 +101,9 @@ export async function getAccount(): Promise<Account | null> {
   return { id: body.id, email: body.email };
 }
 
-export async function logout(): Promise<void> {
-  const response = await request('/api/auth/logout', { method: 'POST' });
+/** Ends this session, or with `everywhere` every session of the account on all devices. */
+export async function logout(everywhere = false): Promise<void> {
+  const response = await request(everywhere ? '/api/auth/logout-all' : '/api/auth/logout', { method: 'POST' });
   if (response.status !== 204) throw new Error(BAD_SHAPE);
 }
 

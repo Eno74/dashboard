@@ -92,9 +92,9 @@ export function checkSession(): Promise<Session> {
   return checking;
 }
 
-export async function signOut(): Promise<boolean> {
+export async function signOut(everywhere = false): Promise<boolean> {
   try {
-    await logout();
+    await logout(everywhere);
   } catch {
     return false;
   }
