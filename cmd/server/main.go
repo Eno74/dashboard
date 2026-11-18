@@ -152,8 +152,12 @@ func (s *server) routes() http.Handler {
 	// method-qualified "GET /" would conflict with the "/api/" catch-all
 	mux.HandleFunc("/", s.serveStatic)
 
-	mux.HandleFunc("GET /api/auth/login", s.login)
-	mux.HandleFunc("GET /api/auth/callback", s.callback)
+	// Public endpoints are limited per client (see clientIP). Sign-in is one login plus one
+	// callback per attempt; meals are cached, so normal page loads stay far below either limit.
+	authLimit := newRateLimiter(20, time.Minute)
+	mealsLimit := newRateLimiter(60, time.Minute)
+	mux.HandleFunc("GET /api/auth/login", limited(authLimit, s.login))
+	mux.HandleFunc("GET /api/auth/callback", limited(authLimit, s.callback))
 	mux.HandleFunc("GET /api/auth/me", s.authed(s.me))
 	mux.HandleFunc("POST /api/auth/logout", s.logout)
 	mux.HandleFunc("POST /api/auth/logout-all", s.authed(s.logoutAll))
@@ -186,7 +190,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/calendar/events", s.authed(s.createCalendarEvent))
 	mux.HandleFunc("PATCH /api/calendar/events/{id}", s.authed(s.updateCalendarEvent))
 	mux.HandleFunc("DELETE /api/calendar/events/{id}", s.authed(s.deleteCalendarEvent))
-	mux.HandleFunc("GET /api/meals", listMeals)
+	mux.HandleFunc("GET /api/meals", limited(mealsLimit, listMeals))
 
 	// A removed resource is gone, not a successfully read empty layout.
 	// Old open tabs must retain their cached layout until the next page load.
