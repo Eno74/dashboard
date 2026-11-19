@@ -43,7 +43,7 @@ flowchart LR
 - 한 연동의 오류는 다른 연동으로 전파하지 않는다. 파서 테스트 자료에 개인정보·쿠키·토큰을 넣지 않는다.
 - 주식 외부 연동은 증권사마다 파일 하나(`stocks_toss.go`, `stocks_kis.go`)에 격리한다. 토스증권은 시세·차트·국내 지수·환율·보유·체결, 한국투자증권은 미국 지수·보유·체결을 조회한다. 한 증권사가 실패해도 다른 증권사와 직접 입력 자료는 표시된다. 주문·조건주문 API는 부르지 않는다.
 - 업비트(`crypto.go`)와 한국은행 ECOS(`economy.go`)는 공개 시세·통계 조회만 하며 파일 하나씩에 격리한다. 업비트는 키 없이 시세 API만 부르고 주문·계정 API는 부르지 않는다. 두 API는 로그인한 모든 계정에 열려 있고 `DASHBOARD_STOCKS_EMAIL`과 관계없다.
-- 해커톤 목록(`hackathons.go`)은 출처마다 파일 하나(`hackathons_devevent.go`, `hackathons_devpost.go`)에 격리한다. Dev-Event는 GitHub 저장소 `brave-people/Dev-Event`의 `README.md` 원문을 받아 월별 섹션(`` ## `26년 11월` ``)의 `대회` 항목만 파싱하고, Devpost는 공개 목록 JSON(`/api/hackathons`, 온라인·모집 중/예정, 마감 순 최대 3쪽)을 조회한다. 둘 다 로그인·키 없는 조회 전용이다. 한 출처가 실패하거나 형식이 바뀌어도 다른 출처는 표시되며, 실패한 출처는 서버 메모리의 이전 목록을 유지한다.
+- 해커톤 목록(`hackathons.go`)은 출처마다 파일 하나(`hackathons_<출처>.go`)에 격리하며 모두 로그인·키 없는 조회 전용이다. Dev-Event는 `brave-people/Dev-Event` `README.md` 원문의 월별 섹션 `대회` 항목, Devpost는 공개 목록 JSON(온라인·모집 중/예정), Devfolio는 공개 검색 API(POST, 신청 중·예정), Unstop은 공개 검색 API(모집 중, 최대 3쪽), MLH는 시즌 페이지(`/seasons/<연도>/events`)에 들어 있는 JSON, 콘테스트코리아는 `학문•과학•IT` 목록 HTML(접수중·예정), 링커리어는 공개 GraphQL(`과학/공학` 공모전과 `해커톤`·`hackathon` 검색)을 읽는다. 한 출처가 실패하거나 형식이 바뀌어도 다른 출처는 표시되며, 실패한 출처는 서버 메모리의 이전 목록을 유지한다.
 
 ### 서버 경계
 
@@ -104,7 +104,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | DELETE | `/api/stocks/manual-trades/{id}` | 없음 | 204. 남은 매도가 보유를 넘게 되면 409, 없음 404 |
 | GET | `/api/crypto/tickers?markets=KRW-BTC,KRW-ETH` | 1~20개, `^(KRW\|BTC\|USDT)-[A-Z0-9]{1,15}$`, 중복 없음 | 200 `CryptoTicker[]` 요청 순서대로. 서버가 목록별로 3초(실패 10초) 캐시한다. 형식 오류 400, 업비트에 없는 마켓이 하나라도 있으면 404, 상위 실패 502 |
 | GET | `/api/economy/indicators` | 없음 | 200 `EconomyIndicator[]` ECOS 100대 통계지표 순서대로. 서버가 1시간(실패 2분) 캐시한다. `ECOS_API_KEY` 미설정 503, 상위 실패(잘못된 키·한도 초과 포함) 502 |
-| GET | `/api/hackathons` | 세션 쿠키 | 200 `HackathonList`, Dev-Event·Devpost 항목을 합쳐 `end`가 이른 순(끝난 항목 제외). 출처별로 1시간(실패 5분) 캐시하며 실패한 출처는 이전 목록을 쓰고 `failed`에 넣는다. 모든 출처가 실패했고 이전 목록도 없으면 502 |
+| GET | `/api/hackathons` | 세션 쿠키 | 200 `HackathonList`, 모든 출처 항목을 합쳐 `end`가 이른 순(끝난 항목 제외). 출처별로 1시간(실패 5분) 캐시하며 출처마다 8초 안에 받지 못하면 실패로 본다. 실패한 출처는 이전 목록을 쓰고 `failed`에 넣는다. 모든 출처가 실패했고 이전 목록도 없으면 502 |
 | GET | `/api/meals?dorm=kb` | `dorm`은 `kb`·`sunglim`·`surim`(기본 `kb`) | 200 `DormMenu`, 생활관 사이트(`/livng/dining/?foodtype=`)의 이번 주 식단. 서버가 학사별로 30분 캐시한다. `dorm` 오류 400, 상위 실패·구조 변경(식단 행 없음) 502 |
 
 `/`은 홈페이지를 제공하며 미구현 `/api/*`는 404다. 제거된 `/api/layout`은 410 Gone으로 응답해 구버전 탭이 이를 정상 빈 배치로 해석하지 않게 한다. 배치 읽기·쓰기 기능은 제공하지 않는다. Todo 입력은 본문 1MiB 제한을 포함해 오류 시 400, 없음 404다.
@@ -150,7 +150,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | `DORM_MEAL_BASE_URL` | 생활관 사이트 주소 재정의(테스트용). 비어 있으면 `https://housing.seoultech.ac.kr` |
 | `ECOS_API_KEY` | 선택. 한국은행 ECOS Open API 인증키(ecos.bok.or.kr에서 무료 발급). 비우면 `/api/economy/indicators`는 503. 키는 요청 경로에 들어가므로 URL과 요청 오류를 로그에 남기지 않고 ECOS `RESULT.CODE`만 남긴다. 바꾸면 다음 요청에서 새 키로 다시 받는다 |
 | `UPBIT_BASE_URL`, `ECOS_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://api.upbit.com`, `https://ecos.bok.or.kr` |
-| `DEVEVENT_BASE_URL`, `DEVPOST_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://raw.githubusercontent.com`(`/brave-people/Dev-Event/master/README.md`), `https://devpost.com` |
+| `DEVEVENT_BASE_URL`, `DEVPOST_BASE_URL`, `DEVFOLIO_BASE_URL`, `UNSTOP_BASE_URL`, `MLH_BASE_URL`, `CONTESTKOREA_BASE_URL`, `LINKAREER_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://raw.githubusercontent.com`(`/brave-people/Dev-Event/master/README.md`), `https://devpost.com`, `https://api.devfolio.co`, `https://unstop.com`, `https://www.mlh.com`, `https://www.contestkorea.com`, `https://api.linkareer.com`(GraphQL) |
 
 주식 시세는 증권사 약관의 본인 투자 목적에만 사용하며 제3자에게 배포하지 않는다. 보유·체결도 개인정보이므로 모든 `/api/stocks/*` 조회·저장은 세션 계정의 이메일이 `DASHBOARD_STOCKS_EMAIL`과 일치할 때만 허용한다. 토스 WTS 설정 > Open API에서 키를 발급하고 ser8 공인 IP를 허용 IP로 등록해야 한다. 한투는 IP 제한이 없다.
 

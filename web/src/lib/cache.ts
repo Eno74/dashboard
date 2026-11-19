@@ -10,6 +10,7 @@ import type {
   GeoLocation,
   HackathonFilter,
   HackathonList,
+  HackathonSource,
   Link,
   ManualAccount,
   MarketIndex,
@@ -77,7 +78,7 @@ export const caches = {
   /** Tickers of every market shown by any crypto widget; each widget picks its own. */
   crypto: defineCache<CryptoTicker[]>('crypto'),
   economy: defineCache<EconomyIndicator[]>('economy'),
-  /** Public listing from both sources; shown through `settings.hackathonFilter`. */
+  /** Public listing from all sources; shown through `settings.hackathonFilter`. */
   hackathons: defineCache<HackathonList>('hackathons'),
 };
 
@@ -220,7 +221,7 @@ export function adoptLegacyLayout(): void {
 // ---- settings ----
 
 export const DEFAULT_HACKATHON_FILTER: HackathonFilter = {
-  sources: ['devevent', 'devpost'],
+  hiddenSources: [],
   online: true,
   regions: ['서울', '경기', '인천'],
   freeOnly: false,
@@ -235,16 +236,23 @@ function parseLocation(value: unknown): GeoLocation | null {
   return { name, latitude, longitude };
 }
 
-/** A missing or malformed filter falls back to the default; unknown sources and blank regions are dropped. */
+const LEGACY_HACKATHON_SOURCES: readonly HackathonSource[] = ['devevent', 'devpost'];
+
+/**
+ * A missing or malformed filter falls back to the default; unknown sources and blank regions are dropped.
+ * An old `sources` pick (only Dev-Event and Devpost existed) becomes the hidden set of those two.
+ */
 function parseHackathonFilter(value: unknown): HackathonFilter {
   if (!isRecord(value)) return DEFAULT_HACKATHON_FILTER;
-  const { sources, online, regions, freeOnly } = value;
-  if (!Array.isArray(sources) || !Array.isArray(regions) || typeof online !== 'boolean' || typeof freeOnly !== 'boolean') {
-    return DEFAULT_HACKATHON_FILTER;
-  }
+  const { hiddenSources, sources, online, regions, freeOnly } = value;
+  if (!Array.isArray(regions) || typeof online !== 'boolean' || typeof freeOnly !== 'boolean') return DEFAULT_HACKATHON_FILTER;
+  let hidden: HackathonSource[];
+  if (Array.isArray(hiddenSources)) hidden = [...new Set(hiddenSources.filter(isHackathonSource))];
+  else if (hiddenSources === undefined && Array.isArray(sources)) hidden = LEGACY_HACKATHON_SOURCES.filter((s) => !sources.includes(s));
+  else return DEFAULT_HACKATHON_FILTER;
   const names = regions.filter((r): r is string => typeof r === 'string').map((r) => r.trim()).filter((r) => r !== '');
   return {
-    sources: [...new Set(sources.filter(isHackathonSource))],
+    hiddenSources: hidden,
     online,
     regions: [...new Set(names)],
     freeOnly,

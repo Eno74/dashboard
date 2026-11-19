@@ -82,8 +82,8 @@ export function HackathonsPage() {
               <legend>출처</legend>
               <div className="hackathons-chips">
                 {HACKATHON_SOURCES.map((source) => (
-                  <button key={source} type="button" className="hackathons-chip" aria-pressed={filter.sources.includes(source)}
-                    onClick={() => changeFilter({ sources: filter.sources.includes(source) ? filter.sources.filter((s) => s !== source) : [...filter.sources, source] })}>
+                  <button key={source} type="button" className="hackathons-chip" aria-pressed={!filter.hiddenSources.includes(source)}
+                    onClick={() => changeFilter({ hiddenSources: filter.hiddenSources.includes(source) ? filter.hiddenSources.filter((s) => s !== source) : [...filter.hiddenSources, source] })}>
                     {HACKATHON_SOURCE_NAMES[source]}
                   </button>
                 ))}

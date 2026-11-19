@@ -2,6 +2,7 @@
 // carry only a fixed description and the HTTP status; the response body is
 // never read into an error or a log.
 import { isRecord } from './guards.ts';
+import { HACKATHON_SOURCES } from './hackathons.ts';
 import type {
   Account,
   CalendarEvent,
@@ -729,7 +730,7 @@ export async function getEconomyIndicators(): Promise<EconomyIndicator[]> {
 // ---- hackathons ----
 
 export function isHackathonSource(value: unknown): value is HackathonSource {
-  return value === 'devevent' || value === 'devpost';
+  return (HACKATHON_SOURCES as readonly unknown[]).includes(value);
 }
 
 function isHackathon(v: unknown): v is Hackathon {
@@ -741,7 +742,7 @@ function isHackathon(v: unknown): v is Hackathon {
     (typeof v.start === 'string' || v.start === null) && typeof v.end === 'string';
 }
 
-/** GET /api/hackathons: both sources merged, soonest end first; `failed` lists sources serving stale items. */
+/** GET /api/hackathons: all sources merged, soonest end first; `failed` lists sources serving stale items. */
 export async function getHackathons(): Promise<HackathonList> {
   const response = await request('/api/hackathons', { headers: JSON_HEADERS });
   const body = await readJson(response);

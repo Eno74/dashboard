@@ -73,6 +73,11 @@ type hackathonSource struct {
 var hackathonSources = []*hackathonSource{
 	{name: "devevent", baseEnv: "DEVEVENT_BASE_URL", defaultBase: deveventDefaultBase, fetch: fetchDevEvent},
 	{name: "devpost", baseEnv: "DEVPOST_BASE_URL", defaultBase: devpostDefaultBase, fetch: fetchDevpost},
+	{name: "devfolio", baseEnv: "DEVFOLIO_BASE_URL", defaultBase: devfolioDefaultBase, fetch: fetchDevfolio},
+	{name: "unstop", baseEnv: "UNSTOP_BASE_URL", defaultBase: unstopDefaultBase, fetch: fetchUnstop},
+	{name: "mlh", baseEnv: "MLH_BASE_URL", defaultBase: mlhDefaultBase, fetch: fetchMLH},
+	{name: "contestkorea", baseEnv: "CONTESTKOREA_BASE_URL", defaultBase: contestkoreaDefaultBase, fetch: fetchContestKorea},
+	{name: "linkareer", baseEnv: "LINKAREER_BASE_URL", defaultBase: linkareerDefaultBase, fetch: fetchLinkareer},
 }
 
 func resetHackathonCaches() {
@@ -118,8 +123,8 @@ func (src *hackathonSource) get(ctx context.Context, now time.Time) ([]Hackathon
 	return src.items, err == nil
 }
 
-// getHackathons serves hackathons/contests from Dev-Event and Devpost (read-only).
-// Upstream base URLs: DEVEVENT_BASE_URL, DEVPOST_BASE_URL.
+// getHackathons serves hackathons/contests from every source in hackathonSources (read-only).
+// Upstream base URLs: each source's *_BASE_URL.
 func getHackathons(w http.ResponseWriter, r *http.Request, _ int64) {
 	now := hackathonNow()
 	type result struct {

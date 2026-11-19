@@ -91,8 +91,14 @@ func newFakeHackathonUpstreams(t *testing.T) *fakeHackathonUpstreams {
 	t.Cleanup(devpost.Close)
 	t.Setenv("DEVEVENT_BASE_URL", devevent.URL)
 	t.Setenv("DEVPOST_BASE_URL", devpost.URL)
+	// Handler tests cover the merge with these two; the other sources have their own fetch tests.
+	all := hackathonSources
+	hackathonSources = all[:2]
 	resetHackathonCaches()
-	t.Cleanup(resetHackathonCaches)
+	t.Cleanup(func() {
+		hackathonSources = all
+		resetHackathonCaches()
+	})
 	return f
 }
 

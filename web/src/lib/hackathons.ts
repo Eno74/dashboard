@@ -5,8 +5,10 @@ const SEOUL_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
-export const HACKATHON_SOURCES: readonly HackathonSource[] = ['devevent', 'devpost'];
-export const HACKATHON_SOURCE_NAMES: Record<HackathonSource, string> = { devevent: 'Dev-Event', devpost: 'Devpost' };
+export const HACKATHON_SOURCES: readonly HackathonSource[] = ['devevent', 'devpost', 'devfolio', 'unstop', 'mlh', 'contestkorea', 'linkareer'];
+export const HACKATHON_SOURCE_NAMES: Record<HackathonSource, string> = {
+  devevent: 'Dev-Event', devpost: 'Devpost', devfolio: 'Devfolio', unstop: 'Unstop', mlh: 'MLH', contestkorea: '콘테스트코리아', linkareer: '링커리어',
+};
 export const HACKATHON_PERIOD_NAMES: Record<HackathonPeriodKind, string> = { apply: '접수 기간', event: '행사 일시', submission: '제출 기간' };
 
 function dateMs(value: string): number {
@@ -20,7 +22,7 @@ export function hackathonEndMs(item: Pick<Hackathon, 'end'>): number {
 
 export function filterHackathons(items: readonly Hackathon[], filter: HackathonFilter, now: number): Hackathon[] {
   // Offline entries without a place (bare `오프라인`) have an unknown location; keep them like `free: null`.
-  return items.filter((item) => hackathonEndMs(item) > now && filter.sources.includes(item.source) &&
+  return items.filter((item) => hackathonEndMs(item) > now && !filter.hiddenSources.includes(item.source) &&
     (!filter.freeOnly || item.free !== false) &&
     ((filter.online && item.online) || (!item.online && item.locations.length === 0) ||
       item.locations.some((location) => filter.regions.some((region) => location.startsWith(region)))))

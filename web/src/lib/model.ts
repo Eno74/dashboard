@@ -99,12 +99,12 @@ export interface Settings {
 }
 
 /**
- * An item passes when its source is picked, it is free or `freeOnly` is off, and it is
+ * An item passes when its source is not hidden, it is free or `freeOnly` is off, and it is
  * online while `online` is on, offline with no known place, or one of its locations
- * starts with a picked region.
+ * starts with a picked region. Sources are stored as hidden so newly added ones show up.
  */
 export interface HackathonFilter {
-  sources: HackathonSource[];
+  hiddenSources: HackathonSource[];
   online: boolean;
   /** Leading words of offline locations, e.g. '서울', '경기'. */
   regions: string[];
@@ -339,8 +339,11 @@ export interface EconomyIndicator {
   period: string;
 }
 
-/** Dev-Event (Korean curated list, `대회` items) or Devpost (online hackathons). */
-export type HackathonSource = 'devevent' | 'devpost';
+/**
+ * Dev-Event (Korean curated list, `대회` items), Devpost (online), Devfolio, Unstop,
+ * MLH (online events), Contest Korea (IT contests) and Linkareer (student contests).
+ */
+export type HackathonSource = 'devevent' | 'devpost' | 'devfolio' | 'unstop' | 'mlh' | 'contestkorea' | 'linkareer';
 
 /** What `start`..`end` spans: registration, the event itself, or the submission window. */
 export type HackathonPeriodKind = 'apply' | 'event' | 'submission';

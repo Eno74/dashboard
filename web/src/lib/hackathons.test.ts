@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { filterHackathons, hackathonDeadlineLabel, hackathonEndMs, hackathonPeriodText, hackathonRegions } from './hackathons.ts';
 import type { Hackathon, HackathonFilter } from './model.ts';
 
-const filter: HackathonFilter = { sources: ['devevent', 'devpost'], online: true, regions: ['서울', '경기', '인천'], freeOnly: false };
+const filter: HackathonFilter = { hiddenSources: [], online: true, regions: ['서울', '경기', '인천'], freeOnly: false };
 const now = Date.parse('2026-11-19T12:00:00+09:00');
 const item: Hackathon = {
   id: 'devevent:https://example.org/contest', source: 'devevent', title: '해커톤', url: 'https://example.org/contest', host: '',
@@ -10,10 +10,10 @@ const item: Hackathon = {
 };
 
 describe('filterHackathons', () => {
-  it('matches region prefixes, not substrings, and requires a selected source', () => {
+  it('matches region prefixes, not substrings, and drops hidden sources', () => {
     expect(filterHackathons([item], filter, now)).toEqual([item]);
     expect(filterHackathons([{ ...item, locations: ['부산 서울센터'] }], filter, now)).toEqual([]);
-    expect(filterHackathons([item], { ...filter, sources: ['devpost'] }, now)).toEqual([]);
+    expect(filterHackathons([item], { ...filter, hiddenSources: ['devevent'] }, now)).toEqual([]);
     expect(filterHackathons([item], { ...filter, regions: [] }, now)).toEqual([]);
     // Bare `오프라인` (place unknown) is kept regardless of regions.
     expect(filterHackathons([{ ...item, locations: [] }], { ...filter, regions: [] }, now)).toHaveLength(1);
