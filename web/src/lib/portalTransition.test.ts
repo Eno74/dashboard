@@ -127,6 +127,6 @@ it('surfaces into the viewport centre without a dive after a reload', async () =
   const page = { classList: classes(), querySelectorAll: () => [panel] } as unknown as HTMLElement;
   const { surfaceToDashboard } = await import('./portalTransition.ts');
   await surfaceToDashboard(page, new AbortController().signal);
-  // Panel centre (200, 150) leaves past the camera: blown up 5x around (500, 400).
-  expect(stage.keyframes.get('panel')?.[0]?.[1]?.transform).toBe('translate(-1200px, -1000px) scale(5)');
+  // Panel centre (200, 150) shrinks to 0.75 toward (500, 400) as the page leaves.
+  expect(stage.keyframes.get('panel')?.[0]?.[1]?.transform).toBe('translate(75px, 62.5px) scale(0.75)');
 });

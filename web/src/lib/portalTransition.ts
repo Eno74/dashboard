@@ -28,17 +28,23 @@ const WIDGET_START_SCALE = .15;
 /** Camera push into a widget: same projection, time and curve as the start-screen portal. */
 const DIVE_MS = 950;
 const DIVE_SCALE = 5;
-const DIVE_EASING = 'cubic-bezier(.55, 0, .25, 1)';
-/** Time-reversed DIVE_EASING, so surfacing plays the dive backwards. */
-const SURFACE_EASING = 'cubic-bezier(.75, 0, .45, 1)';
 /**
- * The page opened by a dive comes in from in front of the camera, like the start
- * screen after the dashboard: its panels start 5x larger, blurred and invisible,
- * spread out from the dive point, and settle into place while the sky behind them
- * zooms further in and darkens (`.app-space-stocks`). Leaving plays it backwards.
+ * Dive and landing are one continuous camera push through the dashboard into the
+ * page behind it: the dive speeds up (the dashboard rushes past and vanishes) and
+ * the landing keeps that speed and slows to rest. A curve that eases out at the
+ * dive's end would stop the camera at the hand-over and read as two moves.
+ */
+const PUSH_IN = 'cubic-bezier(.5, 0, .75, 0)';
+/** Time-reversed PUSH_IN: starts at the same speed the dive ended with (slope 4), then settles. */
+const PUSH_OUT = 'cubic-bezier(.25, 1, .5, 1)';
+/**
+ * The page opened by a dive grows into view: its panels, already laid out, start
+ * shrunk toward the dive point, blurred and invisible, and grow into place while
+ * the sky behind them zooms further in and darkens (`.app-space-stocks`). Leaving
+ * plays it backwards, shrinking the page away.
  */
 const LAND_MS = DIVE_MS;
-const LAND_SCALE = DIVE_SCALE;
+const LAND_SCALE = .75;
 const LAND_BLUR = 'blur(5px)';
 
 /** Transform of an element blown up `scale` times around the vanishing point. */
@@ -268,7 +274,7 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
         { opacity: 1, offset: element === frame ? .7 : .45 },
         { transform: `translate(${dx}px, ${dy}px) scale(${DIVE_SCALE})`, opacity: 0 },
-      ], { duration: DIVE_MS, easing: DIVE_EASING, fill: 'forwards' }));
+      ], { duration: DIVE_MS, easing: PUSH_IN, fill: 'forwards' }));
     }
     await Promise.all(animations.map((animation) => animation.finished));
     if (!signal.aborted) {
@@ -296,7 +302,7 @@ export function useDiveArrival(root: RefObject<HTMLElement | null>): void {
       animations.push(panel.animate([
         { transform: inFront(panel, origin, LAND_SCALE), opacity: 0, filter: LAND_BLUR },
         { transform: 'translate(0, 0) scale(1)', opacity: 1, filter: 'blur(0px)' },
-      ], { duration: LAND_MS, easing: DIVE_EASING, fill: 'backwards' }));
+      ], { duration: LAND_MS, easing: PUSH_OUT, fill: 'backwards' }));
     }
     let active = true;
     void Promise.all(animations.map((animation) => animation.finished.catch(() => {})))
@@ -327,7 +333,7 @@ export async function surfaceToDashboard(root: HTMLElement, signal: AbortSignal)
       animations.push(panel.animate([
         { transform: 'translate(0, 0) scale(1)', opacity: 1, filter: 'blur(0px)' },
         { transform: inFront(panel, vp, LAND_SCALE), opacity: 0, filter: LAND_BLUR },
-      ], { duration: LAND_MS, easing: SURFACE_EASING, fill: 'forwards' }));
+      ], { duration: LAND_MS, easing: PUSH_IN, fill: 'forwards' }));
     }
     await Promise.all(animations.map((animation) => animation.finished));
     if (!signal.aborted) {
@@ -373,7 +379,7 @@ export function useDashboardSurface(container: RefObject<HTMLDivElement | null>,
         { transform: `translate(${dx}px, ${dy}px) scale(${DIVE_SCALE})`, opacity: 0 },
         { opacity: 1, offset: element === target ? .3 : .55 },
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      ], { duration: DIVE_MS, easing: SURFACE_EASING, fill: 'backwards' }));
+      ], { duration: DIVE_MS, easing: PUSH_OUT, fill: 'backwards' }));
     }
     let active = true;
     const clear = () => {
