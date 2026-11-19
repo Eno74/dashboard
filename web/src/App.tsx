@@ -16,8 +16,11 @@ export default function App() {
 
   return (
     <>
-      {/* The stocks page shares the dashboard's sky, so moving between them does not jump. */}
-      <div className={`app-space ${route !== 'start' ? 'app-space-deep' : ''}`} aria-hidden="true" />
+      {/* The stocks page lies below the dashboard: the same sky, pushed further in and darker. */}
+      <div
+        className={`app-space ${route !== 'start' ? 'app-space-deep' : ''} ${route === 'stocks' ? 'app-space-stocks' : ''}`}
+        aria-hidden="true"
+      />
       {route === 'dashboard' ? <Dashboard /> : route === 'stocks' ? <StocksPage /> : <StartScreen />}
     </>
   );

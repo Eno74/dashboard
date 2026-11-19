@@ -32,21 +32,19 @@ const DIVE_EASING = 'cubic-bezier(.55, 0, .25, 1)';
 /** Time-reversed DIVE_EASING, so surfacing plays the dive backwards. */
 const SURFACE_EASING = 'cubic-bezier(.75, 0, .45, 1)';
 /**
- * The page opened by a dive lies below the dashboard: all its panels, already in
- * place, start as one small plane around the dive point and grow to full size as
- * the camera lands (the start-screen return in reverse: that plane comes from in
- * front, this one from below). Leaving plays it backwards.
+ * The page opened by a dive comes in from in front of the camera, like the start
+ * screen after the dashboard: its panels start 5x larger, blurred and invisible,
+ * spread out from the dive point, and settle into place while the sky behind them
+ * zooms further in and darkens (`.app-space-stocks`). Leaving plays it backwards.
  */
-const LAND_MS = 800;
-const LAND_DEPTH = .3;
-const LAND_EASING = 'cubic-bezier(.22, 1, .36, 1)';
-/** Time-reversed LAND_EASING. */
-const LIFT_EASING = 'cubic-bezier(.64, 0, .78, 0)';
+const LAND_MS = DIVE_MS;
+const LAND_SCALE = DIVE_SCALE;
+const LAND_BLUR = 'blur(5px)';
 
-/** Transform placing an element of a plane at `depth` scale around the vanishing point. */
-function onPlane(element: Element, point: { x: number; y: number }, depth: number): string {
+/** Transform of an element blown up `scale` times around the vanishing point. */
+function inFront(element: Element, point: { x: number; y: number }, scale: number): string {
   const c = centerOf(element);
-  return `translate(${(point.x - c.x) * (1 - depth)}px, ${(point.y - c.y) * (1 - depth)}px) scale(${depth})`;
+  return `translate(${(c.x - point.x) * (scale - 1)}px, ${(c.y - point.y) * (scale - 1)}px) scale(${scale})`;
 }
 /** Widget centre the camera dived into (viewport coordinates at dashboard scroll `scrollY`), for the page entrance and its exit. */
 let dive: { x: number; y: number; scrollY: number; at: number } | null = null;
@@ -286,7 +284,7 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
   }
 }
 
-/** The page opened by a dive lands from below the dive point, its layout already in place. */
+/** The page opened by a dive comes in from in front of the camera and settles into place. */
 export function useDiveArrival(root: RefObject<HTMLElement | null>): void {
   useLayoutEffect(() => {
     const origin = dive;
@@ -296,9 +294,9 @@ export function useDiveArrival(root: RefObject<HTMLElement | null>): void {
     const animations: Animation[] = [];
     for (const panel of page.querySelectorAll<HTMLElement>('.stocks-panel')) {
       animations.push(panel.animate([
-        { transform: onPlane(panel, origin, LAND_DEPTH), opacity: 0 },
-        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      ], { duration: LAND_MS, easing: LAND_EASING, fill: 'backwards' }));
+        { transform: inFront(panel, origin, LAND_SCALE), opacity: 0, filter: LAND_BLUR },
+        { transform: 'translate(0, 0) scale(1)', opacity: 1, filter: 'blur(0px)' },
+      ], { duration: LAND_MS, easing: DIVE_EASING, fill: 'backwards' }));
     }
     let active = true;
     void Promise.all(animations.map((animation) => animation.finished.catch(() => {})))
@@ -311,13 +309,13 @@ export function useDiveArrival(root: RefObject<HTMLElement | null>): void {
   }, [root]);
 }
 
-/** Lifts the page back down into the dive point, then returns to the dashboard. */
+/** Sends the page back out past the camera, then returns to the dashboard. */
 export async function surfaceToDashboard(root: HTMLElement, signal: AbortSignal): Promise<void> {
   if (reducedMotion()) {
     location.hash = DASHBOARD_HASH;
     return;
   }
-  // After a reload there is no dive; recede toward the viewport centre.
+  // After a reload there is no dive; spread out from the viewport centre.
   const vp = dive ?? { x: innerWidth / 2, y: innerHeight / 2, scrollY: 0 };
   const panels = Array.from(root.querySelectorAll<HTMLElement>('.stocks-panel'));
   const animations: Animation[] = [];
@@ -327,9 +325,9 @@ export async function surfaceToDashboard(root: HTMLElement, signal: AbortSignal)
   try {
     for (const panel of panels) {
       animations.push(panel.animate([
-        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-        { transform: onPlane(panel, vp, LAND_DEPTH), opacity: 0 },
-      ], { duration: LAND_MS, easing: LIFT_EASING, fill: 'forwards' }));
+        { transform: 'translate(0, 0) scale(1)', opacity: 1, filter: 'blur(0px)' },
+        { transform: inFront(panel, vp, LAND_SCALE), opacity: 0, filter: LAND_BLUR },
+      ], { duration: LAND_MS, easing: SURFACE_EASING, fill: 'forwards' }));
     }
     await Promise.all(animations.map((animation) => animation.finished));
     if (!signal.aborted) {

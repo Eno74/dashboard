@@ -39,6 +39,9 @@ body:has(.start .search-expansion) .app-space {
 body:has(.start .search-expansion) .app-space::before {
   opacity: .5;
 }
+/* One level deeper for the stocks page: 1.18x the dashboard sky, half its brightness again (50% → 25%). */
+.app-space-deep.app-space-stocks { transform: scale(1.487) rotate(-5deg); }
+.app-space-deep.app-space-stocks::before { opacity: .75; }
 
 .search {
   position: relative;
@@ -129,6 +132,8 @@ body:has(.start .search-expansion) .app-space::before {
 .portal-returning { pointer-events: none; }
 .portal-returning .dashboard-bar { opacity: 0; }
 .portal-diving, .portal-surfacing, .portal-arriving, .portal-leaving { pointer-events: none; }
+/* Panels blown up 5x must not widen the page and flash scrollbars. */
+.portal-arriving, .portal-leaving { overflow: clip; }
 .portal-diving .widget, .portal-surfacing .widget { overflow: visible; }
 .portal-dive-target { z-index: 5; }
 
