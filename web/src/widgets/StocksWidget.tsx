@@ -7,7 +7,7 @@ import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { STOCKS_HASH } from '../lib/route.ts';
 import { formatIndex, formatPrice, formatRate, portfolioTotals } from '../lib/stocks.ts';
 import { useCached } from '../lib/useCached.ts';
-import { CacheStatus, LastUpdated } from './CacheStatus.tsx';
+import { CacheStatus } from './CacheStatus.tsx';
 import { StockChange } from './StockChange.tsx';
 import type { WidgetProps } from './types.ts';
 
@@ -122,7 +122,6 @@ export function StocksWidget({ headerActionsTarget }: WidgetProps) {
           })}
         </ul>
       )}
-      <LastUpdated cached={quotes} />
     </div>
   );
 }

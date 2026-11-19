@@ -107,9 +107,3 @@ button:disabled {
     animation: none;
   }
 }
-
-.last-updated {
-  margin: 0;
-  color: #a7a4bd;
-  font-size: 0.85rem;
-}

@@ -14,7 +14,6 @@ import type { CalendarEvent, CalendarEventInput, CalendarView } from '../lib/mod
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { usePointerDrag } from '../lib/usePointerDrag.ts';
-import { LastUpdated } from './CacheStatus.tsx';
 import { CalendarDayEvents } from './CalendarDayEvents.tsx';
 import { CalendarStatus } from './CalendarStatus.tsx';
 import {
@@ -472,7 +471,6 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
           </a>
         </p>
       )}
-      <LastUpdated cached={cached} />
     </div>
   );
 }

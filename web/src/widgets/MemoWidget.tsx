@@ -6,7 +6,7 @@ import { requestRefresh } from '../lib/refresh.ts';
 import type { MemoSection } from '../lib/model.ts';
 import { useCached } from '../lib/useCached.ts';
 import { usePointerDrag } from '../lib/usePointerDrag.ts';
-import { CacheStatus, LastUpdated } from './CacheStatus.tsx';
+import { CacheStatus } from './CacheStatus.tsx';
 import { errorMessage, SaveMessage, type SaveState } from './SaveStatus.tsx';
 
 /**
@@ -181,7 +181,6 @@ export function MemoWidget() {
         </div>
       )}
       <SaveMessage state={state} />
-      <LastUpdated cached={cached} />
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { caches } from '../lib/cache.ts';
 import type { Todo } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
-import { CacheStatus, LastUpdated } from './CacheStatus.tsx';
+import { CacheStatus } from './CacheStatus.tsx';
 import { errorMessage, SaveMessage, type SaveState, Toast } from './SaveStatus.tsx';
 
 /** Id of an item shown before the server assigned one; never sent to the server. */
@@ -141,7 +141,6 @@ export function TodoWidget() {
         ))}
       {saving && <Toast>할 일을 서버에 저장하는 중입니다…</Toast>}
       <SaveMessage state={state} />
-      <LastUpdated cached={cached} />
     </div>
   );
 }

@@ -15,7 +15,7 @@ import {
 import type { TimetableSettings } from '../lib/model.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
-import { CacheStatus, LastUpdated, RefreshButton } from './CacheStatus.tsx';
+import { CacheStatus } from './CacheStatus.tsx';
 import { EclassCourseLinks } from './EclassCourseLinks.tsx';
 import { SavedTimetablePicker } from './SavedTimetablePicker.tsx';
 import { errorMessage, Toast } from './SaveStatus.tsx';
@@ -210,15 +210,6 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
       {saveNote !== null && <Toast alert>{saveNote}</Toast>}
       <CacheStatus cached={settingsCache} label="시간표 설정" />
       <CacheStatus cached={cached} label="시간표" />
-      <div className="actions">
-        <RefreshButton onRefresh={async () => {
-          const refreshed = await requestRefresh('timetableSettings');
-          const selected = caches.timetableSettings.get().data?.semester;
-          const timetableRefreshed = selected == null || await requestRefresh('timetable', { semester: selected });
-          return refreshed && timetableRefreshed;
-        }} />
-        {semester !== null && <LastUpdated cached={cached} />}
-      </div>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { getMealsCache } from '../lib/cache.ts';
 import type { Dorm, DormMenuDay } from '../lib/model.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
-import { CacheStatus, LastUpdated, RefreshButton } from './CacheStatus.tsx';
+import { CacheStatus } from './CacheStatus.tsx';
 import type { WidgetProps } from './types.ts';
 
 const DORMS: readonly { dorm: Dorm; label: string }[] = [
@@ -128,10 +128,6 @@ export function MealWidget({ instance, onConfigChange }: WidgetProps) {
         </>
       )}
       <CacheStatus cached={cached} label="식단" />
-      <div className="actions">
-        <RefreshButton onRefresh={() => requestRefresh('meals', { dorm })} />
-        <LastUpdated cached={cached} />
-      </div>
     </div>
   );
 }

@@ -197,10 +197,6 @@
   flex-direction: column;
 }
 
-.widget-body > * > :is(.last-updated, .actions:has(.last-updated)) {
-  margin-top: auto;
-}
-
 .widget-body h3 {
   margin: 0.75rem 0 0.25rem;
   font-size: 0.9rem;

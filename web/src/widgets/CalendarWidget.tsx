@@ -3,7 +3,6 @@ import { caches } from '../lib/cache.ts';
 import type { CalendarEvent } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
-import { LastUpdated } from './CacheStatus.tsx';
 import { CalendarStatus } from './CalendarStatus.tsx';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -76,7 +75,6 @@ export function CalendarWidget() {
           </ul>
         </section>
       ))}
-      <LastUpdated cached={cached} />
     </div>
   );
 }

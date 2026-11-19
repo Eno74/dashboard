@@ -27,12 +27,6 @@ export function CacheStatus({ cached, label = '서버 자료' }: { cached: Cache
   );
 }
 
-/** Time of the last successful refresh. Renders nothing before the first one. */
-export function LastUpdated({ cached }: { cached: Cached<unknown> }) {
-  if (cached.fetchedAt === null) return null;
-  return <p className="last-updated">마지막 갱신 {formatTime(cached.fetchedAt)}</p>;
-}
-
 /** Asks for a refresh. The outcome shows up through CacheStatus, so a failure is not reported twice. */
 export function RefreshButton({ onRefresh }: { onRefresh: () => Promise<boolean> }) {
   const [busy, setBusy] = useState(false);
