@@ -91,31 +91,94 @@ function diveStage() {
     querySelectorAll: (selector: string) => selector === '.widget-frame' ? frames : [],
   };
   const closest = (selector: string) => selector === '.dashboard' ? dashboard : selector === '.widget' ? widget : null;
-  const a = element('a', rect(200, 100, 200, 200), { closest });
+  const ghost = {
+    ...element('ghost', rect(200, 100, 200, 200)),
+    style: {},
+    querySelectorAll: () => [],
+    removeAttribute: vi.fn(),
+    setAttribute: vi.fn(),
+    getAnimations: () => [],
+    remove: vi.fn(),
+  };
+  const a = element('a', rect(200, 100, 200, 200), { closest, cloneNode: () => ghost });
   const b = element('b', rect(600, 100, 200, 200), { closest });
   frames.push(a, b);
   const page = element('page', rect(0, 0, 1000, 800), { querySelectorAll: () => [] });
   const container = { current: { closest } };
-  vi.stubGlobal('window', { matchMedia: () => ({ matches: false }), getSelection: () => null, scrollY: 0, scrollTo: () => {} });
+  const navigation = new EventTarget();
+  const scrollTo = vi.fn();
+  vi.stubGlobal('window', {
+    matchMedia: () => ({ matches: false }),
+    getSelection: () => null,
+    scrollY: 120,
+    scrollTo,
+    addEventListener: navigation.addEventListener.bind(navigation),
+    removeEventListener: navigation.removeEventListener.bind(navigation),
+  });
   vi.stubGlobal('innerWidth', 1000);
   vi.stubGlobal('innerHeight', 800);
   vi.stubGlobal('location', { hash: '#/dashboard' });
-  vi.stubGlobal('document', { activeElement: null, querySelector: () => null });
+  vi.stubGlobal('document', { activeElement: null, querySelector: () => null, body: { append: vi.fn() } });
   vi.stubGlobal('HTMLElement', class {});
-  return { keyframes, a: a as unknown as HTMLElement, page: page as unknown as HTMLElement, container };
+  return { keyframes, ghost, a: a as unknown as HTMLElement, page: page as unknown as HTMLElement, container, navigation, scrollTo };
 }
 
-it('surfaces back into the widget the camera dived into', async () => {
+it('hands the dived widget over to the page and back through a copy', async () => {
   const stage = diveStage();
   const { diveIntoWidget, surfaceToDashboard, useDashboardSurface } = await import('./portalTransition.ts');
   await diveIntoWidget(stage.a, '#/stocks', new AbortController().signal);
   expect(location.hash).toBe('#/stocks');
+  // The dived widget never fades; its copy keeps flying toward the camera and fades over the page.
+  expect(stage.keyframes.get('a')?.[0]?.some((frame) => 'opacity' in frame)).toBe(false);
+  expect(stage.keyframes.get('ghost')?.[0]).toEqual([
+    { transform: 'scale(1.8)', opacity: 1 },
+    { transform: 'scale(2.4)', opacity: 0 },
+  ]);
   await surfaceToDashboard(stage.page, '.stocks-panel', new AbortController().signal);
   expect(location.hash).toBe('#/dashboard');
+  expect(stage.keyframes.get('ghost')?.[1]).toEqual([
+    { transform: 'scale(2.4)', opacity: 0 },
+    { transform: 'scale(1.8)', opacity: 1 },
+  ]);
   stage.keyframes.clear();
   useDashboardSurface(stage.container as never, true);
-  expect(stage.keyframes.get('a')?.[0]?.[0]?.transform).toBe('translate(0px, 0px) scale(1.8)');
+  expect(stage.scrollTo).toHaveBeenCalledWith(0, 120);
+  // The remounted widget starts opaque where the copy ended, and the copy goes.
+  expect(stage.keyframes.get('a')?.[0]?.[0]).toEqual({ transform: 'translate(0, 0) scale(1.8)' });
+  expect(stage.ghost.remove).toHaveBeenCalled();
   expect(stage.keyframes.get('b')?.[0]?.[0]?.transform).toBe('translate(320px, 0px) scale(1.8)');
+});
+
+it.each([
+  ['a different destination', '#/stocks'],
+  ['the same destination reopened after leaving', '#/hackathons'],
+])('ignores a dive origin kept for another visit: %s', async (_, hash) => {
+  const stage = diveStage();
+  const frames: Keyframe[][] = [];
+  const panel = {
+    getBoundingClientRect: () => rect(100, 100, 200, 100),
+    animate: (keyframes: Keyframe[]) => {
+      frames.push(keyframes);
+      return { finished: Promise.resolve(), cancel: vi.fn() };
+    },
+  };
+  const page = { classList: classes(), querySelectorAll: () => [panel] } as unknown as HTMLElement;
+  const { diveIntoWidget, surfaceToDashboard, useDashboardSurface, useDiveArrival } = await import('./portalTransition.ts');
+  const { signal } = new AbortController();
+  await diveIntoWidget(stage.a, '#/hackathons', signal);
+  if (hash === '#/hackathons') {
+    location.hash = '#/dashboard';
+    stage.navigation.dispatchEvent(Object.assign(new Event('hashchange'), { oldURL: 'https://example.test/#/hackathons' }));
+  }
+  location.hash = hash;
+  // biome-ignore lint/correctness/useHookAtTopLevel: layout effects are mocked to exercise navigation without a DOM renderer
+  useDiveArrival({ current: page }, '.panel');
+  await surfaceToDashboard(page, '.panel', signal);
+  useDashboardSurface(stage.container as never, true);
+  // No arrival animation; the exit shrinks toward the viewport centre (500, 400).
+  expect(frames).toHaveLength(1);
+  expect(frames[0]?.[1]?.transform).toBe('translate(75px, 62.5px) scale(0.75)');
+  expect(stage.scrollTo).toHaveBeenCalledWith(0, 0);
 });
 
 it('surfaces into the viewport centre without a dive after a reload', async () => {

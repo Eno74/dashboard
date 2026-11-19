@@ -72,10 +72,46 @@ function inFront(element: Element, point: { x: number; y: number }, scale: numbe
   const c = centerOf(element);
   return `translate(${(c.x - point.x) * (scale - 1)}px, ${(c.y - point.y) * (scale - 1)}px) scale(${scale})`;
 }
-/** Widget centre the camera dived into (viewport coordinates at dashboard scroll `scrollY`), for the page entrance and its exit. */
-let dive: { x: number; y: number; scrollY: number; at: number } | null = null;
+/**
+ * Widget centre the camera dived into (viewport coordinates at dashboard scroll `scrollY`), for the page
+ * entrance and its exit. `ghost` is a detached copy of the dived widget that carries the hand-off.
+ */
+let dive: { hash: string; x: number; y: number; scrollY: number; at: number; ghost: HTMLElement } | null = null;
+
+function currentDive() {
+  return dive?.hash === location.hash ? dive : null;
+}
+
+function viewportCenter() {
+  return { x: innerWidth / 2, y: innerHeight / 2, scrollY: 0 };
+}
 /** Vanishing point the page collapsed into and the dashboard scroll to restore, for the dashboard's re-entry. */
-let surfacing: { x: number; y: number; scrollY: number; at: number } | null = null;
+let surfacing: { x: number; y: number; scrollY: number; at: number; ghost: HTMLElement | null } | null = null;
+
+/**
+ * The dived widget stays opaque to the end of the dive; a static copy of it then keeps flying toward the
+ * camera while fading, over the arriving page, so the page seems to come out of the widget. Leaving plays
+ * it backwards: the copy flies back in over the shrinking page and the remounted widget takes its place.
+ */
+const GHOST_SCALE = DIVE_SCALE / LAND_SCALE;
+
+function makeGhost(frame: HTMLElement, bounds: DOMRect): HTMLElement {
+  const ghost = frame.cloneNode(true) as HTMLElement;
+  for (const node of [ghost, ...ghost.querySelectorAll('[id]')]) node.removeAttribute('id');
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.inert = true;
+  Object.assign(ghost.style, {
+    position: 'fixed',
+    left: `${bounds.left}px`,
+    top: `${bounds.top}px`,
+    width: `${bounds.width}px`,
+    height: `${bounds.height}px`,
+    margin: '0',
+    zIndex: '50',
+    pointerEvents: 'none',
+  });
+  return ghost;
+}
 const BUSY = '.portal-widgets, .portal-returning, .portal-diving, .portal-surfacing';
 
 function reducedMotion(): boolean {
@@ -277,6 +313,7 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
   window.getSelection()?.removeAllRanges();
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   const { x, y } = centerOf(frame);
+  const bounds = frame.getBoundingClientRect();
   // Coming back must not replay the start-screen entrance; the origin stays for the start return.
   if (portal) portal.at = Number.NEGATIVE_INFINITY;
   const item = frame.closest('.widget');
@@ -292,15 +329,37 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
       const c = centerOf(element);
       const dx = (c.x - x) * (DIVE_SCALE - 1);
       const dy = (c.y - y) * (DIVE_SCALE - 1);
-      animations.push(element.animate([
+      animations.push(element.animate(element === frame ? [
+        { transform: 'translate(0, 0) scale(1)' },
+        { transform: `translate(0, 0) scale(${DIVE_SCALE})` },
+      ] : [
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-        { opacity: 1, offset: element === frame ? .7 : .45 },
+        { opacity: 1, offset: .45 },
         { transform: `translate(${dx}px, ${dy}px) scale(${DIVE_SCALE})`, opacity: 0 },
       ], { duration: DIVE_MS, easing: LOG_FIRST, fill: 'forwards' }));
     }
     await Promise.all(animations.map((animation) => animation.finished));
     if (!signal.aborted) {
-      dive = { x, y, scrollY: window.scrollY, at: performance.now() };
+      const ghost = makeGhost(frame, bounds);
+      const origin = { hash, x, y, scrollY: window.scrollY, at: performance.now(), ghost };
+      dive = origin;
+      // Not tied to `signal`: the dashboard unmounts right below, and the copy must outlive it.
+      document.body.append(ghost);
+      const handoff = ghost.animate([
+        { transform: `scale(${DIVE_SCALE})`, opacity: 1 },
+        { transform: `scale(${GHOST_SCALE})`, opacity: 0 },
+      ], { duration: LAND_MS, easing: LOG_SECOND, fill: 'forwards' });
+      // Leaving before the hand-off ends reuses the copy for the way back; keep it then.
+      void handoff.finished.catch(() => {}).then(() => {
+        handoff.cancel();
+        if (ghost.getAnimations().length === 0) ghost.remove();
+      });
+      const clearOnDeparture = (event: HashChangeEvent) => {
+        if (new URL(event.oldURL).hash !== hash) return;
+        if (dive === origin) dive = null;
+        window.removeEventListener('hashchange', clearOnDeparture);
+      };
+      window.addEventListener('hashchange', clearOnDeparture);
       navigating = true;
       location.hash = hash;
     }
@@ -334,8 +393,9 @@ function paceSky(ms: number, easing: string): void {
  */
 export function useDiveArrival(root: RefObject<HTMLElement | null>, panels: string): void {
   useLayoutEffect(() => {
-    const origin = dive;
+    const origin = currentDive();
     const page = root.current;
+    // No dive into this page (reload, direct link, another page's dive): it just appears.
     if (!page || origin === null || performance.now() - origin.at > 2500 || reducedMotion()) return;
     page.classList.add('portal-arriving');
     const animations: Animation[] = [];
@@ -362,13 +422,16 @@ export async function surfaceToDashboard(root: HTMLElement, panels: string, sign
     location.hash = DASHBOARD_HASH;
     return;
   }
-  // After a reload there is no dive; spread out from the viewport centre.
-  const vp = dive ?? { x: innerWidth / 2, y: innerHeight / 2, scrollY: 0 };
+  const hash = location.hash;
+  const origin = currentDive();
+  const vp = origin ?? viewportCenter();
+  const ghost = origin?.ghost ?? null;
   const blocks = Array.from(root.querySelectorAll<HTMLElement>(panels));
   const animations: Animation[] = [];
   root.classList.add('portal-leaving');
   const cancel = () => { for (const animation of animations) animation.cancel(); };
   signal.addEventListener('abort', cancel, { once: true });
+  let navigating = false;
   try {
     for (const panel of blocks) {
       animations.push(panel.animate([
@@ -376,10 +439,20 @@ export async function surfaceToDashboard(root: HTMLElement, panels: string, sign
         { transform: inFront(panel, vp, LAND_SCALE), opacity: 0 },
       ], { duration: LAND_MS, easing: LOG_FULL, fill: 'forwards' }));
     }
+    if (ghost) {
+      document.body.append(ghost);
+      animations.push(ghost.animate([
+        { transform: `scale(${GHOST_SCALE})`, opacity: 0 },
+        { transform: `scale(${DIVE_SCALE})`, opacity: 1 },
+      ], { duration: LAND_MS, easing: LOG_FULL, fill: 'forwards' }));
+    }
     await Promise.all(animations.map((animation) => animation.finished));
-    if (!signal.aborted) {
-      surfacing = { x: vp.x, y: vp.y, scrollY: vp.scrollY, at: performance.now() };
+    if (!signal.aborted && location.hash === hash) {
+      surfacing = { x: vp.x, y: vp.y, scrollY: vp.scrollY, at: performance.now(), ghost };
       dive = null;
+      navigating = true;
+      // The remounted widget takes over from the copy; drop it even if that never happens.
+      if (ghost) setTimeout(() => ghost.remove(), 2500);
       paceSky(DIVE_MS, LOG_FULL);
       location.hash = DASHBOARD_HASH;
     }
@@ -387,6 +460,7 @@ export async function surfaceToDashboard(root: HTMLElement, panels: string, sign
     // Navigation cancels the transition, never redirects after unmount.
   } finally {
     signal.removeEventListener('abort', cancel);
+    if (!navigating) ghost?.remove();
     root.classList.remove('portal-leaving');
   }
 }
@@ -417,12 +491,18 @@ export function useDashboardSurface(container: RefObject<HTMLDivElement | null>,
       const c = centerOf(element);
       const dx = (c.x - x) * (DIVE_SCALE - 1);
       const dy = (c.y - y) * (DIVE_SCALE - 1);
-      animations.push(element.animate([
+      // With the copy in place the widget is already in view: it starts opaque where the copy is.
+      const handsOver = element === target && point.ghost !== null;
+      animations.push(element.animate(handsOver ? [
+        { transform: `translate(0, 0) scale(${DIVE_SCALE})` },
+        { transform: 'translate(0, 0) scale(1)' },
+      ] : [
         { transform: `translate(${dx}px, ${dy}px) scale(${DIVE_SCALE})`, opacity: 0 },
         { opacity: 1, offset: element === target ? .3 : .55 },
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
       ], { duration: DIVE_MS, easing: LOG_FULL, fill: 'backwards' }));
     }
+    point.ghost?.remove();
     let active = true;
     const clear = () => {
       root.classList.remove('portal-surfacing');

@@ -87,6 +87,7 @@
 .hackathons-status-row .pill { margin-left: auto; }
 .hackathons-notice { color: #ffd27a; font-size: .85rem; }
 .hackathons-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 12px; }
+.hackathons-more.pill { display: block; margin: 14px auto 0; }
 .hackathons-card { display: flex; flex-direction: column; gap: .6rem; overflow-wrap: anywhere; }
 .hackathons-card p, .hackathons-card h2 { margin: 0; }
 .hackathons-card h2 { font-size: 1.05rem; line-height: 1.5; }

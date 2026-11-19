@@ -16,6 +16,7 @@ import { CacheStatus, formatTime, RefreshButton } from '../widgets/CacheStatus.t
 
 const PANELS = '.hackathons-panel';
 const NO_ITEMS: Hackathon[] = [];
+const CARDS_PER_PAGE = 48;
 
 export function HackathonsPage() {
   const { session, account } = useActiveAccount();
@@ -26,6 +27,10 @@ export function HackathonsPage() {
   const [saveFailed, setSaveFailed] = useState(false);
   const now = useNow(cached.data?.items ?? NO_ITEMS);
   const [expanded, setExpanded] = useState<string | null>('KR');
+  // Page through the cards: hundreds of panels made the page take seconds to mount and animate.
+  const listKey = JSON.stringify([filter, search]);
+  const [more, setMore] = useState({ key: listKey, limit: CARDS_PER_PAGE });
+  const limit = more.key === listKey ? more.limit : CARDS_PER_PAGE;
 
   useEffect(() => {
     const stop = trackRefreshTarget('hackathons', {});
@@ -176,7 +181,7 @@ export function HackathonsPage() {
             {cached.data !== null && items.length === 0 && <p>필터에 맞는 공모전이 없습니다</p>}
           </section>
           <div className="hackathons-cards">
-            {items.map((item) => (
+            {items.slice(0, limit).map((item) => (
               <article className="hackathons-panel hackathons-card" key={item.id}>
                 <div className="hackathons-card-top">
                   <span className="hackathons-source">{HACKATHON_SOURCE_NAMES[item.source]}
@@ -193,6 +198,12 @@ export function HackathonsPage() {
               </article>
             ))}
           </div>
+          {items.length > limit && (
+            <button type="button" className="pill pill-quiet hackathons-more"
+              onClick={() => setMore({ key: listKey, limit: limit + CARDS_PER_PAGE })}>
+              더 보기 ({items.length - limit}개 남음)
+            </button>
+          )}
         </>
       )}
     </main>
