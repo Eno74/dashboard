@@ -95,11 +95,11 @@
   flex-direction: column;
   height: 100%;
   box-sizing: border-box;
-  border-radius: 28px;
+  border-radius: var(--card-radius);
   /* A tint avoids resampling the sky each time the frame repaints. */
-  background: #0a0f1c80;
-  border: 1px solid #e4ecff25;
-  box-shadow: 0 8px 30px #00000012;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
   overflow: hidden;
   transition: border-color .25s ease;
 }
@@ -109,10 +109,10 @@
   position: absolute;
   inset: 0 0 auto;
   height: 1px;
-  background: linear-gradient(90deg, transparent, #ffffff40 30%, #ffffff40 70%, transparent);
+  background: var(--card-highlight);
   pointer-events: none;
 }
-.widget-frame:hover { border-color: #e4ecff45; }
+.widget-frame:hover { border-color: var(--card-border-hover); }
 
 .dashboard-login {
   height: auto;
@@ -154,7 +154,7 @@
   font-weight: 600;
   letter-spacing: .08em;
   text-transform: uppercase;
-  color: #c8d4ee99;
+  color: var(--card-title-color);
 }
 .widget-head h2::before {
   content: '';
