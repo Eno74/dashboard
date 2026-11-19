@@ -34,9 +34,10 @@ const DIVE_SCALE = 5;
  * the landing keeps that speed and slows to rest. A curve that eases out at the
  * dive's end would stop the camera at the hand-over and read as two moves.
  */
-const PUSH_IN = 'cubic-bezier(.5, 0, .75, 0)';
-/** Time-reversed PUSH_IN: starts at the same speed the dive ended with (slope 4), then settles. */
-const PUSH_OUT = 'cubic-bezier(.25, 1, .5, 1)';
+/** Moves at once (start slope 1) and still speeds up to slope 4 at the hand-over. */
+const PUSH_IN = 'cubic-bezier(.25, .25, .75, 0)';
+/** Time-reversed PUSH_IN: starts at the speed the dive ended with (slope 4), then settles. */
+const PUSH_OUT = 'cubic-bezier(.25, 1, .75, .75)';
 /**
  * The page opened by a dive grows into view: its panels, already laid out, start
  * shrunk toward the dive point, blurred and invisible, and grow into place while
