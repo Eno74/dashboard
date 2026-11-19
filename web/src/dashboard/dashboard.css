@@ -242,6 +242,29 @@
   opacity: 1;
 }
 
+/* Edge handles span the whole side between the corner handles, unmarked.
+   The top edge has none: it would cover the widget's move handle. */
+.react-grid-item > .react-resizable-handle.react-resizable-handle-s {
+  left: 20px;
+  right: 20px;
+  width: auto;
+  height: 10px;
+  margin-left: 0;
+  transform: none;
+}
+.react-grid-item > .react-resizable-handle.react-resizable-handle-w,
+.react-grid-item > .react-resizable-handle.react-resizable-handle-e {
+  top: 20px;
+  bottom: 20px;
+  width: 10px;
+  height: auto;
+  margin-top: 0;
+  transform: none;
+}
+.react-grid-item > .react-resizable-handle:is(.react-resizable-handle-s, .react-resizable-handle-e, .react-resizable-handle-w)::after {
+  display: none;
+}
+
 .react-grid-item.react-grid-placeholder {
   background: transparent;
   border: 2px solid #ffffff;

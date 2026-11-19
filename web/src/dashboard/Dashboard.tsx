@@ -165,7 +165,7 @@ export function Dashboard() {
             rowHeight={ROW_HEIGHT}
             margin={MARGIN}
             dragConfig={{ enabled: editing, handle: '.widget-handle' }}
-            resizeConfig={{ enabled: editing, handles: ['nw', 'ne', 'sw', 'se'] }}
+            resizeConfig={{ enabled: editing, handles: ['nw', 'ne', 'sw', 'se', 's', 'e', 'w'] }}
             onDragStop={(items) => dashboard.setPositions(breakpoint, items)}
             onResizeStart={trackResize}
             onResize={trackResize}
