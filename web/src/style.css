@@ -1,6 +1,6 @@
 /* Card surface shared by dashboard widgets and stocks panels, so both screens match. */
 :root {
-  --card-bg: #000000cc;
+  --card-bg: #00000073;
   --card-border: #e4ecff25;
   --card-border-hover: #e4ecff45;
   --card-radius: 28px;

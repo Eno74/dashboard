@@ -25,28 +25,47 @@ const SEARCH_ARRIVE_MS = 560;
 const WIDGET_EASING = 'cubic-bezier(.33, 1, .68, 1)';
 /** Size at the search box; big enough to read as a small card rather than a speck. */
 const WIDGET_START_SCALE = .15;
-/** Camera push into a widget: same projection, time and curve as the start-screen portal. */
-const DIVE_MS = 950;
-const DIVE_SCALE = 5;
+/** Dashboard half of the stocks transition; with LAND_MS the whole trip takes 0.8 s (1 s at 1.25x speed). */
+const DIVE_MS = 400;
+const DIVE_SCALE = 1.8;
 /**
- * Dive and landing are one continuous camera push through the dashboard into the
- * page behind it: the dive speeds up (the dashboard rushes past and vanishes) and
- * the landing keeps that speed and slows to rest. A curve that eases out at the
- * dive's end would stop the camera at the hand-over and read as two moves.
+ * The whole stocks trip (dive then landing, either way) follows one logarithmic
+ * curve, ln(1 + kx') / ln(1 + k): fastest at the click and slowing the whole way, so
+ * the camera never pauses or speeds up again at the hand-over. A plain log still
+ * moves at its last frame and stops with a jolt; x' = 1 - (1 - x)^1.5 brings the
+ * speed to zero at the end. Each half plays its own part of that curve, rescaled
+ * to 0..1.
  */
-/** Moves at once (start slope 1) and still speeds up to slope 4 at the hand-over. */
-const PUSH_IN = 'cubic-bezier(.25, .25, .75, 0)';
-/** Time-reversed PUSH_IN: starts at the speed the dive ended with (slope 4), then settles. */
-const PUSH_OUT = 'cubic-bezier(.25, 1, .75, .75)';
+const LOG_K = 9;
+const LOG_SETTLE = 1.5;
+function logPart(from: number, to: number, steps = 24): string {
+  const f = (x: number) => Math.log1p(LOG_K * (1 - (1 - x) ** LOG_SETTLE)) / Math.log1p(LOG_K);
+  const points = Array.from({ length: steps + 1 }, (_, i) => {
+    const y = (f(from + (to - from) * (i / steps)) - f(from)) / (f(to) - f(from));
+    return y.toFixed(4);
+  });
+  return `linear(${points.join(', ')})`;
+}
+/** First half of the trip: the screen being left. */
+const LOG_FIRST = logPart(0, .5);
+/** Second half: the screen arriving, and the sky moving with it. */
+const LOG_SECOND = logPart(.5, 1);
+/**
+ * Leaving the stocks page: each half runs the whole curve, so the dashboard's big
+ * 5x-to-1x return starts fast and settles like the entrance instead of riding the
+ * curve's flat tail and stopping abruptly.
+ */
+const LOG_FULL = logPart(0, 1);
 /**
  * The page opened by a dive grows into view: its panels, already laid out, start
- * shrunk toward the dive point, blurred and invisible, and grow into place while
- * the sky behind them zooms further in and darkens (`.app-space-stocks`). Leaving
- * plays it backwards, shrinking the page away.
+ * shrunk toward the dive point and invisible, and grow into place while the sky
+ * behind them zooms further in and darkens (`.app-space-stocks`). Leaving plays it
+ * backwards, shrinking the page away. No blur: a filter is repainted every frame
+ * for each panel and made the transition stutter.
  */
-const LAND_MS = DIVE_MS;
+/** Second half of the trip. */
+const LAND_MS = 400;
 const LAND_SCALE = .75;
-const LAND_BLUR = 'blur(5px)';
 
 /** Transform of an element blown up `scale` times around the vanishing point. */
 function inFront(element: Element, point: { x: number; y: number }, scale: number): string {
@@ -266,7 +285,9 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
   const animations: Animation[] = [];
   const cancel = () => { for (const animation of animations) animation.cancel(); };
   signal.addEventListener('abort', cancel, { once: true });
+  let navigating = false;
   try {
+    paceSky(DIVE_MS, LOG_FIRST);
     for (const element of diveTargets(root)) {
       const c = centerOf(element);
       const dx = (c.x - x) * (DIVE_SCALE - 1);
@@ -275,20 +296,36 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
         { opacity: 1, offset: element === frame ? .7 : .45 },
         { transform: `translate(${dx}px, ${dy}px) scale(${DIVE_SCALE})`, opacity: 0 },
-      ], { duration: DIVE_MS, easing: PUSH_IN, fill: 'forwards' }));
+      ], { duration: DIVE_MS, easing: LOG_FIRST, fill: 'forwards' }));
     }
     await Promise.all(animations.map((animation) => animation.finished));
     if (!signal.aborted) {
       dive = { x, y, scrollY: window.scrollY, at: performance.now() };
+      navigating = true;
       location.hash = hash;
     }
   } catch {
     // Navigation cancels the transition, never redirects after unmount.
   } finally {
     signal.removeEventListener('abort', cancel);
-    root.classList.remove('portal-diving');
+    // Keep the sky at the deeper scale until the stocks route takes over.
+    if (!navigating) root.classList.remove('portal-diving');
     item?.classList.remove('portal-dive-target');
   }
+}
+
+/**
+ * Use the stocks transition's timing for the sky, then restore the start-screen defaults.
+ */
+function paceSky(ms: number, easing: string): void {
+  const sky = document.querySelector<HTMLElement>('.app-space');
+  if (!sky) return;
+  sky.style.setProperty('--sky-ms', `${ms}ms`);
+  sky.style.setProperty('--sky-ease', easing);
+  setTimeout(() => {
+    sky.style.removeProperty('--sky-ms');
+    sky.style.removeProperty('--sky-ease');
+  }, ms + 100);
 }
 
 /** The page opened by a dive comes in from in front of the camera and settles into place. */
@@ -301,9 +338,9 @@ export function useDiveArrival(root: RefObject<HTMLElement | null>): void {
     const animations: Animation[] = [];
     for (const panel of page.querySelectorAll<HTMLElement>('.stocks-panel')) {
       animations.push(panel.animate([
-        { transform: inFront(panel, origin, LAND_SCALE), opacity: 0, filter: LAND_BLUR },
-        { transform: 'translate(0, 0) scale(1)', opacity: 1, filter: 'blur(0px)' },
-      ], { duration: LAND_MS, easing: PUSH_OUT, fill: 'backwards' }));
+        { transform: inFront(panel, origin, LAND_SCALE), opacity: 0 },
+        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+      ], { duration: LAND_MS, easing: LOG_SECOND, fill: 'backwards' }));
     }
     let active = true;
     void Promise.all(animations.map((animation) => animation.finished.catch(() => {})))
@@ -332,14 +369,15 @@ export async function surfaceToDashboard(root: HTMLElement, signal: AbortSignal)
   try {
     for (const panel of panels) {
       animations.push(panel.animate([
-        { transform: 'translate(0, 0) scale(1)', opacity: 1, filter: 'blur(0px)' },
-        { transform: inFront(panel, vp, LAND_SCALE), opacity: 0, filter: LAND_BLUR },
-      ], { duration: LAND_MS, easing: PUSH_IN, fill: 'forwards' }));
+        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+        { transform: inFront(panel, vp, LAND_SCALE), opacity: 0 },
+      ], { duration: LAND_MS, easing: LOG_FULL, fill: 'forwards' }));
     }
     await Promise.all(animations.map((animation) => animation.finished));
     if (!signal.aborted) {
       surfacing = { x: vp.x, y: vp.y, scrollY: vp.scrollY, at: performance.now() };
       dive = null;
+      paceSky(DIVE_MS, LOG_FULL);
       location.hash = DASHBOARD_HASH;
     }
   } catch {
@@ -380,7 +418,7 @@ export function useDashboardSurface(container: RefObject<HTMLDivElement | null>,
         { transform: `translate(${dx}px, ${dy}px) scale(${DIVE_SCALE})`, opacity: 0 },
         { opacity: 1, offset: element === target ? .3 : .55 },
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      ], { duration: DIVE_MS, easing: PUSH_OUT, fill: 'backwards' }));
+      ], { duration: DIVE_MS, easing: LOG_FULL, fill: 'backwards' }));
     }
     let active = true;
     const clear = () => {

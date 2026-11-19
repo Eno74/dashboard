@@ -9,7 +9,7 @@
   will-change: transform;
   transform-origin: var(--portal-x, 50%) var(--portal-y, 50%);
   transform: scale(1.04) rotate(0deg);
-  transition: transform 950ms cubic-bezier(.7, 0, .2, 1.08);
+  transition: transform var(--sky-ms, 950ms) var(--sky-ease, cubic-bezier(.7, 0, .2, 1.08));
 }
 
 .app-space::after {
@@ -28,7 +28,7 @@
   z-index: 1;
   background: #000;
   opacity: 0;
-  transition: opacity 950ms cubic-bezier(.55, 0, .25, 1);
+  transition: opacity var(--sky-ms, 950ms) var(--sky-ease, cubic-bezier(.55, 0, .25, 1));
 }
 .app-space-deep,
 body:has(.start .search-expansion) .app-space {
@@ -40,8 +40,11 @@ body:has(.start .search-expansion) .app-space::before {
   opacity: .5;
 }
 /* One level deeper for the stocks page: 1.18x the dashboard sky, half its brightness again (50% → 25%). */
-.app-space-deep.app-space-stocks { transform: scale(1.487) rotate(-5deg); }
-.app-space-deep.app-space-stocks::before { opacity: .75; }
+/* Its pace (`--sky-ms`, `--sky-ease`) is set by paceSky in portalTransition.ts for each trip. */
+.app-space-deep.app-space-stocks,
+body:has(.dashboard.portal-diving) .app-space-deep { transform: scale(1.487) rotate(-5deg); }
+.app-space-deep.app-space-stocks::before,
+body:has(.dashboard.portal-diving) .app-space-deep::before { opacity: .75; }
 
 .search {
   position: relative;
@@ -141,7 +144,7 @@ body:has(.start .search-expansion) .app-space::before {
   /* Search is 20% narrower than its desktop width. */
   .search { width: min(80%, 21.76rem); }
   /* Avoid the camera's overshoot on small screens. */
-  .app-space { transition-timing-function: cubic-bezier(.7, 0, .2, 1); }
+  .app-space { transition-timing-function: var(--sky-ease, cubic-bezier(.7, 0, .2, 1)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

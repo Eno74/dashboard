@@ -100,7 +100,7 @@ function diveStage() {
   vi.stubGlobal('innerWidth', 1000);
   vi.stubGlobal('innerHeight', 800);
   vi.stubGlobal('location', { hash: '#/dashboard' });
-  vi.stubGlobal('document', { activeElement: null });
+  vi.stubGlobal('document', { activeElement: null, querySelector: () => null });
   vi.stubGlobal('HTMLElement', class {});
   return { keyframes, a: a as unknown as HTMLElement, page: page as unknown as HTMLElement, container };
 }
@@ -114,8 +114,8 @@ it('surfaces back into the widget the camera dived into', async () => {
   expect(location.hash).toBe('#/dashboard');
   stage.keyframes.clear();
   useDashboardSurface(stage.container as never, true);
-  expect(stage.keyframes.get('a')?.[0]?.[0]?.transform).toBe('translate(0px, 0px) scale(5)');
-  expect(stage.keyframes.get('b')?.[0]?.[0]?.transform).toBe('translate(1600px, 0px) scale(5)');
+  expect(stage.keyframes.get('a')?.[0]?.[0]?.transform).toBe('translate(0px, 0px) scale(1.8)');
+  expect(stage.keyframes.get('b')?.[0]?.[0]?.transform).toBe('translate(320px, 0px) scale(1.8)');
 });
 
 it('surfaces into the viewport centre without a dive after a reload', async () => {
