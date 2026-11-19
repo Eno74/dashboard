@@ -45,6 +45,9 @@ body:has(.start .search-expansion) .app-space::before {
 body:has(.dashboard.portal-diving) .app-space-deep { transform: scale(1.487) rotate(-5deg); }
 .app-space-deep.app-space-dive::before,
 body:has(.dashboard.portal-diving) .app-space-deep::before { opacity: .75; }
+/* Leaving such a page: the sky heads back to the dashboard depth from the click, not from the route change. */
+body:has(.portal-leaving) .app-space-deep.app-space-dive { transform: scale(1.26) rotate(-5deg); }
+body:has(.portal-leaving) .app-space-deep.app-space-dive::before { opacity: .5; }
 
 .search {
   position: relative;

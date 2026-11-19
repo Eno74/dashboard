@@ -128,24 +128,29 @@ it('hands the dived widget over to the page and back through a copy', async () =
   const { diveIntoWidget, surfaceToDashboard, useDashboardSurface } = await import('./portalTransition.ts');
   await diveIntoWidget(stage.a, '#/stocks', new AbortController().signal);
   expect(location.hash).toBe('#/stocks');
-  // The dived widget never fades; its copy keeps flying toward the camera and fades over the page.
-  expect(stage.keyframes.get('a')?.[0]?.some((frame) => 'opacity' in frame)).toBe(false);
-  expect(stage.keyframes.get('ghost')?.[0]).toEqual([
-    { transform: 'scale(1.8)', opacity: 1 },
-    { transform: 'scale(2.4)', opacity: 0 },
+  // The dived widget is hidden from the start; its copy flies the whole trip in one animation and fades over the page.
+  expect(stage.keyframes.get('a')?.[0]).toEqual([{ opacity: 0 }, { opacity: 0 }]);
+  const trip = stage.keyframes.get('ghost')?.[0];
+  expect(trip?.map(({ transform, opacity }) => [transform, opacity])).toEqual([
+    ['scale(1)', 1],
+    ['scale(1.8)', 1],
+    ['scale(2.4)', 0],
   ]);
+  // The route changes halfway through the trip's time, where its eased progress is well past half.
+  expect(Number(trip?.[1]?.offset)).toBeGreaterThan(.5);
   await surfaceToDashboard(stage.page, '.stocks-panel', new AbortController().signal);
   expect(location.hash).toBe('#/dashboard');
-  expect(stage.keyframes.get('ghost')?.[1]).toEqual([
-    { transform: 'scale(2.4)', opacity: 0 },
-    { transform: 'scale(1.8)', opacity: 1 },
+  // The copy flies back the whole trip in one animation, landing on the widget at its resting size.
+  expect(stage.keyframes.get('ghost')?.[1]?.map(({ transform, opacity }) => [transform, opacity])).toEqual([
+    ['scale(2.4)', 0],
+    ['scale(1.8)', 1],
+    ['scale(1)', 1],
   ]);
   stage.keyframes.clear();
   useDashboardSurface(stage.container as never, true);
   expect(stage.scrollTo).toHaveBeenCalledWith(0, 120);
-  // The remounted widget starts opaque where the copy ended, and the copy goes.
-  expect(stage.keyframes.get('a')?.[0]?.[0]).toEqual({ transform: 'translate(0, 0) scale(1.8)' });
-  expect(stage.ghost.remove).toHaveBeenCalled();
+  // The remounted widget stays hidden under the copy until it lands; the others fly back in.
+  expect(stage.keyframes.get('a')?.[0]).toEqual([{ opacity: 0 }, { opacity: 0 }]);
   expect(stage.keyframes.get('b')?.[0]?.[0]?.transform).toBe('translate(320px, 0px) scale(1.8)');
 });
 

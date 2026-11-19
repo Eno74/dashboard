@@ -38,8 +38,11 @@ const DIVE_SCALE = 1.8;
  */
 const LOG_K = 9;
 const LOG_SETTLE = 1.5;
+function logCurve(x: number): number {
+  return Math.log1p(LOG_K * (1 - (1 - x) ** LOG_SETTLE)) / Math.log1p(LOG_K);
+}
 function logPart(from: number, to: number, steps = 24): string {
-  const f = (x: number) => Math.log1p(LOG_K * (1 - (1 - x) ** LOG_SETTLE)) / Math.log1p(LOG_K);
+  const f = logCurve;
   const points = Array.from({ length: steps + 1 }, (_, i) => {
     const y = (f(from + (to - from) * (i / steps)) - f(from)) / (f(to) - f(from));
     return y.toFixed(4);
@@ -50,11 +53,7 @@ function logPart(from: number, to: number, steps = 24): string {
 const LOG_FIRST = logPart(0, .5);
 /** Second half: the screen arriving, and the sky moving with it. */
 const LOG_SECOND = logPart(.5, 1);
-/**
- * Leaving a dived-into page: each half runs the whole curve, so the dashboard's big
- * 5x-to-1x return starts fast and settles like the entrance instead of riding the
- * curve's flat tail and stopping abruptly.
- */
+/** The whole trip, either way: the dived widget's copy and the sky play it as one animation each. */
 const LOG_FULL = logPart(0, 1);
 /**
  * The page opened by a dive grows into view: its panels, already laid out, start
@@ -66,6 +65,10 @@ const LOG_FULL = logPart(0, 1);
 /** Second half of the trip. */
 const LAND_MS = 400;
 const LAND_SCALE = .75;
+/** The whole dive trip, played by the dived widget's copy and the sky as one animation each. */
+const TRIP_MS = DIVE_MS + LAND_MS;
+/** Eased progress of the trip at the route change (DIVE_MS in), where the dashboard half ends. */
+const TRIP_SPLIT = logCurve(DIVE_MS / TRIP_MS);
 
 /** Transform of an element blown up `scale` times around the vanishing point. */
 function inFront(element: Element, point: { x: number; y: number }, scale: number): string {
@@ -320,18 +323,35 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
   root.classList.add('portal-diving');
   item?.classList.add('portal-dive-target');
   const animations: Animation[] = [];
-  const cancel = () => { for (const animation of animations) animation.cancel(); };
+  // The dived widget is replaced by its copy from the first frame. The copy flies the whole trip in one
+  // compositor animation, so the route change and the page's first render cannot pause it halfway.
+  const ghost = makeGhost(frame, bounds);
+  document.body.append(ghost);
+  const handoff = ghost.animate([
+    { transform: 'scale(1)', opacity: 1 },
+    { transform: `scale(${DIVE_SCALE})`, opacity: 1, offset: TRIP_SPLIT },
+    { transform: `scale(${GHOST_SCALE})`, opacity: 0 },
+  ], { duration: TRIP_MS, easing: LOG_FULL, fill: 'forwards' });
+  // Leaving before the hand-off ends reuses the copy for the way back; keep it then.
+  void handoff.finished.catch(() => {}).then(() => {
+    handoff.cancel();
+    if (ghost.getAnimations().length === 0) ghost.remove();
+  });
+  const cancel = () => {
+    for (const animation of animations) animation.cancel();
+    handoff.cancel();
+  };
   signal.addEventListener('abort', cancel, { once: true });
   let navigating = false;
   try {
-    paceSky(DIVE_MS, LOG_FIRST);
+    paceSky(TRIP_MS, LOG_FULL);
     for (const element of diveTargets(root)) {
       const c = centerOf(element);
       const dx = (c.x - x) * (DIVE_SCALE - 1);
       const dy = (c.y - y) * (DIVE_SCALE - 1);
       animations.push(element.animate(element === frame ? [
-        { transform: 'translate(0, 0) scale(1)' },
-        { transform: `translate(0, 0) scale(${DIVE_SCALE})` },
+        { opacity: 0 },
+        { opacity: 0 },
       ] : [
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
         { opacity: 1, offset: .45 },
@@ -340,20 +360,8 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
     }
     await Promise.all(animations.map((animation) => animation.finished));
     if (!signal.aborted) {
-      const ghost = makeGhost(frame, bounds);
       const origin = { hash, x, y, scrollY: window.scrollY, at: performance.now(), ghost };
       dive = origin;
-      // Not tied to `signal`: the dashboard unmounts right below, and the copy must outlive it.
-      document.body.append(ghost);
-      const handoff = ghost.animate([
-        { transform: `scale(${DIVE_SCALE})`, opacity: 1 },
-        { transform: `scale(${GHOST_SCALE})`, opacity: 0 },
-      ], { duration: LAND_MS, easing: LOG_SECOND, fill: 'forwards' });
-      // Leaving before the hand-off ends reuses the copy for the way back; keep it then.
-      void handoff.finished.catch(() => {}).then(() => {
-        handoff.cancel();
-        if (ghost.getAnimations().length === 0) ghost.remove();
-      });
       const clearOnDeparture = (event: HashChangeEvent) => {
         if (new URL(event.oldURL).hash !== hash) return;
         if (dive === origin) dive = null;
@@ -368,7 +376,11 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
   } finally {
     signal.removeEventListener('abort', cancel);
     // Keep the sky at the deeper scale until the page route takes over.
-    if (!navigating) root.classList.remove('portal-diving');
+    if (!navigating) {
+      root.classList.remove('portal-diving');
+      handoff.cancel();
+      ghost.remove();
+    }
     item?.classList.remove('portal-dive-target');
   }
 }
@@ -396,14 +408,19 @@ export function useDiveArrival(root: RefObject<HTMLElement | null>, panels: stri
     const origin = currentDive();
     const page = root.current;
     // No dive into this page (reload, direct link, another page's dive): it just appears.
-    if (!page || origin === null || performance.now() - origin.at > 2500 || reducedMotion()) return;
+    if (!page || origin === null || reducedMotion()) return;
+    // The first render may take a while; join the trip where the widget's copy and the sky already are.
+    const elapsed = performance.now() - origin.at;
+    if (elapsed >= LAND_MS) return;
     page.classList.add('portal-arriving');
     const animations: Animation[] = [];
     for (const panel of page.querySelectorAll<HTMLElement>(panels)) {
-      animations.push(panel.animate([
+      const animation = panel.animate([
         { transform: inFront(panel, origin, LAND_SCALE), opacity: 0 },
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      ], { duration: LAND_MS, easing: LOG_SECOND, fill: 'backwards' }));
+      ], { duration: LAND_MS, easing: LOG_SECOND, fill: 'backwards' });
+      animation.currentTime = elapsed;
+      animations.push(animation);
     }
     let active = true;
     void Promise.all(animations.map((animation) => animation.finished.catch(() => {})))
@@ -428,8 +445,26 @@ export async function surfaceToDashboard(root: HTMLElement, panels: string, sign
   const ghost = origin?.ghost ?? null;
   const blocks = Array.from(root.querySelectorAll<HTMLElement>(panels));
   const animations: Animation[] = [];
+  // The dive backwards, as one trip: the sky and the widget's copy each run the whole way from here,
+  // so the route change and the dashboard's first render cannot pause them halfway.
   root.classList.add('portal-leaving');
-  const cancel = () => { for (const animation of animations) animation.cancel(); };
+  paceSky(TRIP_MS, LOG_FULL);
+  let handback: Animation | null = null;
+  if (ghost) {
+    document.body.append(ghost);
+    const back = ghost.animate([
+      { transform: `scale(${GHOST_SCALE})`, opacity: 0 },
+      { transform: `scale(${DIVE_SCALE})`, opacity: 1, offset: TRIP_SPLIT },
+      { transform: 'scale(1)', opacity: 1 },
+    ], { duration: TRIP_MS, easing: LOG_FULL, fill: 'forwards' });
+    handback = back;
+    // The remounted widget shows itself exactly when the copy lands on it.
+    void back.finished.catch(() => {}).then(() => { back.cancel(); ghost.remove(); });
+  }
+  const cancel = () => {
+    for (const animation of animations) animation.cancel();
+    handback?.cancel();
+  };
   signal.addEventListener('abort', cancel, { once: true });
   let navigating = false;
   try {
@@ -437,31 +472,25 @@ export async function surfaceToDashboard(root: HTMLElement, panels: string, sign
       animations.push(panel.animate([
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
         { transform: inFront(panel, vp, LAND_SCALE), opacity: 0 },
-      ], { duration: LAND_MS, easing: LOG_FULL, fill: 'forwards' }));
-    }
-    if (ghost) {
-      document.body.append(ghost);
-      animations.push(ghost.animate([
-        { transform: `scale(${GHOST_SCALE})`, opacity: 0 },
-        { transform: `scale(${DIVE_SCALE})`, opacity: 1 },
-      ], { duration: LAND_MS, easing: LOG_FULL, fill: 'forwards' }));
+      ], { duration: LAND_MS, easing: LOG_FIRST, fill: 'forwards' }));
     }
     await Promise.all(animations.map((animation) => animation.finished));
     if (!signal.aborted && location.hash === hash) {
       surfacing = { x: vp.x, y: vp.y, scrollY: vp.scrollY, at: performance.now(), ghost };
       dive = null;
       navigating = true;
-      // The remounted widget takes over from the copy; drop it even if that never happens.
-      if (ghost) setTimeout(() => ghost.remove(), 2500);
-      paceSky(DIVE_MS, LOG_FULL);
       location.hash = DASHBOARD_HASH;
     }
   } catch {
     // Navigation cancels the transition, never redirects after unmount.
   } finally {
     signal.removeEventListener('abort', cancel);
-    if (!navigating) ghost?.remove();
-    root.classList.remove('portal-leaving');
+    // While navigating, keep the sky heading for the dashboard until the route takes over.
+    if (!navigating) {
+      handback?.cancel();
+      ghost?.remove();
+      root.classList.remove('portal-leaving');
+    }
   }
 }
 
@@ -469,11 +498,17 @@ export async function surfaceToDashboard(root: HTMLElement, panels: string, sign
 export function useDashboardSurface(container: RefObject<HTMLDivElement | null>, mounted: boolean): void {
   useLayoutEffect(() => {
     const point = surfacing;
-    if (!mounted || point === null || performance.now() - point.at > 2500 || reducedMotion()) return;
+    if (!mounted || point === null || reducedMotion()) return;
     const root = container.current?.closest<HTMLElement>('.dashboard');
     if (!root) return;
     // The remounted dashboard starts at the top; put the dived widget back under the vanishing point.
     window.scrollTo(0, point.scrollY);
+    // The first render may take a while; join the trip where the copy and the sky already are.
+    const elapsed = performance.now() - point.at;
+    if (elapsed >= DIVE_MS) {
+      surfacing = null;
+      return;
+    }
     const frames = Array.from(root.querySelectorAll<HTMLElement>('.widget-frame'));
     let target: HTMLElement | null = null;
     let best = Number.POSITIVE_INFINITY;
@@ -491,18 +526,19 @@ export function useDashboardSurface(container: RefObject<HTMLDivElement | null>,
       const c = centerOf(element);
       const dx = (c.x - x) * (DIVE_SCALE - 1);
       const dy = (c.y - y) * (DIVE_SCALE - 1);
-      // With the copy in place the widget is already in view: it starts opaque where the copy is.
+      // With the copy flying in, the widget stays hidden until the copy lands on it.
       const handsOver = element === target && point.ghost !== null;
-      animations.push(element.animate(handsOver ? [
-        { transform: `translate(0, 0) scale(${DIVE_SCALE})` },
-        { transform: 'translate(0, 0) scale(1)' },
+      const animation = element.animate(handsOver ? [
+        { opacity: 0 },
+        { opacity: 0 },
       ] : [
         { transform: `translate(${dx}px, ${dy}px) scale(${DIVE_SCALE})`, opacity: 0 },
         { opacity: 1, offset: element === target ? .3 : .55 },
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      ], { duration: DIVE_MS, easing: LOG_FULL, fill: 'backwards' }));
+      ], { duration: DIVE_MS, easing: LOG_SECOND, fill: 'backwards' });
+      animation.currentTime = elapsed;
+      animations.push(animation);
     }
-    point.ghost?.remove();
     let active = true;
     const clear = () => {
       root.classList.remove('portal-surfacing');
