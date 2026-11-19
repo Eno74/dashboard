@@ -147,6 +147,7 @@ func (it *deveventItem) hackathon() (Hackathon, bool) {
 		URL:    it.url,
 		Host:   it.host,
 		Places: []HackathonPlace{},
+		Fields: hackathonOnlyFields(),
 		Tags:   []string{},
 	}
 	contest := false

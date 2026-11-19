@@ -2,7 +2,7 @@
 // carry only a fixed description and the HTTP status; the response body is
 // never read into an error or a log.
 import { isRecord } from './guards.ts';
-import { HACKATHON_SOURCES } from './hackathons.ts';
+import { CONTEST_FIELDS, HACKATHON_SOURCES } from './hackathons.ts';
 import type {
   Account,
   CalendarEvent,
@@ -12,6 +12,7 @@ import type {
   DormMenu,
   EconomyIndicator,
   DormMenuDay,
+  ContestField,
   Hackathon,
   HackathonList,
   HackathonPlace,
@@ -734,6 +735,10 @@ export function isHackathonSource(value: unknown): value is HackathonSource {
   return (HACKATHON_SOURCES as readonly unknown[]).includes(value);
 }
 
+export function isContestField(value: unknown): value is ContestField {
+  return (CONTEST_FIELDS as readonly unknown[]).includes(value);
+}
+
 function isHackathonPlace(v: unknown): v is HackathonPlace {
   return isRecord(v) && typeof v.country === 'string' && (v.country === '' || /^[A-Z]{2}$/.test(v.country)) &&
     typeof v.region === 'string' && typeof v.label === 'string';
@@ -745,6 +750,7 @@ function isHackathon(v: unknown): v is Hackathon {
     typeof v.online === 'boolean' && Array.isArray(v.places) && v.places.every(isHackathonPlace) &&
     (typeof v.free === 'boolean' || v.free === null) &&
     isStringArray(v.tags) && typeof v.prize === 'string' &&
+    Array.isArray(v.fields) && v.fields.length > 0 && v.fields.every(isContestField) &&
     (v.periodKind === 'apply' || v.periodKind === 'event' || v.periodKind === 'submission') &&
     (typeof v.start === 'string' || v.start === null) && typeof v.end === 'string';
 }
@@ -761,9 +767,9 @@ export async function getHackathons(): Promise<HackathonList> {
   const body = await readJson(response);
   if (!isHackathonList(body)) throw new Error(BAD_SHAPE);
   return {
-    items: body.items.map(({ id, source, title, url, host, online, places, free, tags, prize, periodKind, start, end }) =>
+    items: body.items.map(({ id, source, title, url, host, online, places, free, tags, prize, periodKind, fields, start, end }) =>
       ({ id, source, title, url, host, online, places: places.map(({ country, region, label }) => ({ country, region, label })),
-        free, tags, prize, periodKind, start, end })),
+        free, tags, prize, periodKind, fields: [...fields], start, end })),
     failed: body.failed,
   };
 }

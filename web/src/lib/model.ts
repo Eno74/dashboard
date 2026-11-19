@@ -99,12 +99,14 @@ export interface Settings {
 }
 
 /**
- * An item passes when its source is not hidden, it is free or `freeOnly` is off, and it is
- * online while `online` is on, offline with no place of a known country, or has a place
- * matching one of `places`. Sources are stored as hidden so newly added ones show up.
+ * An item passes when its source is not hidden, at least one of its fields is not hidden,
+ * it is free or `freeOnly` is off, and it is online while `online` is on, offline with no
+ * place of a known country, or has a place matching one of `places`. Sources and fields
+ * are stored as hidden so newly added ones show up.
  */
 export interface HackathonFilter {
   hiddenSources: HackathonSource[];
+  hiddenFields: ContestField[];
   online: boolean;
   /**
    * Picked places: a country code (`'KR'`, every region of it, including places whose
@@ -351,9 +353,16 @@ export type HackathonSource = 'devevent' | 'devpost' | 'devfolio' | 'unstop' | '
 /** What `start`..`end` spans: registration, the event itself, or the submission window. */
 export type HackathonPeriodKind = 'apply' | 'event' | 'submission';
 
-/** One open or upcoming hackathon or contest gathered by the server; read-only. */
+/**
+ * Contest field. 'hackathon': hackathons and other development contests; 'it': IT·SW·game
+ * contests that are not hackathons; 'science': science·engineering·data·AI; 'idea': planning·
+ * idea·startup·marketing; 'design': design·video·photo·art·character; 'etc': everything else.
+ */
+export type ContestField = 'hackathon' | 'it' | 'science' | 'idea' | 'design' | 'etc';
+
+/** One open or upcoming contest (hackathons included) gathered by the server; read-only. */
 export interface Hackathon {
-  /** `devevent:<url>` or `devpost:<numeric id>`; unique within a list. */
+  /** `<source>:<upstream id or url>`; unique within a list. */
   id: string;
   source: HackathonSource;
   title: string;
@@ -371,6 +380,8 @@ export interface Hackathon {
   /** Prize as plain text, e.g. '$100,000'; '' when none is given. */
   prize: string;
   periodKind: HackathonPeriodKind;
+  /** One or more fields, never empty; hackathon-only sources give ['hackathon']. */
+  fields: ContestField[];
   /** `YYYY-MM-DD` when the source gives no time, otherwise RFC 3339 with +09:00. */
   start: string | null;
   /** Same format as `start`; a date-only end lasts until 24:00 Asia/Seoul of that day. */

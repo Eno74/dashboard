@@ -5,7 +5,7 @@ import { type Route, useRoute } from './lib/route.ts';
 import { StartScreen } from './start/StartScreen.tsx';
 import { StocksPage } from './stocks/StocksPage.tsx';
 
-const TITLES = { start: '시작화면', dashboard: '대시보드', stocks: '주식', hackathons: '해커톤' } as const;
+const TITLES = { start: '시작화면', dashboard: '대시보드', stocks: '주식', hackathons: '공모전' } as const;
 
 function view(route: Route) {
   switch (route) {

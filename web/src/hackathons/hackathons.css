@@ -1,4 +1,4 @@
-/* Hackathons page: the same surfaces as dashboard widgets, without backdrop filtering. */
+/* Contests page: the same surfaces as dashboard widgets, without backdrop filtering. */
 .hackathons {
   --widget-accent: #f2b37a;
   position: relative;
@@ -94,6 +94,7 @@
 .hackathons-card h2 a:hover { color: var(--widget-accent); }
 .hackathons-card-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem; }
 .hackathons-source { font-size: .75rem; color: #a7b4cc; }
+.hackathons-fields { color: #d5dcea; }
 .hackathons-deadline { font-size: .8rem; color: var(--widget-accent); }
 .hackathons-host, .hackathons-location { font-size: .85rem; color: #c8d4ee; }
 .hackathons-tags { display: flex; flex-wrap: wrap; gap: .3rem; list-style: none; margin: 0; padding: 0; }

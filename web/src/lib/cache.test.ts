@@ -384,7 +384,7 @@ describe('settings', () => {
 
   it('defaults the hackathon filter to every source, online and the capital area', () => {
     expect(settings.get().hackathonFilter).toEqual({
-      hiddenSources: [], online: true, places: ['KR:서울', 'KR:경기', 'KR:인천'], freeOnly: false,
+      hiddenSources: [], hiddenFields: [], online: true, places: ['KR:서울', 'KR:경기', 'KR:인천'], freeOnly: false,
     });
   });
 
@@ -408,7 +408,19 @@ describe('settings', () => {
         places: ['KR:부산', 'US', 'US:California', '', 'kr', 'KR:', 'KOR', '서울', 7, null, 'KR:부산'], freeOnly: true,
       },
     }));
-    expect(settings.get().hackathonFilter).toEqual({ hiddenSources: ['mlh', 'devpost'], online: false, places: ['KR:부산', 'US', 'US:California'], freeOnly: true });
+    expect(settings.get().hackathonFilter).toEqual({ hiddenSources: ['mlh', 'devpost'], hiddenFields: [], online: false, places: ['KR:부산', 'US', 'US:California'], freeOnly: true });
+  });
+
+  it('drops unknown and repeated hidden fields', () => {
+    localStorage.setItem(settings.key, JSON.stringify({
+      weatherLocation: null,
+      hackathonFilter: { hiddenSources: [], hiddenFields: ['design', 'sports', 'design', 3, 'it'], online: true, places: [], freeOnly: false },
+    }));
+    expect(settings.get().hackathonFilter.hiddenFields).toEqual(['design', 'it']);
+    localStorage.setItem(settings.key, JSON.stringify({
+      weatherLocation: null, hackathonFilter: { hiddenSources: [], hiddenFields: 'it', online: true, places: [], freeOnly: false },
+    }));
+    expect(settings.get().hackathonFilter.hiddenFields).toEqual([]);
   });
 
   it('migrates old Korean region names and drops other names', () => {
@@ -416,7 +428,7 @@ describe('settings', () => {
       weatherLocation: null,
       hackathonFilter: { hiddenSources: [], online: true, regions: ['부산', '서울', 'India', '', 7, '부산', '서울시'], freeOnly: false },
     }));
-    expect(settings.get().hackathonFilter).toEqual({ hiddenSources: [], online: true, places: ['KR:부산', 'KR:서울'], freeOnly: false });
+    expect(settings.get().hackathonFilter).toEqual({ hiddenSources: [], hiddenFields: [], online: true, places: ['KR:부산', 'KR:서울'], freeOnly: false });
   });
 
   it('prefers places over old regions when both are stored', () => {
@@ -433,13 +445,14 @@ describe('settings', () => {
       localStorage.setItem(settings.key, JSON.stringify({
         weatherLocation: null, hackathonFilter: { sources, online: true, regions: [], freeOnly: false },
       }));
-      expect(settings.get().hackathonFilter).toEqual({ hiddenSources, online: true, places: [], freeOnly: false });
+      expect(settings.get().hackathonFilter).toEqual({ hiddenSources, hiddenFields: [], online: true, places: [], freeOnly: false });
     }
   });
 
   it('keeps an all-hidden source and empty place pick', () => {
     const hackathonFilter: HackathonFilter = {
-      hiddenSources: ['devevent', 'devpost', 'devfolio', 'unstop', 'mlh', 'contestkorea', 'linkareer'], online: true, places: [], freeOnly: false,
+      hiddenSources: ['devevent', 'devpost', 'devfolio', 'unstop', 'mlh', 'contestkorea', 'linkareer'],
+      hiddenFields: ['hackathon', 'it', 'science', 'idea', 'design', 'etc'], online: true, places: [], freeOnly: false,
     };
     expect(updateSettings({ hackathonFilter })).toBe(true);
     expect(settings.get().hackathonFilter).toEqual(hackathonFilter);
@@ -461,7 +474,7 @@ describe('hackathons cache', () => {
 
   const hackathon = {
     id: 'devevent:https://example.org/contest', source: 'devevent', title: '해커톤', url: 'https://example.org/contest', host: '',
-    online: false, free: true, tags: [], prize: '', periodKind: 'apply', start: null, end: '2026-11-22',
+    online: false, free: true, tags: [], prize: '', periodKind: 'apply', fields: ['hackathon'], start: null, end: '2026-11-22',
   };
 
   it('keeps a stored listing in the current shape', () => {
@@ -471,7 +484,10 @@ describe('hackathons cache', () => {
   });
 
   it('treats a stored listing of an older item shape as uncollected', () => {
-    for (const items of [[{ ...hackathon, locations: ['서울 강남구'] }], [{ ...hackathon, places: [{ country: 'Korea', region: '', label: '' }] }]]) {
+    const gangnam = [{ country: 'KR', region: '서울', label: '서울 강남구' }];
+    for (const items of [[{ ...hackathon, locations: ['서울 강남구'] }], [{ ...hackathon, places: [{ country: 'Korea', region: '', label: '' }] }],
+      [{ ...hackathon, places: gangnam, fields: undefined }], [{ ...hackathon, places: gangnam, fields: [] }],
+      [{ ...hackathon, places: gangnam, fields: ['sports'] }]]) {
       localStorage.setItem(caches.hackathons.key, JSON.stringify({ data: { items, failed: [] }, fetchedAt: 1, error: null }));
       expect(caches.hackathons.get()).toEqual({ data: null, fetchedAt: null, error: null });
     }

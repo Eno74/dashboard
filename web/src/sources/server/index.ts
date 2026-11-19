@@ -23,6 +23,7 @@ import {
   isSemester,
 } from '../../lib/api.ts';
 import { caches, getMealsCache, getTimetableCache, layoutStoreFor, refreshCache } from '../../lib/cache.ts';
+import { keepFailedSources } from '../../lib/hackathons.ts';
 import type { Dorm } from '../../lib/model.ts';
 import { activeRefreshOptions, isRefreshTargetActive, type RefreshOptions } from '../../lib/refresh.ts';
 import { activeAccount } from '../../lib/session.ts';
@@ -108,8 +109,12 @@ export function refreshEconomy(): Promise<boolean> {
   return refreshCache(caches.economy, getEconomyIndicators);
 }
 
+/** A failed source the server has nothing for keeps its previously cached, still-open items. */
 export function refreshHackathons(): Promise<boolean> {
-  return refreshCache(caches.hackathons, getHackathons);
+  return refreshCache(caches.hackathons, async () => {
+    const next = await getHackathons();
+    return keepFailedSources(caches.hackathons.get().data, next, Date.now());
+  });
 }
 
 /** Refresh of everything the server owns. Independent: one failure does not affect the rest. */

@@ -2,17 +2,20 @@ import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'r
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
 import { caches, settings, updateSettings } from '../lib/cache.ts';
 import {
-  countryName, filterHackathons, HACKATHON_PERIOD_NAMES, HACKATHON_SOURCE_NAMES, HACKATHON_SOURCES,
-  hackathonCountries, hackathonDeadlineLabel, hackathonEndMs, hackathonPeriodText,
+  CONTEST_FIELD_NAMES, CONTEST_FIELDS, contestFieldCounts, countryName, filterHackathons, HACKATHON_PERIOD_NAMES,
+  HACKATHON_SOURCE_NAMES, HACKATHON_SOURCES, hackathonCountries, hackathonDeadlineLabel, hackathonEndMs,
+  hackathonPeriodText, matchesFields,
 } from '../lib/hackathons.ts';
-import type { HackathonFilter } from '../lib/model.ts';
+import type { Hackathon, HackathonFilter } from '../lib/model.ts';
 import { surfaceToDashboard, useDiveArrival } from '../lib/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useCached, useStore } from '../lib/useCached.ts';
+import { useNow } from '../lib/useNow.ts';
 import { CacheStatus, formatTime, RefreshButton } from '../widgets/CacheStatus.tsx';
 
 const PANELS = '.hackathons-panel';
+const NO_ITEMS: Hackathon[] = [];
 
 export function HackathonsPage() {
   const { session, account } = useActiveAccount();
@@ -21,14 +24,13 @@ export function HackathonsPage() {
   const { hackathonFilter: filter } = useStore(settings);
   const [search, setSearch] = useState('');
   const [saveFailed, setSaveFailed] = useState(false);
-  const [now, setNow] = useState(Date.now);
+  const now = useNow(cached.data?.items ?? NO_ITEMS);
   const [expanded, setExpanded] = useState<string | null>('KR');
 
   useEffect(() => {
     const stop = trackRefreshTarget('hackathons', {});
     void requestRefresh('hackathons');
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => { stop(); clearInterval(timer); };
+    return stop;
   }, []);
 
   // Restore the top before the arrival measures this page's panels.
@@ -67,9 +69,11 @@ export function HackathonsPage() {
       : [...filter.places.filter((p) => p !== country), key] });
   }
 
-  // Counts follow the other filters, not the place pick itself.
-  const countries = hackathonCountries((cached.data?.items ?? []).filter((item) => hackathonEndMs(item) > now &&
-    !filter.hiddenSources.includes(item.source) && (!filter.freeOnly || item.free !== false)), filter.places);
+  // Counts follow the other filters, not the pick they count for.
+  const live = (cached.data?.items ?? []).filter((item) => hackathonEndMs(item) > now &&
+    !filter.hiddenSources.includes(item.source) && (!filter.freeOnly || item.free !== false));
+  const fieldCounts = contestFieldCounts(live);
+  const countries = hackathonCountries(live.filter((item) => matchesFields(item, filter.hiddenFields)), filter.places);
   const open = countries.find((c) => c.country === expanded);
   const query = search.trim().toLocaleLowerCase('ko-KR');
   const items = filterHackathons(cached.data?.items ?? [], filter, now).filter((item) =>
@@ -79,8 +83,8 @@ export function HackathonsPage() {
     <main className="hackathons" ref={root}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: double-click is a mouse shortcut for the back button */}
       <header className="hackathons-bar hackathons-panel" onDoubleClick={onBarDoubleClick}>
-        <h1>해커톤</h1>
-        <span className="hackathons-sub">해커톤 · 개발 대회</span>
+        <h1>공모전</h1>
+        <span className="hackathons-sub">해커톤 포함</span>
         <button type="button" className="pill pill-quiet hackathons-bar-exit" aria-label="대시보드로 돌아가기"
           title="대시보드로 돌아가기" onClick={back}>
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -93,7 +97,18 @@ export function HackathonsPage() {
         <div className="hackathons-panel hackathons-login"><LoginPanel session={session} /></div>
       ) : (
         <>
-          <section className="hackathons-panel hackathons-filters" aria-label="해커톤 필터">
+          <section className="hackathons-panel hackathons-filters" aria-label="공모전 필터">
+            <fieldset>
+              <legend>분야</legend>
+              <div className="hackathons-chips">
+                {CONTEST_FIELDS.map((field) => (
+                  <button key={field} type="button" className="hackathons-chip" aria-pressed={!filter.hiddenFields.includes(field)}
+                    onClick={() => changeFilter({ hiddenFields: filter.hiddenFields.includes(field) ? filter.hiddenFields.filter((f) => f !== field) : [...filter.hiddenFields, field] })}>
+                    {CONTEST_FIELD_NAMES[field]}<span className="hackathons-chip-count">{fieldCounts[field]}</span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
             <fieldset>
               <legend>출처</legend>
               <div className="hackathons-chips">
@@ -152,19 +167,20 @@ export function HackathonsPage() {
               {cached.fetchedAt !== null && <span className="hackathons-sub">마지막 갱신 {formatTime(cached.fetchedAt)}</span>}
               <RefreshButton onRefresh={() => requestRefresh('hackathons')} />
             </div>
-            <CacheStatus cached={cached} label="해커톤" />
+            <CacheStatus cached={cached} label="공모전" />
             {(cached.data?.failed.length ?? 0) > 0 && (
               <p className="hackathons-notice" role="status">{cached.data?.failed.map((source) => HACKATHON_SOURCE_NAMES[source]).join(' · ')} 갱신 실패 — 이전에 가져온 자료가 있으면 표시합니다.</p>
             )}
             <p className="hackathons-sub">참가 자격과 정확한 마감 시각은 주최 측 안내를 확인하세요. 시각이 없는 날짜는 서울 기준입니다.</p>
             {cached.data === null && cached.error === null && <p>아직 자료를 가져오지 않았습니다.</p>}
-            {cached.data !== null && items.length === 0 && <p>필터에 맞는 해커톤이 없습니다</p>}
+            {cached.data !== null && items.length === 0 && <p>필터에 맞는 공모전이 없습니다</p>}
           </section>
           <div className="hackathons-cards">
             {items.map((item) => (
               <article className="hackathons-panel hackathons-card" key={item.id}>
                 <div className="hackathons-card-top">
-                  <span className="hackathons-source">{HACKATHON_SOURCE_NAMES[item.source]}</span>
+                  <span className="hackathons-source">{HACKATHON_SOURCE_NAMES[item.source]}
+                    <span className="hackathons-fields"> · {item.fields.map((f) => CONTEST_FIELD_NAMES[f]).join(' · ')}</span></span>
                   <span className="hackathons-deadline">{hackathonDeadlineLabel(item, now)}</span>
                 </div>
                 <h2><a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a></h2>

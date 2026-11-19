@@ -51,7 +51,7 @@ export const widgetDefinitions: readonly WidgetDefinition[] = [
   { type: 'stocks', title: '주식', component: StocksWidget, defaultSize: { w: 4, h: 7 }, minSize: { w: 3, h: 4 } },
   { type: 'crypto', title: '코인', component: CryptoWidget, defaultSize: { w: 4, h: 5 }, minSize: { w: 3, h: 3 } },
   { type: 'economy', title: '경제 지표', component: EconomyWidget, defaultSize: { w: 4, h: 5 }, minSize: { w: 3, h: 3 } },
-  { type: 'hackathons', title: '해커톤', component: HackathonsWidget, defaultSize: { w: 4, h: 5 }, minSize: { w: 3, h: 3 } },
+  { type: 'hackathons', title: '공모전', component: HackathonsWidget, defaultSize: { w: 4, h: 5 }, minSize: { w: 3, h: 3 } },
 ];
 
 /** Removed widget kinds. Saved instances are dropped instead of shown as unsupported. */

@@ -213,6 +213,7 @@ func (e mlhEvent) hackathon(base string, now time.Time) (Hackathon, bool) {
 		Host:       strings.TrimSpace(e.OrganizationName),
 		Online:     online,
 		Places:     places,
+		Fields:     hackathonOnlyFields(),
 		Tags:       tags,
 		PeriodKind: "event",
 		Start:      start,

@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { countryName, filterHackathons, hackathonCountries, hackathonDeadlineLabel, hackathonEndMs, hackathonPeriodText, placeKey } from './hackathons.ts';
+import {
+  contestFieldCounts, countryName, filterHackathons, hackathonCountries, hackathonDeadlineLabel, hackathonEndMs, hackathonPeriodText,
+  keepFailedSources, nextHackathonTickMs, placeKey,
+} from './hackathons.ts';
 import type { Hackathon, HackathonFilter, HackathonPlace } from './model.ts';
 
-const filter: HackathonFilter = { hiddenSources: [], online: true, places: ['KR:서울', 'KR:경기', 'KR:인천'], freeOnly: false };
+const filter: HackathonFilter = { hiddenSources: [], hiddenFields: [], online: true, places: ['KR:서울', 'KR:경기', 'KR:인천'], freeOnly: false };
 const now = Date.parse('2026-11-19T12:00:00+09:00');
 const gangnam: HackathonPlace = { country: 'KR', region: '서울', label: '서울 강남구' };
 const item: Hackathon = {
   id: 'devevent:https://example.org/contest', source: 'devevent', title: '해커톤', url: 'https://example.org/contest', host: '',
-  online: false, places: [gangnam], free: true, tags: [], prize: '', periodKind: 'apply', start: null, end: '2026-11-22',
+  online: false, places: [gangnam], free: true, tags: [], prize: '', periodKind: 'apply', fields: ['hackathon'], start: null, end: '2026-11-22',
 };
 const busan: HackathonPlace = { country: 'KR', region: '부산', label: '부산' };
 const korea: HackathonPlace = { country: 'KR', region: '', label: '오프라인' };
@@ -124,5 +127,62 @@ describe('hackathon places', () => {
     const place = (region: string): HackathonPlace => ({ country: 'US', region, label: region });
     const items = [{ ...item, places: [place('Texas')] }, { ...item, places: [place('Georgia')] }, { ...item, places: [place('Texas')] }];
     expect(hackathonCountries(items, ['US:Alaska'])[0]?.regions.map((r) => r.region)).toEqual(['Texas', 'Georgia', 'Alaska']);
+  });
+});
+
+describe('contest fields', () => {
+  it('keeps an item while any of its fields is shown', () => {
+    const both = { ...item, fields: ['hackathon', 'design'] as Hackathon['fields'] };
+    expect(filterHackathons([item], { ...filter, hiddenFields: ['hackathon'] }, now)).toEqual([]);
+    expect(filterHackathons([both], { ...filter, hiddenFields: ['hackathon'] }, now)).toEqual([both]);
+    expect(filterHackathons([both], { ...filter, hiddenFields: ['hackathon', 'design'] }, now)).toEqual([]);
+    expect(filterHackathons([item], { ...filter, hiddenFields: ['it', 'etc'] }, now)).toEqual([item]);
+  });
+
+  it('counts an item once in each of its fields', () => {
+    const counts = contestFieldCounts([item, { ...item, fields: ['hackathon', 'it', 'it'] }]);
+    expect(counts).toEqual({ hackathon: 2, it: 1, science: 0, idea: 0, design: 0, etc: 0 });
+  });
+});
+
+describe('nextHackathonTickMs', () => {
+  const hour = 3_600_000;
+
+  it('waits until the next Seoul midnight, at most an hour', () => {
+    expect(nextHackathonTickMs([], Date.parse('2026-11-19T23:30:00+09:00'))).toBe(hour / 2);
+    expect(nextHackathonTickMs([], now)).toBe(hour);
+  });
+
+  it('wakes at the earliest future end or event start', () => {
+    const at = Date.parse('2026-11-19T23:00:00+09:00');
+    expect(nextHackathonTickMs([{ ...item, end: '2026-11-19T23:10:00+09:00' }], at)).toBe(10 * 60_000);
+    expect(nextHackathonTickMs([{ ...item, periodKind: 'event', start: '2026-11-19T23:05:00+09:00' }], at)).toBe(5 * 60_000);
+    // An ended item does not hold the timer at the floor.
+    expect(nextHackathonTickMs([{ ...item, end: '2026-11-19T22:00:00+09:00' }], at)).toBe(hour);
+  });
+
+  it('lets a date-only end expire at Seoul midnight and never waits under a second', () => {
+    const at = Date.parse('2026-11-22T23:59:59.500+09:00');
+    expect(nextHackathonTickMs([item], at)).toBe(1000);
+    expect(nextHackathonTickMs([item], Date.parse('2026-11-22T23:20:00+09:00'))).toBe(40 * 60_000);
+  });
+});
+
+describe('keepFailedSources', () => {
+  const mlh = { ...item, id: 'mlh:1', source: 'mlh' as const, end: '2026-11-20' };
+  const endedMlh = { ...mlh, id: 'mlh:2', end: '2026-11-18' };
+  const devpost = { ...item, id: 'devpost:1', source: 'devpost' as const };
+
+  it('keeps still-open items of a failed source the response has none for', () => {
+    const previous = { items: [mlh, endedMlh, item], failed: [] };
+    expect(keepFailedSources(previous, { items: [devpost], failed: ['mlh'] }, now)).toEqual({ items: [mlh, devpost], failed: ['mlh'] });
+  });
+
+  it('uses the response as is when the failed source was served or nothing failed', () => {
+    const next = { items: [{ ...mlh, id: 'mlh:3' }], failed: ['mlh' as const] };
+    expect(keepFailedSources({ items: [mlh], failed: [] }, next, now)).toBe(next);
+    const ok = { items: [devpost], failed: [] };
+    expect(keepFailedSources({ items: [mlh], failed: [] }, ok, now)).toBe(ok);
+    expect(keepFailedSources(null, next, now)).toBe(next);
   });
 });

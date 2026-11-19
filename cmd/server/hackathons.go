@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -30,9 +31,10 @@ var hackathonNow = time.Now
 
 var errHackathonUpstream = errors.New("hackathon upstream failure")
 
-// Hackathon is one open or upcoming hackathon/contest served to the web client.
-// Start and End are YYYY-MM-DD when the source gives no time (a date-only end lasts
-// until 24:00 Asia/Seoul), otherwise RFC 3339 with +09:00.
+// Hackathon is one open or upcoming contest (a hackathon or a contest of another field)
+// served to the web client. Start and End are YYYY-MM-DD when the source gives no time (a
+// date-only end lasts until 24:00 Asia/Seoul), otherwise RFC 3339 with +09:00. Fields holds
+// contest fields ("hackathon", "it", "science", "idea", "design", "etc"), never empty.
 type Hackathon struct {
 	ID         string           `json:"id"`
 	Source     string           `json:"source"`
@@ -42,11 +44,33 @@ type Hackathon struct {
 	Online     bool             `json:"online"`
 	Places     []HackathonPlace `json:"places"`
 	Free       *bool            `json:"free"`
+	Fields     []string         `json:"fields"`
 	Tags       []string         `json:"tags"`
 	Prize      string           `json:"prize"`
 	PeriodKind string           `json:"periodKind"`
 	Start      *string          `json:"start"`
 	End        string           `json:"end"`
+}
+
+// hackathonOnlyFields is the fields of an item from a hackathon-only source.
+func hackathonOnlyFields() []string { return []string{"hackathon"} }
+
+// contestFields dedupes fields in order, adds "hackathon" when isHackathon, and falls back
+// to "etc" so the result is never empty.
+func contestFields(fields []string, isHackathon bool) []string {
+	if isHackathon {
+		fields = append(fields, "hackathon")
+	}
+	out := []string{}
+	for _, f := range fields {
+		if !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, "etc")
+	}
+	return out
 }
 
 // HackathonList is the merged list; Failed names sources whose last fetch failed.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -15,20 +16,52 @@ const (
 	// it); the code GETs <base>/graphql. Activity pages live on linkareerWebBase.
 	linkareerDefaultBase = "https://api.linkareer.com"
 	linkareerWebBase     = "https://linkareer.com"
-	linkareerMaxItems    = 150
+	linkareerMaxItems    = 250
 	// linkareerNoRegion is the region Linkareer gives an activity open to every region.
 	linkareerNoRegion = "지역 제한없음"
 )
 
-// linkareerQuery reads, in one request, open contests (activity type 3) in the 과학/공학
-// category (id 35, the closest to IT/SW; contests have no IT category) and open activities
-// of any type whose text mentions 해커톤 or hackathon. awards is the prize in 만원.
+// linkareerQuery reads, in one request, open activities of any type whose text mentions
+// 해커톤 or hackathon, and the first 300 open contests (activity type 3, every category; the
+// API caps pageSize at 100). Each list runs earliest application deadline first. awards is
+// the prize in 만원.
 const linkareerQuery = `query Hackathons {
-science: activities(filterBy: {activityTypeID: "3", status: OPEN, categoryIDs: ["35"]}, orderBy: {field: RECRUIT_CLOSE_AT, direction: ASC}, pagination: {page: 1, pageSize: 100}) { nodes { ...item } }
 korean: activities(filterBy: {status: OPEN, q: "해커톤"}, orderBy: {field: RECRUIT_CLOSE_AT, direction: ASC}, pagination: {page: 1, pageSize: 50}) { nodes { ...item } }
 english: activities(filterBy: {status: OPEN, q: "hackathon"}, orderBy: {field: RECRUIT_CLOSE_AT, direction: ASC}, pagination: {page: 1, pageSize: 50}) { nodes { ...item } }
+contests1: activities(filterBy: {activityTypeID: "3", status: OPEN}, orderBy: {field: RECRUIT_CLOSE_AT, direction: ASC}, pagination: {page: 1, pageSize: 100}) { nodes { ...item } }
+contests2: activities(filterBy: {activityTypeID: "3", status: OPEN}, orderBy: {field: RECRUIT_CLOSE_AT, direction: ASC}, pagination: {page: 2, pageSize: 100}) { nodes { ...item } }
+contests3: activities(filterBy: {activityTypeID: "3", status: OPEN}, orderBy: {field: RECRUIT_CLOSE_AT, direction: ASC}, pagination: {page: 3, pageSize: 100}) { nodes { ...item } }
 }
-fragment item on Activity { id title organizationName recruitStartAt recruitCloseAt awards regions { name } categories { name } }`
+fragment item on Activity { id title organizationName recruitStartAt recruitCloseAt awards regions { name } categories { id name } }`
+
+// linkareerLists are the query's lists in reading order; keyword lists come first so their
+// hackathons always fit under linkareerMaxItems.
+var linkareerLists = []struct {
+	alias   string
+	keyword bool
+}{{"korean", true}, {"english", true}, {"contests1", false}, {"contests2", false}, {"contests3", false}}
+
+// linkareerCategoryFields maps contest category ids to contest fields. 39 (해외) and the
+// categories of other activity types (멘토링, ...) name no field.
+var linkareerCategoryFields = map[string]string{
+	"28": "idea",    // 기획/아이디어
+	"29": "idea",    // 광고/마케팅
+	"30": "design",  // 사진/영상/UCC
+	"31": "design",  // 디자인/순수미술/공예
+	"32": "idea",    // 네이밍/슬로건
+	"33": "design",  // 캐릭터/만화/게임
+	"34": "design",  // 건축/건설/인테리어
+	"35": "science", // 과학/공학
+	"36": "etc",     // 예체능/패션
+	"37": "etc",     // 전시/페스티벌
+	"38": "etc",     // 문학/시나리오
+	"40": "science", // 학술
+	"41": "idea",    // 창업
+	"42": "etc",     // 기타
+}
+
+// linkareerHackathon matches titles naming a hackathon.
+var linkareerHackathon = regexp.MustCompile(`(?i)해커톤|hackathon`)
 
 type linkareerConnection struct {
 	// Raw nodes so one malformed item is skipped instead of failing the source; a pointer
@@ -37,11 +70,7 @@ type linkareerConnection struct {
 }
 
 type linkareerResponse struct {
-	Data *struct {
-		Science *linkareerConnection `json:"science"`
-		Korean  *linkareerConnection `json:"korean"`
-		English *linkareerConnection `json:"english"`
-	} `json:"data"`
+	Data map[string]*linkareerConnection `json:"data"`
 }
 
 type linkareerActivity struct {
@@ -55,12 +84,13 @@ type linkareerActivity struct {
 		Name string `json:"name"`
 	} `json:"regions"`
 	Categories []struct {
+		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"categories"`
 }
 
-// fetchLinkareer reads open IT-ish contests and hackathons from Linkareer's GraphQL API
-// (one GET, read-only, no login), earliest application deadline first per list.
+// fetchLinkareer reads open hackathons and contests from Linkareer's GraphQL API (one GET,
+// read-only, no login).
 func fetchLinkareer(ctx context.Context, base string) ([]Hackathon, error) {
 	u := base + "/graphql?" + url.Values{"query": {linkareerQuery}}.Encode()
 	body, err := fetchHackathonBody(ctx, "linkareer", u, "application/json")
@@ -72,17 +102,16 @@ func fetchLinkareer(ctx context.Context, base string) ([]Hackathon, error) {
 		log.Printf("linkareer: bad body")
 		return nil, errHackathonUpstream
 	}
-	lists := []*linkareerConnection{resp.Data.Science, resp.Data.Korean, resp.Data.English}
-	for _, list := range lists {
-		if list == nil || list.Nodes == nil {
+	for _, list := range linkareerLists {
+		if c := resp.Data[list.alias]; c == nil || c.Nodes == nil {
 			log.Printf("linkareer: missing activity list")
 			return nil, errHackathonUpstream
 		}
 	}
 	out := []Hackathon{}
 	seen := map[string]bool{}
-	for _, list := range lists {
-		for _, raw := range *list.Nodes {
+	for _, list := range linkareerLists {
+		for _, raw := range *resp.Data[list.alias].Nodes {
 			if len(out) >= linkareerMaxItems {
 				return out, nil
 			}
@@ -90,7 +119,7 @@ func fetchLinkareer(ctx context.Context, base string) ([]Hackathon, error) {
 			if json.Unmarshal(raw, &a) != nil {
 				continue
 			}
-			if h, ok := a.hackathon(); ok && !seen[h.ID] {
+			if h, ok := a.hackathon(list.keyword); ok && !seen[h.ID] {
 				seen[h.ID] = true
 				out = append(out, h)
 			}
@@ -99,8 +128,9 @@ func fetchLinkareer(ctx context.Context, base string) ([]Hackathon, error) {
 	return out, nil
 }
 
-// hackathon maps the activity; ok is false when the id, title or application deadline is missing.
-func (a linkareerActivity) hackathon() (Hackathon, bool) {
+// hackathon maps the activity (keyword: it came from a 해커톤/hackathon list); ok is false
+// when the id, title or application deadline is missing.
+func (a linkareerActivity) hackathon(keyword bool) (Hackathon, bool) {
 	title := strings.TrimSpace(a.Title)
 	id, err := strconv.ParseInt(a.ID, 10, 64)
 	if err != nil || id <= 0 || title == "" || a.RecruitCloseAt == nil || *a.RecruitCloseAt <= 0 {
@@ -118,8 +148,12 @@ func (a linkareerActivity) hackathon() (Hackathon, bool) {
 			places = append(places, koreanPlace(name))
 		}
 	}
+	fields := []string{}
 	tags := []string{}
 	for _, c := range a.Categories {
+		if f, ok := linkareerCategoryFields[strings.TrimSpace(c.ID)]; ok {
+			fields = append(fields, f)
+		}
 		if name := strings.TrimSpace(c.Name); name != "" {
 			tags = append(tags, name)
 		}
@@ -131,6 +165,7 @@ func (a linkareerActivity) hackathon() (Hackathon, bool) {
 		URL:        u,
 		Host:       strings.TrimSpace(a.OrganizationName),
 		Places:     places,
+		Fields:     contestFields(fields, keyword || linkareerHackathon.MatchString(title)),
 		Tags:       tags,
 		Prize:      linkareerPrize(a.Awards),
 		PeriodKind: "apply",

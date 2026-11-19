@@ -1,4 +1,4 @@
-import type { Hackathon, HackathonFilter, HackathonPeriodKind, HackathonPlace, HackathonSource } from './model.ts';
+import type { ContestField, Hackathon, HackathonFilter, HackathonList, HackathonPeriodKind, HackathonPlace, HackathonSource } from './model.ts';
 
 const DAY_MS = 86_400_000;
 const SEOUL_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -11,6 +11,23 @@ export const HACKATHON_SOURCE_NAMES: Record<HackathonSource, string> = {
 };
 export const HACKATHON_PERIOD_NAMES: Record<HackathonPeriodKind, string> = { apply: '접수 기간', event: '행사 일시', submission: '제출 기간' };
 
+export const CONTEST_FIELDS: readonly ContestField[] = ['hackathon', 'it', 'science', 'idea', 'design', 'etc'];
+export const CONTEST_FIELD_NAMES: Record<ContestField, string> = {
+  hackathon: '해커톤', it: 'IT·SW', science: '과학·공학', idea: '기획·아이디어', design: '디자인·영상', etc: '기타',
+};
+
+/** An item passes while at least one of its fields is shown. */
+export function matchesFields(item: Pick<Hackathon, 'fields'>, hiddenFields: readonly ContestField[]): boolean {
+  return item.fields.some((field) => !hiddenFields.includes(field));
+}
+
+/** Items per field; an item with several fields counts once in each. */
+export function contestFieldCounts(items: readonly Hackathon[]): Record<ContestField, number> {
+  const counts = Object.fromEntries(CONTEST_FIELDS.map((f) => [f, 0])) as Record<ContestField, number>;
+  for (const item of items) for (const field of new Set(item.fields)) counts[field] += 1;
+  return counts;
+}
+
 function dateMs(value: string): number {
   return Date.parse(DATE_ONLY.test(value) ? `${value}T00:00:00+09:00` : value);
 }
@@ -22,8 +39,23 @@ export function hackathonEndMs(item: Pick<Hackathon, 'end'>): number {
 
 export function filterHackathons(items: readonly Hackathon[], filter: HackathonFilter, now: number): Hackathon[] {
   return items.filter((item) => hackathonEndMs(item) > now && !filter.hiddenSources.includes(item.source) &&
-    (!filter.freeOnly || item.free !== false) && matchesPlaces(item, filter))
+    matchesFields(item, filter.hiddenFields) && (!filter.freeOnly || item.free !== false) && matchesPlaces(item, filter))
     .sort((a, b) => hackathonEndMs(a) - hackathonEndMs(b) || a.title.localeCompare(b.title, 'ko'));
+}
+
+/**
+ * A source listed as failed with no items in `next` (the server had no fallback, e.g. after a restart) keeps
+ * its still-open items from `previous`, so a partial response does not drop them.
+ */
+export function keepFailedSources(previous: HackathonList | null, next: HackathonList, now: number): HackathonList {
+  if (previous === null || next.failed.length === 0) return next;
+  const served = new Set(next.items.map((item) => item.source));
+  const kept = previous.items.filter((item) =>
+    next.failed.includes(item.source) && !served.has(item.source) && hackathonEndMs(item) > now);
+  if (kept.length === 0) return next;
+  const items = [...next.items, ...kept]
+    .sort((a, b) => hackathonEndMs(a) - hackathonEndMs(b) || a.title.localeCompare(b.title, 'ko'));
+  return { items, failed: next.failed };
 }
 
 /** Offline entries with no known country are kept like `free: null`: the filter cannot tell where they are. */
@@ -34,6 +66,26 @@ function matchesPlaces(item: Hackathon, { online, places }: HackathonFilter): bo
 
 function seoulDay(ms: number): number {
   return Math.floor((ms + SEOUL_OFFSET_MS) / DAY_MS);
+}
+
+const MIN_TICK_MS = 1000;
+const MAX_TICK_MS = 60 * 60 * 1000;
+
+/**
+ * Delay until the next moment a listing changes on its own: the earliest future item end or event start,
+ * or the next Seoul midnight (D-day labels). Clamped to 1 s – 1 h so clock drift and sleep are bounded.
+ */
+export function nextHackathonTickMs(items: readonly Hackathon[], now: number): number {
+  let next = (seoulDay(now) + 1) * DAY_MS - SEOUL_OFFSET_MS;
+  for (const item of items) {
+    const end = hackathonEndMs(item);
+    if (end > now && end < next) next = end;
+    if (item.start !== null) {
+      const start = dateMs(item.start);
+      if (start > now && start < next) next = start;
+    }
+  }
+  return Math.min(MAX_TICK_MS, Math.max(MIN_TICK_MS, next - now));
 }
 
 function formatDate(value: string, full: boolean): string {

@@ -74,17 +74,17 @@ func TestFetchDevfolio(t *testing.T) {
 	alpha := Hackathon{
 		ID: "devfolio:aaa1", Source: "devfolio", Title: "Alpha Hacks", URL: "https://alpha-hacks.devfolio.co/",
 		Places: []HackathonPlace{{Country: "IN", Region: "West Bengal", Label: "Kolkata, West Bengal"}},
-		Tags:   []string{"Hardware"}, PeriodKind: "apply",
+		Tags:   []string{"Hardware"}, Fields: []string{"hackathon"}, PeriodKind: "apply",
 		Start: str("2026-09-19T03:30:00+09:00"), End: "2026-11-20T03:30:00+09:00",
 	}
 	beta := Hackathon{
 		ID: "devfolio:bbb2", Source: "devfolio", Title: "Beta Online", URL: "https://beta.devfolio.co/",
-		Host: "Beta Club", Online: true, Places: []HackathonPlace{}, Tags: []string{}, PeriodKind: "event",
+		Host: "Beta Club", Online: true, Places: []HackathonPlace{}, Fields: []string{"hackathon"}, Tags: []string{}, PeriodKind: "event",
 		Start: str("2026-11-22T03:30:00+09:00"), End: "2026-11-25T03:29:00+09:00",
 	}
 	gamma := Hackathon{
 		ID: "devfolio:fff6", Source: "devfolio", Title: "Gamma", URL: "https://gamma.devfolio.co/",
-		Places: []HackathonPlace{}, Tags: []string{}, PeriodKind: "apply",
+		Places: []HackathonPlace{}, Fields: []string{"hackathon"}, Tags: []string{}, PeriodKind: "apply",
 		Start: str("2026-11-25T03:30:00+09:00"), End: "2027-01-15T03:30:00+09:00",
 	}
 

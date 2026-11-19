@@ -8,17 +8,20 @@ import (
 	"log"
 	"net/url"
 	"regexp"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
 	contestkoreaDefaultBase = "https://www.contestkorea.com"
-	// 학문•과학•IT: the site's former IT•소프트웨어•게임 category (030510001) lists nothing.
-	contestkoreaCategory = "030310001"
-	contestkoreaPerPage  = 60
-	contestkoreaMaxItems = 150
+	// contestkoreaMaxItems is the cap and the 접수중 page size: that list runs earliest 접수
+	// end first, so its rows past the cap could never be kept.
+	contestkoreaMaxItems     = 250
+	contestkoreaUpcomingRows = 100
 )
 
 var (
@@ -26,83 +29,121 @@ var (
 	// whichever base the list was fetched from.
 	contestkoreaListURL, _ = url.Parse(contestkoreaDefaultBase + "/sub/list.php")
 
-	contestkoreaLink   = regexp.MustCompile(`<a href="([^"]*view\.php\?[^"]*)"`)
-	contestkoreaStrNo  = regexp.MustCompile(`^\d+$`)
-	contestkoreaField  = regexp.MustCompile(`<span class="category">([^<]*)</span>`)
-	contestkoreaTitle  = regexp.MustCompile(`<span class="txt">([^<]*)</span>`)
-	contestkoreaHost   = regexp.MustCompile(`<strong>주최</strong>\s*\.([^<]*)</li>`)
-	contestkoreaTarget = regexp.MustCompile(`<strong>대상</strong>\s*\.([^<]*)</li>`)
-	contestkoreaApply  = regexp.MustCompile(`<em>접수</em>([^<]*)</span>`)
-	contestkoreaStatus = regexp.MustCompile(`<span class="condition"[^>]*>([^<]*)</span>`)
-	contestkoreaPeriod = regexp.MustCompile(`^(\d{1,2})\.(\d{1,2})\s*~\s*(\d{1,2})\.(\d{1,2})$`)
+	contestkoreaLink     = regexp.MustCompile(`<a href="([^"]*view\.php\?[^"]*)"`)
+	contestkoreaStrNo    = regexp.MustCompile(`^\d+$`)
+	contestkoreaCategory = regexp.MustCompile(`<span class="category">([^<]*)</span>`)
+	contestkoreaTitle    = regexp.MustCompile(`<span class="txt">([^<]*)</span>`)
+	contestkoreaHost     = regexp.MustCompile(`<strong>주최</strong>\s*\.([^<]*)</li>`)
+	contestkoreaTarget   = regexp.MustCompile(`<strong>대상</strong>\s*\.([^<]*)</li>`)
+	contestkoreaApply    = regexp.MustCompile(`<em>접수</em>([^<]*)</span>`)
+	contestkoreaStatus   = regexp.MustCompile(`<span class="condition"[^>]*>([^<]*)</span>`)
+	contestkoreaPeriod   = regexp.MustCompile(`^(\d{1,2})\.(\d{1,2})\s*~\s*(\d{1,2})\.(\d{1,2})$`)
+
+	// contestkoreaHackathon matches titles naming a hackathon. Not 해커스: it is also an education brand.
+	contestkoreaHackathon = regexp.MustCompile(`(?i)해커톤|hackathon`)
 )
 
-// fetchContestKorea reads the category's 접수중 list (earliest 접수 end first; a second
-// page only when the first is full) and its 접수예정 list. Only the first request failing
-// fails the source.
-func fetchContestKorea(ctx context.Context, base string) ([]Hackathon, error) {
-	list := base + "/sub/list.php?int_gbn=1&Txt_bcode=" + contestkoreaCategory +
-		"&displayrow=" + strconv.Itoa(contestkoreaPerPage)
-	open := list + "&Txt_sortkey=a.str_aedate&Txt_sortword=asc&page="
-	upcoming := list + "&Txt_sortkey=a.str_asdate&Txt_sortword=desc&page=1"
-	now := hackathonNow()
-	out := []Hackathon{}
-	seen := map[string]bool{}
-	add := func(items []Hackathon) {
-		for _, h := range items {
-			if !seen[h.ID] && len(out) < contestkoreaMaxItems {
-				seen[h.ID] = true
-				out = append(out, h)
+// contestkoreaFieldRules maps a category name to a contest field by the first keyword it
+// contains; a category matching none is "etc". Keywords rather than whole names, since the
+// site has renamed categories (IT•소프트웨어•게임 is gone; 학문•과학•IT, 아이디어•건축•창업,
+// 미술•디자인•웹툰, 사진•영상•영화제, 네이밍•슬로건 and 문학•문예, 스포츠, ... remain).
+var contestkoreaFieldRules = []struct{ keyword, field string }{
+	{"소프트웨어", "it"},
+	{"게임", "it"},
+	{"과학", "science"},
+	{"기획", "idea"},
+	{"아이디어", "idea"},
+	{"창업", "idea"},
+	{"마케팅", "idea"},
+	{"네이밍", "idea"},
+	{"슬로건", "idea"},
+	{"디자인", "design"},
+	{"사진", "design"},
+	{"영상", "design"},
+	{"미술", "design"},
+	{"캐릭터", "design"},
+	{"웹툰", "design"},
+}
+
+// contestkoreaFields maps the row's category names and title to contest fields.
+func contestkoreaFields(categories []string, title string) []string {
+	fields := []string{}
+	for _, name := range categories {
+		field := "etc"
+		for _, r := range contestkoreaFieldRules {
+			if strings.Contains(name, r.keyword) {
+				field = r.field
+				break
 			}
 		}
+		fields = append(fields, field)
 	}
-	rows, items, err := fetchContestKoreaPage(ctx, open+"1", now)
+	return contestFields(fields, contestkoreaHackathon.MatchString(title))
+}
+
+// fetchContestKorea reads the 접수중 list of every contest category (earliest 접수 end first)
+// and the 접수예정 list, concurrently, and keeps the contestkoreaMaxItems earliest ends. Only
+// the 접수중 request failing fails the source.
+func fetchContestKorea(ctx context.Context, base string) ([]Hackathon, error) {
+	list := base + "/sub/list.php?int_gbn=1&page=1"
+	openURL := list + "&Txt_sortkey=a.str_aedate&Txt_sortword=asc&displayrow=" + strconv.Itoa(contestkoreaMaxItems)
+	upcomingURL := list + "&Txt_sortkey=a.str_asdate&Txt_sortword=desc&displayrow=" + strconv.Itoa(contestkoreaUpcomingRows)
+	now := hackathonNow()
+	var upcoming []Hackathon
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		if items, err := fetchContestKoreaPage(ctx, upcomingURL, now); err == nil {
+			upcoming = items
+		}
+	})
+	open, err := fetchContestKoreaPage(ctx, openURL, now)
+	wg.Wait()
 	if err != nil {
 		return nil, err
 	}
-	add(items)
-	if rows >= contestkoreaPerPage {
-		if _, items, err := fetchContestKoreaPage(ctx, open+"2", now); err == nil {
-			add(items)
+	out := []Hackathon{}
+	seen := map[string]bool{}
+	for _, h := range slices.Concat(open, upcoming) {
+		if !seen[h.ID] {
+			seen[h.ID] = true
+			out = append(out, h)
 		}
 	}
-	if _, items, err := fetchContestKoreaPage(ctx, upcoming, now); err == nil {
-		add(items)
-	}
-	return out, nil
+	// Ends are all YYYY-MM-DD, so text order is date order.
+	sort.SliceStable(out, func(i, j int) bool { return out[i].End < out[j].End })
+	return out[:min(len(out), contestkoreaMaxItems)], nil
 }
 
 // fetchContestKoreaPage fetches and parses one list page (see parseContestKorea).
-func fetchContestKoreaPage(ctx context.Context, u string, now time.Time) (int, []Hackathon, error) {
+func fetchContestKoreaPage(ctx context.Context, u string, now time.Time) ([]Hackathon, error) {
 	body, err := fetchHackathonBody(ctx, "contestkorea", u, "text/html")
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
-	rows, items, err := parseContestKorea(body, now)
+	items, err := parseContestKorea(body, now)
 	if err != nil {
 		log.Printf("contestkorea: %v", err)
-		return 0, nil, errHackathonUpstream
+		return nil, errHackathonUpstream
 	}
-	return rows, items, nil
+	return items, nil
 }
 
-// parseContestKorea reads the rows of the list block (div.list_style_2). It returns the
-// row count and the rows open or upcoming for 접수; a page without the list block is an
-// error, since that means the structure changed.
-func parseContestKorea(body []byte, now time.Time) (int, []Hackathon, error) {
+// parseContestKorea reads the rows of the list block (div.list_style_2) and returns those
+// open or upcoming for 접수; a page without the list block is an error, since that means
+// the structure changed.
+func parseContestKorea(body []byte, now time.Time) ([]Hackathon, error) {
 	_, block, ok := bytes.Cut(body, []byte(`<div class="list_style_2">`))
 	if !ok {
-		return 0, nil, errors.New("no list block")
+		return nil, errors.New("no list block")
 	}
 	block, _, _ = bytes.Cut(block, []byte(`<div class="pagination">`))
-	rows := bytes.Split(block, []byte(`<div class="title">`))[1:]
 	out := []Hackathon{}
-	for _, row := range rows {
+	for _, row := range bytes.Split(block, []byte(`<div class="title">`))[1:] {
 		if h, ok := contestkoreaRow(string(row), now); ok {
 			out = append(out, h)
 		}
 	}
-	return len(rows), out, nil
+	return out, nil
 }
 
 // contestkoreaRow maps one list row; ok is false for rows closed for 접수 and unreadable ones.
@@ -130,13 +171,12 @@ func contestkoreaRow(row string, now time.Time) (Hackathon, bool) {
 	if !ok {
 		return Hackathon{}, false
 	}
-	tags := []string{}
-	for _, c := range contestkoreaField.FindAllStringSubmatch(row, -1) {
+	categories := []string{}
+	for _, c := range contestkoreaCategory.FindAllStringSubmatch(row, -1) {
 		if name := contestkoreaClean(c[1]); name != "" {
-			tags = append(tags, name)
+			categories = append(categories, name)
 		}
 	}
-	tags = append(tags, contestkoreaTargets(contestkoreaText(contestkoreaTarget, row))...)
 	return Hackathon{
 		ID:         "contestkorea:" + strNo,
 		Source:     "contestkorea",
@@ -144,7 +184,8 @@ func contestkoreaRow(row string, now time.Time) (Hackathon, bool) {
 		URL:        link.String(),
 		Host:       contestkoreaText(contestkoreaHost, row),
 		Places:     []HackathonPlace{},
-		Tags:       tags,
+		Fields:     contestkoreaFields(categories, title),
+		Tags:       append(categories, contestkoreaTargets(contestkoreaText(contestkoreaTarget, row))...),
 		PeriodKind: "apply",
 		Start:      &start,
 		End:        end,

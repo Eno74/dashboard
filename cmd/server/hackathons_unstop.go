@@ -193,6 +193,7 @@ func (d unstopItem) hackathon() (Hackathon, bool) {
 		Online:     region == "online" || region == "hybrid",
 		Places:     places,
 		Free:       d.free(),
+		Fields:     hackathonOnlyFields(),
 		Tags:       tags,
 		Prize:      d.prize(),
 		PeriodKind: kind,

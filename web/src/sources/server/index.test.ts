@@ -5,6 +5,7 @@ import { trackRefreshTarget } from '../../lib/refresh.ts';
 import { checkSession } from '../../lib/session.ts';
 import {
   refreshCalendar,
+  refreshHackathons,
   refreshLinks,
   refreshMeals,
   refreshMemo,
@@ -266,5 +267,35 @@ describe('refreshStocksMarket', () => {
     const urls = fetchMock.mock.calls.map(([input]) => String(input));
     expect(urls.some((url) => url.startsWith('/api/stocks/quotes'))).toBe(false);
     expect(caches.stocksQuotes.get().data).toEqual([]);
+  });
+});
+
+describe('refreshHackathons', () => {
+  const contest = {
+    id: 'devpost:1', source: 'devpost', title: '공모전', url: 'https://example.org/1', host: '', online: true, places: [],
+    free: null, tags: [], prize: '', periodKind: 'apply', fields: ['it'], start: null, end: '2099-01-01',
+  } as const;
+  const mlh = { ...contest, id: 'mlh:1', source: 'mlh', fields: ['hackathon'], end: '2098-01-01' } as const;
+  const endedMlh = { ...mlh, id: 'mlh:2', end: '2000-01-01' } as const;
+
+  it('keeps the open cached items of a failed source the server returned nothing for', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ items: [mlh, endedMlh, contest], failed: [] })));
+    expect(await refreshHackathons()).toBe(true);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ items: [contest], failed: ['mlh'] })));
+
+    expect(await refreshHackathons()).toBe(true);
+
+    expect(caches.hackathons.get().data).toEqual({ items: [mlh, contest], failed: ['mlh'] });
+  });
+
+  it('replaces a failed source with what the server still serves for it', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ items: [mlh], failed: [] })));
+    await refreshHackathons();
+    const stale = { ...mlh, id: 'mlh:3' };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ items: [stale], failed: ['mlh'] })));
+
+    await refreshHackathons();
+
+    expect(caches.hackathons.get().data).toEqual({ items: [stale], failed: ['mlh'] });
   });
 });

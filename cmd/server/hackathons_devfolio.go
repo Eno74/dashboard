@@ -166,6 +166,7 @@ func (d devfolioHackathon) hackathon() (Hackathon, bool) {
 		Host:       devfolioHost(d.HostedBy),
 		Online:     d.IsOnline,
 		Places:     places,
+		Fields:     hackathonOnlyFields(),
 		Tags:       tags,
 		PeriodKind: kind,
 		Start:      start,
