@@ -22,6 +22,7 @@
 - 웹의 import 방향은 화면 → `widgets` → `lib`, 조정자 → `sources` → `lib`다. `widgets`는 `sources`를, `sources/<연동>`은 다른 연동을 import하지 않는다.
 - 식별자와 코드 주석은 영어, README와 문서는 한국어.
 - 커밋 메시지는 Conventional Commits 형식의 영어로 쓴다 (`feat: add deleteTodo`, `fix: ...`, `docs: ...`).
+- "출시"(예: "출시해줘")는 커밋·푸시·배포를 한 번에 요청한 것이다. 순서: ① 바뀐 범위의 검증 전부(Go: `gofmt -l .`·`go vet ./...`·`go test ./...`, 웹: '검증'의 네 명령), 하나라도 실패하면 멈추고 보고 ② 보안 검토 대상 파일('작업 분담' 표)이 바뀌었으면 `security-reviewer` ③ 이 작업의 변경만 커밋하고 남은 미커밋 변경은 보고에 적는다 ④ 푸시 ⑤ `deploy` skill로 배포, `systemctl is-active`와 바뀐 API 응답 확인. 그 밖에는 커밋·푸시·배포를 따로 요청받을 때만 한다.
 
 ## 검증
 - 컴파일 확인은 `go build` 대신 `go vet ./...`로 한다 (산출물 없음).
