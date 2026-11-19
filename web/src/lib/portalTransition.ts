@@ -31,6 +31,23 @@ const DIVE_SCALE = 5;
 const DIVE_EASING = 'cubic-bezier(.55, 0, .25, 1)';
 /** Time-reversed DIVE_EASING, so surfacing plays the dive backwards. */
 const SURFACE_EASING = 'cubic-bezier(.75, 0, .45, 1)';
+/**
+ * The page opened by a dive lies below the dashboard: all its panels, already in
+ * place, start as one small plane around the dive point and grow to full size as
+ * the camera lands (the start-screen return in reverse: that plane comes from in
+ * front, this one from below). Leaving plays it backwards.
+ */
+const LAND_MS = 800;
+const LAND_DEPTH = .3;
+const LAND_EASING = 'cubic-bezier(.22, 1, .36, 1)';
+/** Time-reversed LAND_EASING. */
+const LIFT_EASING = 'cubic-bezier(.64, 0, .78, 0)';
+
+/** Transform placing an element of a plane at `depth` scale around the vanishing point. */
+function onPlane(element: Element, point: { x: number; y: number }, depth: number): string {
+  const c = centerOf(element);
+  return `translate(${(point.x - c.x) * (1 - depth)}px, ${(point.y - c.y) * (1 - depth)}px) scale(${depth})`;
+}
 /** Widget centre the camera dived into (viewport coordinates at dashboard scroll `scrollY`), for the page entrance and its exit. */
 let dive: { x: number; y: number; scrollY: number; at: number } | null = null;
 /** Vanishing point the page collapsed into and the dashboard scroll to restore, for the dashboard's re-entry. */
@@ -269,7 +286,7 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
   }
 }
 
-/** Panels of the page opened by a dive grow out of the widget's centre. */
+/** The page opened by a dive lands from below the dive point, its layout already in place. */
 export function useDiveArrival(root: RefObject<HTMLElement | null>): void {
   useLayoutEffect(() => {
     const origin = dive;
@@ -277,12 +294,11 @@ export function useDiveArrival(root: RefObject<HTMLElement | null>): void {
     if (!page || origin === null || performance.now() - origin.at > 2500 || reducedMotion()) return;
     page.classList.add('portal-arriving');
     const animations: Animation[] = [];
-    for (const [index, panel] of Array.from(page.querySelectorAll<HTMLElement>('.stocks-panel')).entries()) {
-      const c = centerOf(panel);
+    for (const panel of page.querySelectorAll<HTMLElement>('.stocks-panel')) {
       animations.push(panel.animate([
-        { transform: `translate(${origin.x - c.x}px, ${origin.y - c.y}px) scale(${WIDGET_START_SCALE})`, opacity: 0 },
+        { transform: onPlane(panel, origin, LAND_DEPTH), opacity: 0 },
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      ], { duration: WIDGET_MS, delay: Math.min(index, 8) * WIDGET_STAGGER_MS, easing: WIDGET_EASING, fill: 'backwards' }));
+      ], { duration: LAND_MS, easing: LAND_EASING, fill: 'backwards' }));
     }
     let active = true;
     void Promise.all(animations.map((animation) => animation.finished.catch(() => {})))
@@ -295,13 +311,13 @@ export function useDiveArrival(root: RefObject<HTMLElement | null>): void {
   }, [root]);
 }
 
-/** Collapses the page's panels into the dive point, then returns to the dashboard. */
+/** Lifts the page back down into the dive point, then returns to the dashboard. */
 export async function surfaceToDashboard(root: HTMLElement, signal: AbortSignal): Promise<void> {
   if (reducedMotion()) {
     location.hash = DASHBOARD_HASH;
     return;
   }
-  // After a reload there is no dive; collapse into the viewport centre.
+  // After a reload there is no dive; recede toward the viewport centre.
   const vp = dive ?? { x: innerWidth / 2, y: innerHeight / 2, scrollY: 0 };
   const panels = Array.from(root.querySelectorAll<HTMLElement>('.stocks-panel'));
   const animations: Animation[] = [];
@@ -309,13 +325,11 @@ export async function surfaceToDashboard(root: HTMLElement, signal: AbortSignal)
   const cancel = () => { for (const animation of animations) animation.cancel(); };
   signal.addEventListener('abort', cancel, { once: true });
   try {
-    const last = Math.min(panels.length - 1, 8);
-    for (const [index, panel] of panels.entries()) {
-      const c = centerOf(panel);
+    for (const panel of panels) {
       animations.push(panel.animate([
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-        { transform: `translate(${vp.x - c.x}px, ${vp.y - c.y}px) scale(${WIDGET_START_SCALE})`, opacity: 0 },
-      ], { duration: WIDGET_MS, delay: (last - Math.min(index, 8)) * WIDGET_STAGGER_MS, easing: WIDGET_EASING, fill: 'forwards' }));
+        { transform: onPlane(panel, vp, LAND_DEPTH), opacity: 0 },
+      ], { duration: LAND_MS, easing: LIFT_EASING, fill: 'forwards' }));
     }
     await Promise.all(animations.map((animation) => animation.finished));
     if (!signal.aborted) {
