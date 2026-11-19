@@ -78,19 +78,19 @@ func TestFetchContestKorea(t *testing.T) {
 	want := []Hackathon{
 		{ID: "contestkorea:202611060021", Source: "contestkorea", Title: "<AI 꿀팁 챌린지> 데이터 활용대회",
 			URL:  "https://www.contestkorea.com/sub/view.php?int_gbn=1&Txt_bcode=030310001&str_no=202611060021",
-			Host: "예시정보원", Locations: []string{}, Tags: []string{"사진•영상•영화제", "학문•과학•IT", "누구나"},
+			Host: "예시정보원", Places: []HackathonPlace{}, Tags: []string{"사진•영상•영화제", "학문•과학•IT", "누구나"},
 			PeriodKind: "apply", Start: new("2026-11-05"), End: "2026-11-19"},
 		{ID: "contestkorea:202605110002", Source: "contestkorea", Title: "논문경진대회",
 			URL:  "https://www.contestkorea.com/sub/view.php?int_gbn=1&Txt_bcode=030310001&str_no=202605110002",
-			Host: "예시부", Locations: []string{}, Tags: []string{"학문•과학•IT", "대학생", "대학원생"},
+			Host: "예시부", Places: []HackathonPlace{}, Tags: []string{"학문•과학•IT", "대학생", "대학원생"},
 			PeriodKind: "apply", Start: new("2026-05-11"), End: "2026-11-22"},
 		{ID: "contestkorea:202611170034", Source: "contestkorea", Title: "Vision AI 해커톤",
 			URL:  "https://contestkorea.com/sub/view.php?int_gbn=1&Txt_bcode=030310001&str_no=202611170034",
-			Host: "Example AI × Lab", Locations: []string{}, Tags: []string{"학문•과학•IT"},
+			Host: "Example AI × Lab", Places: []HackathonPlace{}, Tags: []string{"학문•과학•IT"},
 			PeriodKind: "apply", Start: new("2026-11-16"), End: "2027-01-10"},
 		{ID: "contestkorea:202611180001", Source: "contestkorea", Title: "대학(원)생 논문 공모전",
 			URL:  "https://www.contestkorea.com/sub/view.php?int_gbn=1&Txt_bcode=030310001&str_no=202611180001",
-			Host: "예시공사", Locations: []string{}, Tags: []string{"학문•과학•IT", "대학생", "대학원생"},
+			Host: "예시공사", Places: []HackathonPlace{}, Tags: []string{"학문•과학•IT", "대학생", "대학원생"},
 			PeriodKind: "apply", Start: new("2027-02-22"), End: "2027-02-26"},
 	}
 	if !reflect.DeepEqual(got, want) {

@@ -42,8 +42,9 @@ type devfolioHackathon struct {
 	StartsAt string          `json:"starts_at"`
 	EndsAt   string          `json:"ends_at"`
 	IsOnline bool            `json:"is_online"`
-	City     *string         `json:"city"`
-	Country  *string         `json:"country"`
+	City     string          `json:"city"` // null when unset, like state and country
+	State    string          `json:"state"`
+	Country  string          `json:"country"`
 	Private  bool            `json:"private"`
 	HostedBy json.RawMessage `json:"hosted_by"`
 	Themes   []struct {
@@ -141,16 +142,10 @@ func (d devfolioHackathon) hackathon() (Hackathon, bool) {
 	if s, ok := devfolioTime(startRaw); ok {
 		start = &s
 	}
-	locations := []string{}
+	places := []HackathonPlace{}
 	if !d.IsOnline {
-		var parts []string
-		for _, p := range []*string{d.City, d.Country} {
-			if p != nil && strings.TrimSpace(*p) != "" {
-				parts = append(parts, strings.TrimSpace(*p))
-			}
-		}
-		if len(parts) > 0 {
-			locations = append(locations, strings.Join(parts, ", "))
+		if p, ok := fieldsPlace(d.City, d.State, d.Country); ok {
+			places = append(places, p)
 		}
 	}
 	tags := []string{}
@@ -170,7 +165,7 @@ func (d devfolioHackathon) hackathon() (Hackathon, bool) {
 		URL:        u,
 		Host:       devfolioHost(d.HostedBy),
 		Online:     d.IsOnline,
-		Locations:  locations,
+		Places:     places,
 		Tags:       tags,
 		PeriodKind: kind,
 		Start:      start,

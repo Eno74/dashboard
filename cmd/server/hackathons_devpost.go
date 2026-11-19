@@ -110,7 +110,7 @@ func (d devpostHackathon) hackathon() (Hackathon, bool) {
 		URL:        d.URL,
 		Host:       strings.TrimSpace(d.OrganizationName),
 		Online:     true,
-		Locations:  []string{},
+		Places:     []HackathonPlace{},
 		Tags:       tags,
 		Prize:      devpostPrize(d.PrizeAmount),
 		PeriodKind: "submission",

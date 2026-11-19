@@ -2,8 +2,8 @@ import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'r
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
 import { caches, settings, updateSettings } from '../lib/cache.ts';
 import {
-  filterHackathons, HACKATHON_PERIOD_NAMES, HACKATHON_SOURCE_NAMES, HACKATHON_SOURCES,
-  hackathonDeadlineLabel, hackathonPeriodText, hackathonRegions,
+  countryName, filterHackathons, HACKATHON_PERIOD_NAMES, HACKATHON_SOURCE_NAMES, HACKATHON_SOURCES,
+  hackathonCountries, hackathonDeadlineLabel, hackathonEndMs, hackathonPeriodText,
 } from '../lib/hackathons.ts';
 import type { HackathonFilter } from '../lib/model.ts';
 import { surfaceToDashboard, useDiveArrival } from '../lib/portalTransition.ts';
@@ -22,6 +22,7 @@ export function HackathonsPage() {
   const [search, setSearch] = useState('');
   const [saveFailed, setSaveFailed] = useState(false);
   const [now, setNow] = useState(Date.now);
+  const [expanded, setExpanded] = useState<string | null>('KR');
 
   useEffect(() => {
     const stop = trackRefreshTarget('hackathons', {});
@@ -54,7 +55,22 @@ export function HackathonsPage() {
     setSaveFailed(!updateSettings({ hackathonFilter: { ...filter, ...change } }));
   }
 
-  const regions = [...new Set([...hackathonRegions(cached.data?.items ?? []), ...filter.regions])].sort((a, b) => a.localeCompare(b, 'ko'));
+  function toggleCountry(country: string) {
+    changeFilter({ places: filter.places.includes(country) ? filter.places.filter((p) => p !== country)
+      : [...filter.places.filter((p) => !p.startsWith(`${country}:`)), country] });
+  }
+
+  // Picking one region of a wholly picked country narrows the pick to that region.
+  function toggleRegion(country: string, region: string) {
+    const key = `${country}:${region}`;
+    changeFilter({ places: filter.places.includes(key) ? filter.places.filter((p) => p !== key)
+      : [...filter.places.filter((p) => p !== country), key] });
+  }
+
+  // Counts follow the other filters, not the place pick itself.
+  const countries = hackathonCountries((cached.data?.items ?? []).filter((item) => hackathonEndMs(item) > now &&
+    !filter.hiddenSources.includes(item.source) && (!filter.freeOnly || item.free !== false)), filter.places);
+  const open = countries.find((c) => c.country === expanded);
   const query = search.trim().toLocaleLowerCase('ko-KR');
   const items = filterHackathons(cached.data?.items ?? [], filter, now).filter((item) =>
     !query || [item.title, item.host, ...item.tags].some((text) => text.toLocaleLowerCase('ko-KR').includes(query)));
@@ -93,13 +109,33 @@ export function HackathonsPage() {
               <legend>참가 장소</legend>
               <div className="hackathons-chips">
                 <button type="button" className="hackathons-chip" aria-pressed={filter.online} onClick={() => changeFilter({ online: !filter.online })}>온라인</button>
-                {regions.map((region) => (
-                  <button key={region} type="button" className="hackathons-chip" aria-pressed={filter.regions.includes(region)}
-                    onClick={() => changeFilter({ regions: filter.regions.includes(region) ? filter.regions.filter((r) => r !== region) : [...filter.regions, region] })}>
-                    {region}
-                  </button>
-                ))}
+                {countries.map(({ country, count }) => {
+                  const whole = filter.places.includes(country);
+                  const some = !whole && filter.places.some((p) => p.startsWith(`${country}:`));
+                  return (
+                    <button key={country} type="button" className="hackathons-chip" aria-pressed={whole ? true : some ? 'mixed' : false}
+                      aria-expanded={expanded === country} aria-controls={expanded === country ? `hackathons-regions-${country}` : undefined}
+                      onClick={() => setExpanded(expanded === country ? null : country)}>
+                      {countryName(country)}<span className="hackathons-chip-count">{count}</span>
+                    </button>
+                  );
+                })}
               </div>
+              {open !== undefined && (
+                <fieldset className="hackathons-chips hackathons-regions" id={`hackathons-regions-${open.country}`}>
+                  <legend className="hackathons-visually-hidden">{countryName(open.country)} 지역</legend>
+                  <button type="button" className="hackathons-chip" aria-pressed={filter.places.includes(open.country)}
+                    onClick={() => toggleCountry(open.country)}>
+                    전체<span className="hackathons-chip-count">{open.count}</span>
+                  </button>
+                  {open.regions.map(({ region, count }) => (
+                    <button key={region} type="button" className="hackathons-chip" aria-pressed={filter.places.includes(`${open.country}:${region}`)}
+                      onClick={() => toggleRegion(open.country, region)}>
+                      {region}<span className="hackathons-chip-count">{count}</span>
+                    </button>
+                  ))}
+                </fieldset>
+              )}
             </fieldset>
             <div className="hackathons-filter-bottom">
               <button type="button" className="hackathons-chip" aria-pressed={filter.freeOnly} onClick={() => changeFilter({ freeOnly: !filter.freeOnly })}>무료만</button>
@@ -133,7 +169,7 @@ export function HackathonsPage() {
                 </div>
                 <h2><a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a></h2>
                 {item.host && <p className="hackathons-host">주최 {item.host}</p>}
-                <p className="hackathons-location">{[...(item.online ? ['온라인'] : []), ...item.locations].join(' · ') || '장소 미정'}</p>
+                <p className="hackathons-location">{[...(item.online ? ['온라인'] : []), ...item.places.map((p) => p.label)].join(' · ') || '장소 미정'}</p>
                 <p className="hackathons-sub">{item.free === true ? '무료' : item.free === false ? '유료' : '참가비 미확인'}</p>
                 {item.tags.length > 0 && <ul className="hackathons-tags">{[...new Set(item.tags)].map((tag) => <li key={tag}>{tag}</li>)}</ul>}
                 {item.prize && <p className="hackathons-prize">상금 · 혜택 {item.prize}</p>}

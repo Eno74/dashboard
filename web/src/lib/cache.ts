@@ -1,4 +1,5 @@
-import { isDorm, isHackathonSource, isSemester } from './api.ts';
+import { isDorm, isHackathonList, isHackathonSource, isSemester } from './api.ts';
+import { KOREAN_REGIONS } from './hackathons.ts';
 import { isRecord } from './guards.ts';
 import type {
   CalendarEvent,
@@ -48,18 +49,20 @@ export type CacheItem<T> = Store<Cached<T>>;
 
 const EMPTY: Cached<never> = { data: null, fetchedAt: null, error: null };
 
-function parseCached<T>(raw: unknown): Cached<T> | undefined {
+/** `isData` rejects stored data of an outdated shape; the cache then starts uncollected. */
+function parseCached<T>(raw: unknown, isData?: (data: unknown) => data is T): Cached<T> | undefined {
   if (!isRecord(raw) || !('data' in raw)) return undefined;
-  const { fetchedAt, error } = raw;
+  const { data, fetchedAt, error } = raw;
   if (fetchedAt !== null && typeof fetchedAt !== 'number') return undefined;
   if (error !== null && !(isRecord(error) && typeof error.message === 'string' && typeof error.at === 'number')) {
     return undefined;
   }
+  if (data !== null && isData !== undefined && !isData(data)) return undefined;
   return raw as unknown as Cached<T>;
 }
 
-function defineCache<T>(name: string): CacheItem<T> {
-  return defineStore<Cached<T>>(`dashboard:cache:${name}`, EMPTY, parseCached);
+function defineCache<T>(name: string, isData?: (data: unknown) => data is T): CacheItem<T> {
+  return defineStore<Cached<T>>(`dashboard:cache:${name}`, EMPTY, (raw) => parseCached(raw, isData));
 }
 
 export const caches = {
@@ -78,8 +81,8 @@ export const caches = {
   /** Tickers of every market shown by any crypto widget; each widget picks its own. */
   crypto: defineCache<CryptoTicker[]>('crypto'),
   economy: defineCache<EconomyIndicator[]>('economy'),
-  /** Public listing from all sources; shown through `settings.hackathonFilter`. */
-  hackathons: defineCache<HackathonList>('hackathons'),
+  /** Public listing from all sources; shown through `settings.hackathonFilter`. Older stored shapes are dropped. */
+  hackathons: defineCache<HackathonList>('hackathons', isHackathonList),
 };
 
 const timetableCaches = new Map<string, CacheItem<Timetable>>();
@@ -223,7 +226,7 @@ export function adoptLegacyLayout(): void {
 export const DEFAULT_HACKATHON_FILTER: HackathonFilter = {
   hiddenSources: [],
   online: true,
-  regions: ['서울', '경기', '인천'],
+  places: ['KR:서울', 'KR:경기', 'KR:인천'],
   freeOnly: false,
 };
 
@@ -239,22 +242,29 @@ function parseLocation(value: unknown): GeoLocation | null {
 const LEGACY_HACKATHON_SOURCES: readonly HackathonSource[] = ['devevent', 'devpost'];
 
 /**
- * A missing or malformed filter falls back to the default; unknown sources and blank regions are dropped.
- * An old `sources` pick (only Dev-Event and Devpost existed) becomes the hidden set of those two.
+ * A missing or malformed filter falls back to the default; unknown sources and malformed places are dropped.
+ * An old `sources` pick (only Dev-Event and Devpost existed) becomes the hidden set of those two, and old
+ * `regions` (Korean 시/도 names) become `KR:<name>` when `places` is absent; other names are dropped.
  */
 function parseHackathonFilter(value: unknown): HackathonFilter {
   if (!isRecord(value)) return DEFAULT_HACKATHON_FILTER;
-  const { hiddenSources, sources, online, regions, freeOnly } = value;
-  if (!Array.isArray(regions) || typeof online !== 'boolean' || typeof freeOnly !== 'boolean') return DEFAULT_HACKATHON_FILTER;
+  const { hiddenSources, sources, online, places, regions, freeOnly } = value;
+  if (typeof online !== 'boolean' || typeof freeOnly !== 'boolean') return DEFAULT_HACKATHON_FILTER;
+  let picked: string[];
+  if (Array.isArray(places)) {
+    picked = places.filter((p): p is string => typeof p === 'string' && /^[A-Z]{2}(:.+)?$/.test(p));
+  } else if (places === undefined && Array.isArray(regions)) {
+    picked = regions.filter((r): r is string => typeof r === 'string' && (KOREAN_REGIONS as readonly string[]).includes(r))
+      .map((r) => `KR:${r}`);
+  } else return DEFAULT_HACKATHON_FILTER;
   let hidden: HackathonSource[];
   if (Array.isArray(hiddenSources)) hidden = [...new Set(hiddenSources.filter(isHackathonSource))];
   else if (hiddenSources === undefined && Array.isArray(sources)) hidden = LEGACY_HACKATHON_SOURCES.filter((s) => !sources.includes(s));
   else return DEFAULT_HACKATHON_FILTER;
-  const names = regions.filter((r): r is string => typeof r === 'string').map((r) => r.trim()).filter((r) => r !== '');
   return {
     hiddenSources: hidden,
     online,
-    regions: [...new Set(names)],
+    places: [...new Set(picked)],
     freeOnly,
   };
 }

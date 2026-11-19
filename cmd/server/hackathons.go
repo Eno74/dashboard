@@ -34,19 +34,19 @@ var errHackathonUpstream = errors.New("hackathon upstream failure")
 // Start and End are YYYY-MM-DD when the source gives no time (a date-only end lasts
 // until 24:00 Asia/Seoul), otherwise RFC 3339 with +09:00.
 type Hackathon struct {
-	ID         string   `json:"id"`
-	Source     string   `json:"source"`
-	Title      string   `json:"title"`
-	URL        string   `json:"url"`
-	Host       string   `json:"host"`
-	Online     bool     `json:"online"`
-	Locations  []string `json:"locations"`
-	Free       *bool    `json:"free"`
-	Tags       []string `json:"tags"`
-	Prize      string   `json:"prize"`
-	PeriodKind string   `json:"periodKind"`
-	Start      *string  `json:"start"`
-	End        string   `json:"end"`
+	ID         string           `json:"id"`
+	Source     string           `json:"source"`
+	Title      string           `json:"title"`
+	URL        string           `json:"url"`
+	Host       string           `json:"host"`
+	Online     bool             `json:"online"`
+	Places     []HackathonPlace `json:"places"`
+	Free       *bool            `json:"free"`
+	Tags       []string         `json:"tags"`
+	Prize      string           `json:"prize"`
+	PeriodKind string           `json:"periodKind"`
+	Start      *string          `json:"start"`
+	End        string           `json:"end"`
 }
 
 // HackathonList is the merged list; Failed names sources whose last fetch failed.

@@ -168,23 +168,14 @@ func (d unstopItem) hackathon() (Hackathon, bool) {
 		return Hackathon{}, false
 	}
 	region := strings.ToLower(strings.TrimSpace(d.Region))
-	locations := []string{}
+	places := []HackathonPlace{}
 	if region == "offline" || region == "hybrid" {
-		place := strings.TrimSpace(d.Address.City)
-		if place == "" {
-			place = strings.TrimSpace(d.Address.State)
-		}
+		country := ""
 		if d.Address.Country != nil {
-			if country := strings.TrimSpace(d.Address.Country.Name); country != "" {
-				if place == "" {
-					place = country
-				} else {
-					place += ", " + country
-				}
-			}
+			country = d.Address.Country.Name
 		}
-		if place != "" {
-			locations = append(locations, place)
+		if p, ok := fieldsPlace(d.Address.City, d.Address.State, country); ok {
+			places = append(places, p)
 		}
 	}
 	tags := []string{}
@@ -200,7 +191,7 @@ func (d unstopItem) hackathon() (Hackathon, bool) {
 		URL:        link,
 		Host:       strings.TrimSpace(d.Organisation.Name),
 		Online:     region == "online" || region == "hybrid",
-		Locations:  locations,
+		Places:     places,
 		Free:       d.free(),
 		Tags:       tags,
 		Prize:      d.prize(),

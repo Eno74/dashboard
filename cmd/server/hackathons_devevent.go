@@ -141,13 +141,13 @@ func (it *deveventItem) hackathon() (Hackathon, bool) {
 		return Hackathon{}, false
 	}
 	h := Hackathon{
-		ID:        "devevent:" + it.url,
-		Source:    "devevent",
-		Title:     it.title,
-		URL:       it.url,
-		Host:      it.host,
-		Locations: []string{},
-		Tags:      []string{},
+		ID:     "devevent:" + it.url,
+		Source: "devevent",
+		Title:  it.title,
+		URL:    it.url,
+		Host:   it.host,
+		Places: []HackathonPlace{},
+		Tags:   []string{},
 	}
 	contest := false
 	for _, tag := range it.tags {
@@ -159,7 +159,7 @@ func (it *deveventItem) hackathon() (Hackathon, bool) {
 		case strings.HasPrefix(tag, "오프라인"):
 			if place, ok := strings.CutPrefix(strings.Replace(tag, "오프라인 (", "오프라인(", 1), "오프라인("); ok {
 				if place = strings.TrimSpace(strings.TrimSuffix(place, ")")); place != "" {
-					h.Locations = append(h.Locations, place)
+					h.Places = append(h.Places, koreanPlace(place))
 				}
 			}
 		case tag == "무료":

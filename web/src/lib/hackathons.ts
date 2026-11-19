@@ -1,4 +1,4 @@
-import type { Hackathon, HackathonFilter, HackathonPeriodKind, HackathonSource } from './model.ts';
+import type { Hackathon, HackathonFilter, HackathonPeriodKind, HackathonPlace, HackathonSource } from './model.ts';
 
 const DAY_MS = 86_400_000;
 const SEOUL_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -21,12 +21,15 @@ export function hackathonEndMs(item: Pick<Hackathon, 'end'>): number {
 }
 
 export function filterHackathons(items: readonly Hackathon[], filter: HackathonFilter, now: number): Hackathon[] {
-  // Offline entries without a place (bare `오프라인`) have an unknown location; keep them like `free: null`.
   return items.filter((item) => hackathonEndMs(item) > now && !filter.hiddenSources.includes(item.source) &&
-    (!filter.freeOnly || item.free !== false) &&
-    ((filter.online && item.online) || (!item.online && item.locations.length === 0) ||
-      item.locations.some((location) => filter.regions.some((region) => location.startsWith(region)))))
+    (!filter.freeOnly || item.free !== false) && matchesPlaces(item, filter))
     .sort((a, b) => hackathonEndMs(a) - hackathonEndMs(b) || a.title.localeCompare(b.title, 'ko'));
+}
+
+/** Offline entries with no known country are kept like `free: null`: the filter cannot tell where they are. */
+function matchesPlaces(item: Hackathon, { online, places }: HackathonFilter): boolean {
+  return (online && item.online) || (!item.online && !item.places.some((p) => p.country !== '')) ||
+    item.places.some((p) => places.includes(p.country) || (p.region !== '' && places.includes(`${p.country}:${p.region}`)));
 }
 
 function seoulDay(ms: number): number {
@@ -60,10 +63,91 @@ export function hackathonPeriodText(item: Hackathon): string {
   return item.start === item.end ? end : `${formatDate(item.start, true)} ~ ${end}`;
 }
 
-export function hackathonRegion(location: string): string {
-  return location.trim().split(/\s+/)[0] ?? '';
+/** The 17 Korean 시/도 short names in their customary order. */
+export const KOREAN_REGIONS = [
+  '서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종', '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주',
+] as const;
+
+/** Filter entry for a place: `KR:서울`, or the bare country code when the region is unknown. */
+export function placeKey(place: Pick<HackathonPlace, 'country' | 'region'>): string {
+  return place.region === '' ? place.country : `${place.country}:${place.region}`;
 }
 
-export function hackathonRegions(items: readonly Hackathon[]): string[] {
-  return [...new Set(items.flatMap((item) => item.locations.map(hackathonRegion)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
+let regionNames: Intl.DisplayNames | null = null;
+
+/** Korean country name; the code itself when unknown, '기타' for an unidentified country. */
+export function countryName(code: string): string {
+  if (code === '') return '기타';
+  try {
+    regionNames ??= new Intl.DisplayNames(['ko'], { type: 'region' });
+    return regionNames.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+export interface HackathonRegionCount {
+  region: string;
+  /** Items with a place in this region. */
+  count: number;
+}
+
+export interface HackathonCountry {
+  country: string;
+  /** Items with a place in this country, whatever the region. */
+  count: number;
+  /** Known regions only; places with region '' are covered by the country itself. */
+  regions: HackathonRegionCount[];
+}
+
+function regionOrder(country: string, a: HackathonRegionCount, b: HackathonRegionCount): number {
+  if (country === 'KR') {
+    const rank = (r: string) => {
+      const i = (KOREAN_REGIONS as readonly string[]).indexOf(r);
+      return i === -1 ? KOREAN_REGIONS.length : i;
+    };
+    const diff = rank(a.region) - rank(b.region);
+    if (diff !== 0) return diff;
+  }
+  return b.count - a.count || a.region.localeCompare(b.region, 'ko');
+}
+
+/**
+ * Countries (identified ones only) found in `items` or referenced by `picked` filter entries, with item counts
+ * and their regions. Korea first, then by count and name; Korean regions in 시/도 order, others by count and name.
+ */
+export function hackathonCountries(items: readonly Hackathon[], picked: readonly string[]): HackathonCountry[] {
+  const counts = new Map<string, { count: number; regions: Map<string, number> }>();
+  const entry = (country: string) => {
+    let found = counts.get(country);
+    if (found === undefined) {
+      found = { count: 0, regions: new Map() };
+      counts.set(country, found);
+    }
+    return found;
+  };
+  for (const item of items) {
+    // Each item counts once per country and once per region, however many venues it lists there.
+    const keys = new Set(item.places.filter((p) => p.country !== '').flatMap((p) => [p.country, placeKey(p)]));
+    for (const key of keys) {
+      const colon = key.indexOf(':');
+      if (colon === -1) entry(key).count += 1;
+      else {
+        const { regions } = entry(key.slice(0, colon));
+        const region = key.slice(colon + 1);
+        regions.set(region, (regions.get(region) ?? 0) + 1);
+      }
+    }
+  }
+  for (const key of picked) {
+    const colon = key.indexOf(':');
+    const { regions } = entry(colon === -1 ? key : key.slice(0, colon));
+    if (colon !== -1 && !regions.has(key.slice(colon + 1))) regions.set(key.slice(colon + 1), 0);
+  }
+  return [...counts].map(([country, { count, regions }]) => ({
+    country,
+    count,
+    regions: [...regions].map(([region, n]) => ({ region, count: n })).sort((a, b) => regionOrder(country, a, b)),
+  })).sort((a, b) => Number(b.country === 'KR') - Number(a.country === 'KR') || b.count - a.count ||
+    countryName(a.country).localeCompare(countryName(b.country), 'ko'));
 }

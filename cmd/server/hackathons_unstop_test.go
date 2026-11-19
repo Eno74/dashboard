@@ -104,25 +104,26 @@ func TestFetchUnstop(t *testing.T) {
 	want := []Hackathon{
 		{
 			ID: "unstop:1818894", Source: "unstop", Title: "Anveshak", URL: "https://unstop.com/hackathons/anveshak-1818894",
-			Host: "Org Techfest", Online: false, Locations: []string{"Powai, India"}, Free: &no, Tags: []string{},
+			Host: "Org Techfest", Online: false, Places: []HackathonPlace{{Country: "IN", Region: "Maharashtra", Label: "Powai, Maharashtra"}},
+			Free: &no, Tags: []string{},
 			Prize: "₹75,000 + $1,000", PeriodKind: "apply", Start: &regStart, End: "2026-11-26T03:29:00+09:00",
 		},
 		{
 			ID: "unstop:1818968", Source: "unstop", Title: "Campus to Cloud Hackathon",
 			URL: "https://unstop.com/hackathons/campus-to-cloud-hackathon-1818968", Host: "Org Cloud", Online: true,
-			Locations: []string{}, Free: &yes, Tags: []string{"Cloud Engineering", "Cloud Computing"},
+			Places: []HackathonPlace{}, Free: &yes, Tags: []string{"Cloud Engineering", "Cloud Computing"},
 			Prize: "₹150,000", PeriodKind: "apply", Start: &regStart, End: "2026-11-30T03:30:00+09:00",
 		},
 		{
 			// A start after the end is dropped.
 			ID: "unstop:10", Source: "unstop", Title: "Late Starter", URL: "https://unstop.com/hackathons/late-10",
-			Host: "Org L", Locations: []string{}, Free: &yes, Tags: []string{}, Online: true,
+			Host: "Org L", Places: []HackathonPlace{}, Free: &yes, Tags: []string{}, Online: true,
 			PeriodKind: "apply", End: "2026-12-06T01:30:00+09:00",
 		},
 		{
 			// No registration window: the opportunity end; relative public_url; no fee info.
 			ID: "unstop:1817737", Source: "unstop", Title: "CodeWarriors", URL: "https://unstop.com/hackathons/codewarriors-1817737",
-			Host: "BuildX", Online: true, Locations: []string{"Tamil Nadu"}, Tags: []string{},
+			Host: "BuildX", Online: true, Places: []HackathonPlace{{Region: "Tamil Nadu", Label: "Tamil Nadu"}}, Tags: []string{},
 			PeriodKind: "event", End: "2026-12-13T13:20:44+09:00",
 		},
 	}

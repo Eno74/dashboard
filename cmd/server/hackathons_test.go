@@ -113,31 +113,33 @@ func TestParseDevEvent(t *testing.T) {
 	}
 	want := []Hackathon{
 		{ID: "devevent:https://example.com/jeju", Source: "devevent", Title: "제주 AI 챌린지", URL: "https://example.com/jeju",
-			Host: "제주테크노파크", Online: true, Locations: []string{}, Free: new(true), Tags: []string{"AI"},
+			Host: "제주테크노파크", Online: true, Places: []HackathonPlace{}, Free: new(true), Tags: []string{"AI"},
 			PeriodKind: "apply", Start: new("2026-10-26T10:00:00+09:00"), End: "2026-11-20T10:00:00+09:00"},
 		{ID: "devevent:https://example.com/notion", Source: "devevent", Title: "Notion AI Hackathon Seoul", URL: "https://example.com/notion",
-			Host: "Team.HUMAN (Notion Korea 지원)", Locations: []string{"서울 서초구"}, Free: new(true), Tags: []string{"AI"},
+			Host: "Team.HUMAN (Notion Korea 지원)", Places: []HackathonPlace{{Country: "KR", Region: "서울", Label: "서울 서초구"}},
+			Free: new(true), Tags: []string{"AI"},
 			PeriodKind: "event", Start: new("2026-11-21T10:00:00+09:00"), End: "2026-11-21T19:00:00+09:00"},
 		{ID: "devevent:https://example.com/dino", Source: "devevent", Title: "[2회차] 디노티시아 해커톤", URL: "https://example.com/dino",
-			Host: "디노티시아", Online: true, Locations: []string{"경기 성남시"}, Free: new(false), Tags: []string{},
+			Host: "디노티시아", Online: true, Places: []HackathonPlace{{Country: "KR", Region: "경기", Label: "경기 성남시"}},
+			Free: new(false), Tags: []string{},
 			PeriodKind: "apply", Start: new("2026-11-02"), End: "2026-11-28"},
 		{ID: "devevent:https://example.com/ended", Source: "devevent", Title: "Ended contest", URL: "https://example.com/ended",
-			Online: true, Locations: []string{}, Tags: []string{},
+			Online: true, Places: []HackathonPlace{}, Tags: []string{},
 			PeriodKind: "apply", Start: new("2026-10-29"), End: "2026-11-18T23:59:00+09:00"},
 		{ID: "devevent:https://example.com/point", Source: "devevent", Title: "Single point", URL: "https://example.com/point",
-			Locations: []string{"인천 연수구"}, Tags: []string{},
+			Places: []HackathonPlace{{Country: "KR", Region: "인천", Label: "인천 연수구"}}, Tags: []string{},
 			PeriodKind: "event", Start: new("2026-11-30T11:00:00+09:00"), End: "2026-11-30T11:00:00+09:00"},
 		// Bare 오프라인 has no place; a long window starting >6 months before the heading stays in its year.
 		{ID: "devevent:https://example.com/long", Source: "devevent", Title: "Long window", URL: "https://example.com/long",
-			Locations: []string{}, Tags: []string{},
+			Places: []HackathonPlace{}, Tags: []string{},
 			PeriodKind: "apply", Start: new("2026-04-01"), End: "2026-11-30"},
 		// December section with a January date rolls into the next year.
 		{ID: "devevent:https://example.com/newyear", Source: "devevent", Title: "New Year contest", URL: "https://example.com/newyear",
-			Online: true, Locations: []string{}, Tags: []string{},
+			Online: true, Places: []HackathonPlace{}, Tags: []string{},
 			PeriodKind: "apply", Start: new("2026-12-01"), End: "2027-01-15"},
 		// January section with a December date belongs to the previous year.
 		{ID: "devevent:https://example.com/winter", Source: "devevent", Title: "Winter contest", URL: "https://example.com/winter",
-			Online: true, Locations: []string{}, Tags: []string{},
+			Online: true, Places: []HackathonPlace{}, Tags: []string{},
 			PeriodKind: "apply", Start: new("2026-12-20"), End: "2027-01-31"},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -163,17 +165,17 @@ func TestFetchDevpost(t *testing.T) {
 	}
 	want := []Hackathon{
 		{ID: "devpost:1", Source: "devpost", Title: "Alpha", URL: "https://alpha.devpost.com/", Host: "Org A", Online: true,
-			Locations: []string{}, Tags: []string{"AI", "Web"}, Prize: "$100,000", PeriodKind: "submission",
+			Places: []HackathonPlace{}, Tags: []string{"AI", "Web"}, Prize: "$100,000", PeriodKind: "submission",
 			Start: new("2026-10-30"), End: "2026-12-04"},
 		{ID: "devpost:2", Source: "devpost", Title: "Beta", URL: "https://beta.devpost.com/", Online: true,
-			Locations: []string{}, Tags: []string{}, PeriodKind: "submission", Start: new("2026-11-11"), End: "2026-11-30"},
+			Places: []HackathonPlace{}, Tags: []string{}, PeriodKind: "submission", Start: new("2026-11-11"), End: "2026-11-30"},
 		{ID: "devpost:3", Source: "devpost", Title: "Gamma", URL: "https://gamma.devpost.com/", Host: "Org G", Online: true,
-			Locations: []string{}, Tags: []string{"Games"}, Prize: "€5,000", PeriodKind: "submission",
+			Places: []HackathonPlace{}, Tags: []string{"Games"}, Prize: "€5,000", PeriodKind: "submission",
 			Start: new("2026-12-15"), End: "2027-01-10"},
 		{ID: "devpost:4", Source: "devpost", Title: "Delta", URL: "https://delta.devpost.com/", Host: "Org D", Online: true,
-			Locations: []string{}, Tags: []string{}, PeriodKind: "submission", Start: new("2026-11-20"), End: "2026-11-20"},
+			Places: []HackathonPlace{}, Tags: []string{}, PeriodKind: "submission", Start: new("2026-11-20"), End: "2026-11-20"},
 		{ID: "devpost:8", Source: "devpost", Title: "Echo", URL: "https://echo.devpost.com/", Host: "Org E", Online: true,
-			Locations: []string{}, Tags: []string{}, Prize: "$1,000", PeriodKind: "submission",
+			Places: []HackathonPlace{}, Tags: []string{}, Prize: "$1,000", PeriodKind: "submission",
 			Start: new("2026-12-28"), End: "2027-01-03"},
 	}
 	if !reflect.DeepEqual(got, want) {

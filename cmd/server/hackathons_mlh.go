@@ -180,10 +180,10 @@ func (e mlhEvent) hackathon(base string, now time.Time) (Hackathon, bool) {
 
 	format := strings.ToLower(strings.TrimSpace(e.FormatType))
 	online := format == "digital" || strings.Contains(format, "hybrid")
-	locations := []string{}
+	places := []HackathonPlace{}
 	if format != "digital" {
-		if place := e.place(); place != "" {
-			locations = append(locations, place)
+		if p, ok := e.place(); ok {
+			places = append(places, p)
 		}
 	}
 
@@ -212,7 +212,7 @@ func (e mlhEvent) hackathon(base string, now time.Time) (Hackathon, bool) {
 		URL:        link,
 		Host:       strings.TrimSpace(e.OrganizationName),
 		Online:     online,
-		Locations:  locations,
+		Places:     places,
 		Tags:       tags,
 		PeriodKind: "event",
 		Start:      start,
@@ -220,25 +220,13 @@ func (e mlhEvent) hackathon(base string, now time.Time) (Hackathon, bool) {
 	}, true
 }
 
-// place is the venue as MLH shows it ("London, Ontario") with the country code appended
-// ("London, Ontario, CA"), or the venue address parts when the display text is missing.
-func (e mlhEvent) place() string {
-	country := strings.TrimSpace(e.VenueAddress.Country)
-	parts := []string{}
+// place is the venue: country and region from the venue address, the label as MLH shows
+// it ("London, Ontario") or the address parts when the display text is missing.
+func (e mlhEvent) place() (HackathonPlace, bool) {
+	a := e.VenueAddress
+	p, ok := fieldsPlace(a.City, a.State, a.Country)
 	if loc := strings.Join(strings.Fields(e.Location), " "); loc != "" {
-		parts = append(parts, loc)
-	} else {
-		for _, p := range []string{e.VenueAddress.City, e.VenueAddress.State} {
-			if p = strings.TrimSpace(p); p != "" {
-				parts = append(parts, p)
-			}
-		}
+		p.Label, ok = loc, true
 	}
-	if len(parts) == 0 {
-		return country
-	}
-	if country != "" && !strings.HasSuffix(", "+parts[len(parts)-1], ", "+country) {
-		parts = append(parts, country)
-	}
-	return strings.Join(parts, ", ")
+	return p, ok
 }

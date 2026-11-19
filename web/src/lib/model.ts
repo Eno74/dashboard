@@ -100,14 +100,17 @@ export interface Settings {
 
 /**
  * An item passes when its source is not hidden, it is free or `freeOnly` is off, and it is
- * online while `online` is on, offline with no known place, or one of its locations
- * starts with a picked region. Sources are stored as hidden so newly added ones show up.
+ * online while `online` is on, offline with no place of a known country, or has a place
+ * matching one of `places`. Sources are stored as hidden so newly added ones show up.
  */
 export interface HackathonFilter {
   hiddenSources: HackathonSource[];
   online: boolean;
-  /** Leading words of offline locations, e.g. '서울', '경기'. */
-  regions: string[];
+  /**
+   * Picked places: a country code (`'KR'`, every region of it, including places whose
+   * region is unknown) or `<country>:<region>` (`'KR:서울'`, `'US:California'`).
+   */
+  places: string[];
   freeOnly: boolean;
 }
 
@@ -359,8 +362,8 @@ export interface Hackathon {
   /** Organizer; '' when the source gives none. */
   host: string;
   online: boolean;
-  /** Offline places as given, e.g. '서울 강남구'. Empty for online-only events and offline ones without a place. */
-  locations: string[];
+  /** Offline venues. Empty for online-only events and offline ones without a known place. */
+  places: HackathonPlace[];
   /** null when the source does not say (Devpost). */
   free: boolean | null;
   /** Topic tags (Dev-Event) or themes (Devpost). */
@@ -372,6 +375,19 @@ export interface Hackathon {
   start: string | null;
   /** Same format as `start`; a date-only end lasts until 24:00 Asia/Seoul of that day. */
   end: string;
+}
+
+/** One offline venue. */
+export interface HackathonPlace {
+  /** ISO 3166-1 alpha-2 code, e.g. 'KR', 'US'; '' when the country could not be identified. */
+  country: string;
+  /**
+   * KR: one of the 17 short 시/도 names (서울 부산 대구 인천 광주 대전 울산 세종 경기 강원 충북 충남 전북 전남 경북 경남 제주).
+   * Elsewhere the state/province in English, US and CA abbreviations expanded ('California', 'Ontario'). '' when unknown.
+   */
+  region: string;
+  /** Place as the source gives it, for display: '서울 강남구', 'London, Ontario'. */
+  label: string;
 }
 
 /** GET /api/hackathons: items ending soonest first; `failed` lists sources whose latest fetch failed. */

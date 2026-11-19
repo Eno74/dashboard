@@ -15,7 +15,7 @@ import (
 const devfolioOpenBody = `{"hits":{"total":{"value":5},"hits":[
 	{"_source":{"uuid":"aaa1","name":"Alpha Hacks","slug":"alpha-hacks","private":false,
 	 "starts_at":"2026-11-27T18:30:00+00:00","ends_at":"2026-11-28T18:30:00+00:00","timezone":"Asia/Calcutta",
-	 "is_online":false,"city":"Kolkata","country":"India","location":"Some College, Kolkata, West Bengal, India",
+	 "is_online":false,"city":"Kolkata","state":"West Bengal","country":"India","location":"Some College, Kolkata, West Bengal, India",
 	 "hosted_by":null,"hashtags":[],"themes":[{"name":"Hardware","verified":true},{"name":" "}],
 	 "prizes":[{"name":"1st Place"}],
 	 "hackathon_setting":{"reg_starts_at":"2026-09-18T18:30:00+00:00","reg_ends_at":"2026-11-19T18:30:00+00:00","subdomain":"alpha-hacks"}}},
@@ -73,17 +73,18 @@ func TestFetchDevfolio(t *testing.T) {
 	str := func(s string) *string { return &s }
 	alpha := Hackathon{
 		ID: "devfolio:aaa1", Source: "devfolio", Title: "Alpha Hacks", URL: "https://alpha-hacks.devfolio.co/",
-		Locations: []string{"Kolkata, India"}, Tags: []string{"Hardware"}, PeriodKind: "apply",
+		Places: []HackathonPlace{{Country: "IN", Region: "West Bengal", Label: "Kolkata, West Bengal"}},
+		Tags:   []string{"Hardware"}, PeriodKind: "apply",
 		Start: str("2026-09-19T03:30:00+09:00"), End: "2026-11-20T03:30:00+09:00",
 	}
 	beta := Hackathon{
 		ID: "devfolio:bbb2", Source: "devfolio", Title: "Beta Online", URL: "https://beta.devfolio.co/",
-		Host: "Beta Club", Online: true, Locations: []string{}, Tags: []string{}, PeriodKind: "event",
+		Host: "Beta Club", Online: true, Places: []HackathonPlace{}, Tags: []string{}, PeriodKind: "event",
 		Start: str("2026-11-22T03:30:00+09:00"), End: "2026-11-25T03:29:00+09:00",
 	}
 	gamma := Hackathon{
 		ID: "devfolio:fff6", Source: "devfolio", Title: "Gamma", URL: "https://gamma.devfolio.co/",
-		Locations: []string{}, Tags: []string{}, PeriodKind: "apply",
+		Places: []HackathonPlace{}, Tags: []string{}, PeriodKind: "apply",
 		Start: str("2026-11-25T03:30:00+09:00"), End: "2027-01-15T03:30:00+09:00",
 	}
 

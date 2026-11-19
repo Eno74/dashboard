@@ -127,16 +127,19 @@ func TestFetchMLH(t *testing.T) {
 	str := func(s string) *string { return &s }
 	want := []Hackathon{
 		{ID: "mlh:ev-a", Source: "mlh", Title: "Hack Alpha", URL: "https://alpha.example.com", Host: "",
-			Online: false, Locations: []string{"London, Ontario, CA"}, Tags: []string{"MLH", "Software", "Hardware", "High School"},
+			Online: false, Places: []HackathonPlace{{Country: "CA", Region: "Ontario", Label: "London, Ontario"}},
+			Tags:       []string{"MLH", "Software", "Hardware", "High School"},
 			PeriodKind: "event", Start: str("2026-11-21T08:00:00+09:00"), End: "2026-11-23T05:00:00+09:00"},
 		{ID: "mlh:ev-b", Source: "mlh", Title: "Beta Hacks", URL: base + "/events/b/prizes", Host: "",
-			Online: true, Locations: []string{"Brooklyn, New York, US"}, Tags: []string{"MLH", "Women Only"},
+			Online: true, Places: []HackathonPlace{{Country: "US", Region: "New York", Label: "Brooklyn, New York"}},
+			Tags:       []string{"MLH", "Women Only"},
 			PeriodKind: "event", Start: str("2026-11-28T10:11:11+09:00"), End: "2026-11-30T08:59:59+09:00"},
 		{ID: "mlh:ev-c", Source: "mlh", Title: "Cloud Jam", URL: "https://cloud.example.com/", Host: "Org C",
-			Online: true, Locations: []string{}, Tags: []string{"MLH", "AI"},
+			Online: true, Places: []HackathonPlace{}, Tags: []string{"MLH", "AI"},
 			PeriodKind: "event", Start: nil, End: "2026-12-06T03:00:00+09:00"},
 		{ID: "mlh:ev-e", Source: "mlh", Title: "Echo Hacks", URL: "https://echo.example.com", Host: "",
-			Online: false, Locations: []string{"A Coruña, Galicia, ES"}, Tags: []string{"MLH", "Beginner"},
+			Online: false, Places: []HackathonPlace{{Country: "ES", Region: "Galicia", Label: "A Coruña, Galicia"}},
+			Tags:       []string{"MLH", "Beginner"},
 			PeriodKind: "event", Start: str("2026-11-18T23:00:00+09:00"), End: "2026-11-21T07:00:00+09:00"},
 	}
 	if !reflect.DeepEqual(items, want) {
@@ -182,7 +185,8 @@ func TestFetchMLHSeasonBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 3 || items[2].ID != "mlh:ev-n" || !reflect.DeepEqual(items[2].Locations, []string{"Austin, TX, US"}) {
+	if len(items) != 3 || items[2].ID != "mlh:ev-n" ||
+		!reflect.DeepEqual(items[2].Places, []HackathonPlace{{Country: "US", Region: "Texas", Label: "Austin, TX"}}) {
 		t.Fatalf("items %+v", items)
 	}
 }

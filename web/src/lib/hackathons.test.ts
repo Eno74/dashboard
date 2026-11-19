@@ -1,29 +1,49 @@
 import { describe, expect, it } from 'vitest';
-import { filterHackathons, hackathonDeadlineLabel, hackathonEndMs, hackathonPeriodText, hackathonRegions } from './hackathons.ts';
-import type { Hackathon, HackathonFilter } from './model.ts';
+import { countryName, filterHackathons, hackathonCountries, hackathonDeadlineLabel, hackathonEndMs, hackathonPeriodText, placeKey } from './hackathons.ts';
+import type { Hackathon, HackathonFilter, HackathonPlace } from './model.ts';
 
-const filter: HackathonFilter = { hiddenSources: [], online: true, regions: ['서울', '경기', '인천'], freeOnly: false };
+const filter: HackathonFilter = { hiddenSources: [], online: true, places: ['KR:서울', 'KR:경기', 'KR:인천'], freeOnly: false };
 const now = Date.parse('2026-11-19T12:00:00+09:00');
+const gangnam: HackathonPlace = { country: 'KR', region: '서울', label: '서울 강남구' };
 const item: Hackathon = {
   id: 'devevent:https://example.org/contest', source: 'devevent', title: '해커톤', url: 'https://example.org/contest', host: '',
-  online: false, locations: ['서울 강남구'], free: true, tags: [], prize: '', periodKind: 'apply', start: null, end: '2026-11-22',
+  online: false, places: [gangnam], free: true, tags: [], prize: '', periodKind: 'apply', start: null, end: '2026-11-22',
 };
+const busan: HackathonPlace = { country: 'KR', region: '부산', label: '부산' };
+const korea: HackathonPlace = { country: 'KR', region: '', label: '오프라인' };
+const london: HackathonPlace = { country: 'CA', region: 'Ontario', label: 'London, Ontario' };
+const unknown: HackathonPlace = { country: '', region: '', label: 'Somewhere' };
 
 describe('filterHackathons', () => {
-  it('matches region prefixes, not substrings, and drops hidden sources', () => {
+  it('matches picked regions exactly and drops hidden sources', () => {
     expect(filterHackathons([item], filter, now)).toEqual([item]);
-    expect(filterHackathons([{ ...item, locations: ['부산 서울센터'] }], filter, now)).toEqual([]);
+    expect(filterHackathons([{ ...item, places: [busan] }], filter, now)).toEqual([]);
+    expect(filterHackathons([{ ...item, places: [korea] }], filter, now)).toEqual([]);
+    expect(filterHackathons([{ ...item, places: [busan, gangnam] }], filter, now)).toHaveLength(1);
     expect(filterHackathons([item], { ...filter, hiddenSources: ['devevent'] }, now)).toEqual([]);
-    expect(filterHackathons([item], { ...filter, regions: [] }, now)).toEqual([]);
-    // Bare `오프라인` (place unknown) is kept regardless of regions.
-    expect(filterHackathons([{ ...item, locations: [] }], { ...filter, regions: [] }, now)).toHaveLength(1);
+    expect(filterHackathons([item], { ...filter, places: [] }, now)).toEqual([]);
   });
 
-  it('includes online items only when enabled, or when their offline location matches', () => {
-    const online = { ...item, online: true, locations: [] };
+  it('picks every region of a country, including places with an unknown region', () => {
+    const country = { ...filter, places: ['KR'] };
+    expect(filterHackathons([item, { ...item, places: [busan] }, { ...item, places: [korea] }], country, now)).toHaveLength(3);
+    expect(filterHackathons([{ ...item, places: [london] }], country, now)).toEqual([]);
+    expect(filterHackathons([{ ...item, places: [london] }], { ...filter, places: ['CA:Ontario'] }, now)).toHaveLength(1);
+  });
+
+  it('keeps offline places whose country is unknown regardless of picks', () => {
+    const none = { ...filter, places: [] };
+    expect(filterHackathons([{ ...item, places: [] }], none, now)).toHaveLength(1);
+    expect(filterHackathons([{ ...item, places: [unknown] }], none, now)).toHaveLength(1);
+    expect(filterHackathons([{ ...item, places: [unknown, busan] }], none, now)).toEqual([]);
+  });
+
+  it('includes online items only when enabled, or when their offline place matches', () => {
+    const online = { ...item, online: true, places: [] };
     expect(filterHackathons([online], filter, now)).toEqual([online]);
     expect(filterHackathons([online], { ...filter, online: false }, now)).toEqual([]);
     expect(filterHackathons([{ ...item, online: true }], { ...filter, online: false }, now)).toHaveLength(1);
+    expect(filterHackathons([{ ...item, online: true, places: [busan] }], { ...filter, online: false }, now)).toEqual([]);
   });
 
   it('freeOnly excludes paid events but retains unknown fees', () => {
@@ -69,9 +89,40 @@ describe('hackathon labels', () => {
     expect(hackathonDeadlineLabel({ ...item, end: '2026-11-18' }, now)).toBe('마감');
   });
 
-  it('formats full periods and distinct leading location words', () => {
+  it('formats full periods', () => {
     expect(hackathonPeriodText({ ...item, start: '2026-11-21T09:30:00+09:00' })).toBe('2026.11.21(토) 09:30 ~ 2026.11.22(일)');
     expect(hackathonPeriodText(item)).toBe('~ 2026.11.22(일)');
-    expect(hackathonRegions([item, { ...item, locations: ['서울 종로구', '경기 수원시', ''] }])).toEqual(['경기', '서울']);
+  });
+});
+
+describe('hackathon places', () => {
+  it('keys places by country and known region', () => {
+    expect(placeKey(gangnam)).toBe('KR:서울');
+    expect(placeKey(korea)).toBe('KR');
+  });
+
+  it('names countries in Korean', () => {
+    expect(countryName('KR')).toBe('대한민국');
+    expect(countryName('')).toBe('기타');
+  });
+
+  it('lists countries Korea first, then by count, with item counts per country and region', () => {
+    const us: HackathonPlace = { country: 'US', region: 'California', label: 'San Francisco, CA' };
+    const items = [
+      { ...item, places: [london] }, { ...item, places: [london] }, { ...item, places: [us] },
+      { ...item, places: [busan, gangnam, { ...gangnam, label: '서울 종로구' }] }, { ...item, places: [korea] }, { ...item, places: [unknown] },
+    ];
+    expect(hackathonCountries(items, ['KR:제주', 'GB'])).toEqual([
+      { country: 'KR', count: 2, regions: [{ region: '서울', count: 1 }, { region: '부산', count: 1 }, { region: '제주', count: 0 }] },
+      { country: 'CA', count: 2, regions: [{ region: 'Ontario', count: 2 }] },
+      { country: 'US', count: 1, regions: [{ region: 'California', count: 1 }] },
+      { country: 'GB', count: 0, regions: [] },
+    ]);
+  });
+
+  it('orders non-Korean regions by count, then name', () => {
+    const place = (region: string): HackathonPlace => ({ country: 'US', region, label: region });
+    const items = [{ ...item, places: [place('Texas')] }, { ...item, places: [place('Georgia')] }, { ...item, places: [place('Texas')] }];
+    expect(hackathonCountries(items, ['US:Alaska'])[0]?.regions.map((r) => r.region)).toEqual(['Texas', 'Georgia', 'Alaska']);
   });
 });

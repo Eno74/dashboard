@@ -58,16 +58,17 @@ func TestFetchLinkareer(t *testing.T) {
 	start2 := "2026-11-16T00:00:00+09:00"
 	want := []Hackathon{
 		{ID: "linkareer:356503", Source: "linkareer", Title: "공공데이터 AI 활용대회",
-			URL: "https://linkareer.com/activity/356503", Host: "탄소중립지원센터", Locations: []string{},
+			URL: "https://linkareer.com/activity/356503", Host: "탄소중립지원센터", Places: []HackathonPlace{},
 			Tags: []string{"과학/공학"}, Prize: "510만 원", PeriodKind: "apply",
 			Start: &start, End: "2026-11-20T23:59:59+09:00"},
 		{ID: "linkareer:365130", Source: "linkareer", Title: "Vision AI 해커톤",
-			URL: "https://linkareer.com/activity/365130", Host: "Org B", Locations: []string{},
+			URL: "https://linkareer.com/activity/365130", Host: "Org B", Places: []HackathonPlace{},
 			Tags: []string{"과학/공학", "학술"}, PeriodKind: "apply",
 			Start: &start2, End: "2027-01-10T23:59:59+09:00"},
 		{ID: "linkareer:363983", Source: "linkareer", Title: "청년 해커톤",
-			URL: "https://linkareer.com/activity/363983", Host: "Org C", Locations: []string{"대구", "경기"},
-			Tags: []string{"멘토링"}, PeriodKind: "apply", End: "2026-12-18T23:59:59+09:00"},
+			URL: "https://linkareer.com/activity/363983", Host: "Org C",
+			Places: []HackathonPlace{{Country: "KR", Region: "대구", Label: "대구"}, {Country: "KR", Region: "경기", Label: "경기"}},
+			Tags:   []string{"멘토링"}, PeriodKind: "apply", End: "2026-12-18T23:59:59+09:00"},
 	}
 	if !reflect.DeepEqual(items, want) {
 		t.Fatalf("items:\n got %+v\nwant %+v", items, want)

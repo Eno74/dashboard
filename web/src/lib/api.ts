@@ -14,6 +14,7 @@ import type {
   DormMenuDay,
   Hackathon,
   HackathonList,
+  HackathonPlace,
   HackathonSource,
   Link,
   MemoSection,
@@ -733,24 +734,36 @@ export function isHackathonSource(value: unknown): value is HackathonSource {
   return (HACKATHON_SOURCES as readonly unknown[]).includes(value);
 }
 
+function isHackathonPlace(v: unknown): v is HackathonPlace {
+  return isRecord(v) && typeof v.country === 'string' && (v.country === '' || /^[A-Z]{2}$/.test(v.country)) &&
+    typeof v.region === 'string' && typeof v.label === 'string';
+}
+
 function isHackathon(v: unknown): v is Hackathon {
   return isRecord(v) && typeof v.id === 'string' && isHackathonSource(v.source) && typeof v.title === 'string' &&
     typeof v.url === 'string' && v.url.startsWith('https://') && typeof v.host === 'string' &&
-    typeof v.online === 'boolean' && isStringArray(v.locations) && (typeof v.free === 'boolean' || v.free === null) &&
+    typeof v.online === 'boolean' && Array.isArray(v.places) && v.places.every(isHackathonPlace) &&
+    (typeof v.free === 'boolean' || v.free === null) &&
     isStringArray(v.tags) && typeof v.prize === 'string' &&
     (v.periodKind === 'apply' || v.periodKind === 'event' || v.periodKind === 'submission') &&
     (typeof v.start === 'string' || v.start === null) && typeof v.end === 'string';
+}
+
+/** Also guards the stored hackathons cache, which may hold an older item shape. */
+export function isHackathonList(v: unknown): v is HackathonList {
+  return isRecord(v) && Array.isArray(v.items) && v.items.every(isHackathon) &&
+    Array.isArray(v.failed) && v.failed.every(isHackathonSource);
 }
 
 /** GET /api/hackathons: all sources merged, soonest end first; `failed` lists sources serving stale items. */
 export async function getHackathons(): Promise<HackathonList> {
   const response = await request('/api/hackathons', { headers: JSON_HEADERS });
   const body = await readJson(response);
-  if (!isRecord(body) || !Array.isArray(body.items) || !body.items.every(isHackathon) ||
-    !Array.isArray(body.failed) || !body.failed.every(isHackathonSource)) throw new Error(BAD_SHAPE);
+  if (!isHackathonList(body)) throw new Error(BAD_SHAPE);
   return {
-    items: body.items.map(({ id, source, title, url, host, online, locations, free, tags, prize, periodKind, start, end }) =>
-      ({ id, source, title, url, host, online, locations, free, tags, prize, periodKind, start, end })),
+    items: body.items.map(({ id, source, title, url, host, online, places, free, tags, prize, periodKind, start, end }) =>
+      ({ id, source, title, url, host, online, places: places.map(({ country, region, label }) => ({ country, region, label })),
+        free, tags, prize, periodKind, start, end })),
     failed: body.failed,
   };
 }

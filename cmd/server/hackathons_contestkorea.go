@@ -143,7 +143,7 @@ func contestkoreaRow(row string, now time.Time) (Hackathon, bool) {
 		Title:      title,
 		URL:        link.String(),
 		Host:       contestkoreaText(contestkoreaHost, row),
-		Locations:  []string{},
+		Places:     []HackathonPlace{},
 		Tags:       tags,
 		PeriodKind: "apply",
 		Start:      &start,

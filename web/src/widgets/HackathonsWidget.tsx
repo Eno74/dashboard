@@ -1,7 +1,8 @@
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { caches, settings } from '../lib/cache.ts';
-import { filterHackathons, HACKATHON_SOURCE_NAMES, hackathonDeadlineLabel, hackathonRegion } from '../lib/hackathons.ts';
+import { countryName, filterHackathons, HACKATHON_SOURCE_NAMES, hackathonDeadlineLabel } from '../lib/hackathons.ts';
+import type { Hackathon } from '../lib/model.ts';
 import { diveIntoWidget } from '../lib/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { HACKATHONS_HASH } from '../lib/route.ts';
@@ -10,6 +11,14 @@ import { CacheStatus } from './CacheStatus.tsx';
 import type { WidgetProps } from './types.ts';
 
 const INTERACTIVE = 'button, a, input, select, textarea, label';
+
+/** Korean places by 시/도, elsewhere by country. */
+function placeBadge(item: Hackathon): string {
+  if (item.online) return '온라인';
+  const place = item.places[0];
+  if (place === undefined) return '장소 미정';
+  return place.country === 'KR' && place.region !== '' ? place.region : countryName(place.country);
+}
 
 export function HackathonsWidget({ headerActionsTarget }: WidgetProps) {
   const cached = useCached(caches.hackathons);
@@ -61,7 +70,7 @@ export function HackathonsWidget({ headerActionsTarget }: WidgetProps) {
           <li key={item.id} className="hackathons-widget-row">
             <a className="hackathons-widget-title" href={item.url} target="_blank" rel="noopener noreferrer" title={item.title}>{item.title}</a>
             <span className="hackathons-widget-deadline">{hackathonDeadlineLabel(item, now)}</span>
-            <span className="hackathons-widget-badge">{item.online ? '온라인' : hackathonRegion(item.locations[0] ?? '') || '장소 미정'}</span>
+            <span className="hackathons-widget-badge">{placeBadge(item)}</span>
           </li>
         ))}
       </ul>

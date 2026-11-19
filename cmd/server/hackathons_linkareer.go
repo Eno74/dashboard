@@ -112,10 +112,10 @@ func (a linkareerActivity) hackathon() (Hackathon, bool) {
 		s := linkareerTime(*a.RecruitStartAt)
 		start = &s
 	}
-	locations := []string{}
+	places := []HackathonPlace{}
 	for _, r := range a.Regions {
 		if name := strings.TrimSpace(r.Name); name != "" && name != linkareerNoRegion {
-			locations = append(locations, name)
+			places = append(places, koreanPlace(name))
 		}
 	}
 	tags := []string{}
@@ -130,7 +130,7 @@ func (a linkareerActivity) hackathon() (Hackathon, bool) {
 		Title:      title,
 		URL:        u,
 		Host:       strings.TrimSpace(a.OrganizationName),
-		Locations:  locations,
+		Places:     places,
 		Tags:       tags,
 		Prize:      linkareerPrize(a.Awards),
 		PeriodKind: "apply",
