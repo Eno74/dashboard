@@ -17,6 +17,7 @@ import {
   refreshCalendar,
   refreshCrypto,
   refreshEconomy,
+  refreshHackathons,
   refreshLinks,
   refreshMealsFor,
   refreshMemo,
@@ -63,6 +64,7 @@ export function startApp(): () => void {
     stocksLedger: () => canRefresh() ? refreshStocksLedger() : Promise.resolve(false),
     crypto: () => canRefresh() ? refreshCrypto() : Promise.resolve(false),
     economy: () => canRefresh() ? refreshEconomy() : Promise.resolve(false),
+    hackathons: () => canRefresh() ? refreshHackathons() : Promise.resolve(false),
   });
 
   let serverAt = 0;

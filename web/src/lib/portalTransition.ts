@@ -25,11 +25,11 @@ const SEARCH_ARRIVE_MS = 560;
 const WIDGET_EASING = 'cubic-bezier(.33, 1, .68, 1)';
 /** Size at the search box; big enough to read as a small card rather than a speck. */
 const WIDGET_START_SCALE = .15;
-/** Dashboard half of the stocks transition; with LAND_MS the whole trip takes 0.8 s (1 s at 1.25x speed). */
+/** Dashboard half of the page dive transition; with LAND_MS the whole trip takes 0.8 s (1 s at 1.25x speed). */
 const DIVE_MS = 400;
 const DIVE_SCALE = 1.8;
 /**
- * The whole stocks trip (dive then landing, either way) follows one logarithmic
+ * The whole dive trip (dive then landing, either way) follows one logarithmic
  * curve, ln(1 + kx') / ln(1 + k): fastest at the click and slowing the whole way, so
  * the camera never pauses or speeds up again at the hand-over. A plain log still
  * moves at its last frame and stops with a jolt; x' = 1 - (1 - x)^1.5 brings the
@@ -51,7 +51,7 @@ const LOG_FIRST = logPart(0, .5);
 /** Second half: the screen arriving, and the sky moving with it. */
 const LOG_SECOND = logPart(.5, 1);
 /**
- * Leaving the stocks page: each half runs the whole curve, so the dashboard's big
+ * Leaving a dived-into page: each half runs the whole curve, so the dashboard's big
  * 5x-to-1x return starts fast and settles like the entrance instead of riding the
  * curve's flat tail and stopping abruptly.
  */
@@ -59,7 +59,7 @@ const LOG_FULL = logPart(0, 1);
 /**
  * The page opened by a dive grows into view: its panels, already laid out, start
  * shrunk toward the dive point and invisible, and grow into place while the sky
- * behind them zooms further in and darkens (`.app-space-stocks`). Leaving plays it
+ * behind them zooms further in and darkens (`.app-space-dive`). Leaving plays it
  * backwards, shrinking the page away. No blur: a filter is repainted every frame
  * for each panel and made the transition stutter.
  */
@@ -308,14 +308,14 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
     // Navigation cancels the transition, never redirects after unmount.
   } finally {
     signal.removeEventListener('abort', cancel);
-    // Keep the sky at the deeper scale until the stocks route takes over.
+    // Keep the sky at the deeper scale until the page route takes over.
     if (!navigating) root.classList.remove('portal-diving');
     item?.classList.remove('portal-dive-target');
   }
 }
 
 /**
- * Use the stocks transition's timing for the sky, then restore the start-screen defaults.
+ * Use the dive transition's timing for the sky, then restore the start-screen defaults.
  */
 function paceSky(ms: number, easing: string): void {
   const sky = document.querySelector<HTMLElement>('.app-space');
@@ -328,15 +328,18 @@ function paceSky(ms: number, easing: string): void {
   }, ms + 100);
 }
 
-/** The page opened by a dive comes in from in front of the camera and settles into place. */
-export function useDiveArrival(root: RefObject<HTMLElement | null>): void {
+/**
+ * The page opened by a dive comes in from in front of the camera and settles into place.
+ * `panels` selects the page's top-level blocks that fly in, e.g. '.stocks-panel'.
+ */
+export function useDiveArrival(root: RefObject<HTMLElement | null>, panels: string): void {
   useLayoutEffect(() => {
     const origin = dive;
     const page = root.current;
     if (!page || origin === null || performance.now() - origin.at > 2500 || reducedMotion()) return;
     page.classList.add('portal-arriving');
     const animations: Animation[] = [];
-    for (const panel of page.querySelectorAll<HTMLElement>('.stocks-panel')) {
+    for (const panel of page.querySelectorAll<HTMLElement>(panels)) {
       animations.push(panel.animate([
         { transform: inFront(panel, origin, LAND_SCALE), opacity: 0 },
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
@@ -350,24 +353,24 @@ export function useDiveArrival(root: RefObject<HTMLElement | null>): void {
       for (const animation of animations) animation.cancel();
       page.classList.remove('portal-arriving');
     };
-  }, [root]);
+  }, [root, panels]);
 }
 
-/** Sends the page back out past the camera, then returns to the dashboard. */
-export async function surfaceToDashboard(root: HTMLElement, signal: AbortSignal): Promise<void> {
+/** Sends the page's `panels` back out past the camera, then returns to the dashboard. */
+export async function surfaceToDashboard(root: HTMLElement, panels: string, signal: AbortSignal): Promise<void> {
   if (reducedMotion()) {
     location.hash = DASHBOARD_HASH;
     return;
   }
   // After a reload there is no dive; spread out from the viewport centre.
   const vp = dive ?? { x: innerWidth / 2, y: innerHeight / 2, scrollY: 0 };
-  const panels = Array.from(root.querySelectorAll<HTMLElement>('.stocks-panel'));
+  const blocks = Array.from(root.querySelectorAll<HTMLElement>(panels));
   const animations: Animation[] = [];
   root.classList.add('portal-leaving');
   const cancel = () => { for (const animation of animations) animation.cancel(); };
   signal.addEventListener('abort', cancel, { once: true });
   try {
-    for (const panel of panels) {
+    for (const panel of blocks) {
       animations.push(panel.animate([
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
         { transform: inFront(panel, vp, LAND_SCALE), opacity: 0 },

@@ -39,11 +39,11 @@ body:has(.start .search-expansion) .app-space {
 body:has(.start .search-expansion) .app-space::before {
   opacity: .5;
 }
-/* One level deeper for the stocks page: 1.18x the dashboard sky, half its brightness again (50% → 25%). */
+/* One level deeper for a page dived into from a widget: 1.18x the dashboard sky, half its brightness again (50% → 25%). */
 /* Its pace (`--sky-ms`, `--sky-ease`) is set by paceSky in portalTransition.ts for each trip. */
-.app-space-deep.app-space-stocks,
+.app-space-deep.app-space-dive,
 body:has(.dashboard.portal-diving) .app-space-deep { transform: scale(1.487) rotate(-5deg); }
-.app-space-deep.app-space-stocks::before,
+.app-space-deep.app-space-dive::before,
 body:has(.dashboard.portal-diving) .app-space-deep::before { opacity: .75; }
 
 .search {

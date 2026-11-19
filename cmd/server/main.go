@@ -210,6 +210,7 @@ func (s *server) routes() http.Handler {
 	// public market data (any signed-in account)
 	mux.HandleFunc("GET /api/crypto/tickers", s.authed(getCryptoTickers))
 	mux.HandleFunc("GET /api/economy/indicators", s.authed(getEconomyIndicators))
+	mux.HandleFunc("GET /api/hackathons", s.authed(getHackathons))
 	mux.HandleFunc("GET /api/meals", limited(mealsLimit, listMeals))
 
 	// A removed resource is gone, not a successfully read empty layout.

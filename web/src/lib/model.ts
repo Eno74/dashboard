@@ -94,6 +94,21 @@ export interface GridItem {
 /** Per-browser settings kept in localStorage. Not synced to the server. */
 export interface Settings {
   weatherLocation: GeoLocation | null;
+  /** Which hackathons the widget and the hackathons page show. */
+  hackathonFilter: HackathonFilter;
+}
+
+/**
+ * An item passes when its source is picked, it is free or `freeOnly` is off, and it is
+ * online while `online` is on, offline with no known place, or one of its locations
+ * starts with a picked region.
+ */
+export interface HackathonFilter {
+  sources: HackathonSource[];
+  online: boolean;
+  /** Leading words of offline locations, e.g. '서울', '경기'. */
+  regions: string[];
+  freeOnly: boolean;
 }
 
 /** 'month': titles in a full-height grid. 'agenda': compact grid with the selected day's events. */
@@ -322,4 +337,42 @@ export interface EconomyIndicator {
   unit: string;
   /** ECOS period as given: YYYY, YYYYQn, YYYYMM or YYYYMMDD. */
   period: string;
+}
+
+/** Dev-Event (Korean curated list, `대회` items) or Devpost (online hackathons). */
+export type HackathonSource = 'devevent' | 'devpost';
+
+/** What `start`..`end` spans: registration, the event itself, or the submission window. */
+export type HackathonPeriodKind = 'apply' | 'event' | 'submission';
+
+/** One open or upcoming hackathon or contest gathered by the server; read-only. */
+export interface Hackathon {
+  /** `devevent:<url>` or `devpost:<numeric id>`; unique within a list. */
+  id: string;
+  source: HackathonSource;
+  title: string;
+  /** https URL of the event page. */
+  url: string;
+  /** Organizer; '' when the source gives none. */
+  host: string;
+  online: boolean;
+  /** Offline places as given, e.g. '서울 강남구'. Empty for online-only events and offline ones without a place. */
+  locations: string[];
+  /** null when the source does not say (Devpost). */
+  free: boolean | null;
+  /** Topic tags (Dev-Event) or themes (Devpost). */
+  tags: string[];
+  /** Prize as plain text, e.g. '$100,000'; '' when none is given. */
+  prize: string;
+  periodKind: HackathonPeriodKind;
+  /** `YYYY-MM-DD` when the source gives no time, otherwise RFC 3339 with +09:00. */
+  start: string | null;
+  /** Same format as `start`; a date-only end lasts until 24:00 Asia/Seoul of that day. */
+  end: string;
+}
+
+/** GET /api/hackathons: items ending soonest first; `failed` lists sources whose latest fetch failed. */
+export interface HackathonList {
+  items: Hackathon[];
+  failed: HackathonSource[];
 }

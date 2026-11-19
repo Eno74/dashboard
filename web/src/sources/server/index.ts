@@ -5,6 +5,7 @@ import {
   getCalendarEvents,
   getCryptoTickers,
   getEconomyIndicators,
+  getHackathons,
   getLinks,
   getMeals,
   getMarketIndices,
@@ -107,6 +108,10 @@ export function refreshEconomy(): Promise<boolean> {
   return refreshCache(caches.economy, getEconomyIndicators);
 }
 
+export function refreshHackathons(): Promise<boolean> {
+  return refreshCache(caches.hackathons, getHackathons);
+}
+
 /** Refresh of everything the server owns. Independent: one failure does not affect the rest. */
 export async function refreshServer(): Promise<void> {
   const semesters = new Set<string>();
@@ -115,10 +120,12 @@ export async function refreshServer(): Promise<void> {
   const layout = account === null ? null : layoutStoreFor(account.id).get();
   let stocks = isRefreshTargetActive('stocksMarket');
   let economy = isRefreshTargetActive('economy');
+  let hackathons = isRefreshTargetActive('hackathons');
   for (const widget of layout?.widgets ?? []) {
     if (widget.type === 'meals') dorms.add(isDorm(widget.config.dorm) ? widget.config.dorm : 'kb');
     if (widget.type === 'stocks') stocks = true;
     if (widget.type === 'economy') economy = true;
+    if (widget.type === 'hackathons') hackathons = true;
   }
   for (const options of activeRefreshOptions('timetable')) {
     if (typeof options.semester === 'string' && isSemester(options.semester)) semesters.add(options.semester);
@@ -140,6 +147,7 @@ export async function refreshServer(): Promise<void> {
     ...(stocks ? [refreshStocksMarket(), refreshStocksPortfolio()] : []),
     ...(isRefreshTargetActive('stocksLedger') ? [refreshStocksLedger()] : []),
     ...(economy ? [refreshEconomy()] : []),
+    ...(hackathons ? [refreshHackathons()] : []),
     ...(isRefreshTargetActive('crypto') ? [refreshCrypto()] : []),
   ]);
 }

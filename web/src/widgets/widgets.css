@@ -1325,3 +1325,36 @@
 @media (prefers-reduced-motion: reduce) {
   .todos-widget-delete { transition: none; }
 }
+
+/* Compact hackathon deadlines; the full listing opens through the header control. */
+.hackathons-widget { display: flex; flex-direction: column; gap: .5rem; height: 100%; min-height: 0; }
+.hackathons-widget-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0; }
+.hackathons-widget-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: .4rem;
+  padding: .4rem 0;
+  border-bottom: 1px solid #dbe8ff14;
+}
+.hackathons-widget-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e6ecf5; }
+.hackathons-widget-title:hover { color: var(--widget-accent); }
+.hackathons-widget-deadline { font-size: .72rem; color: var(--widget-accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hackathons-widget-badge { padding: 1px 5px; border-radius: 999px; background: #ffffff0d; color: #a7b4cc; font-size: .65rem; white-space: nowrap; }
+.hackathons-widget-note { margin: 0; color: #a7b4cc; font-size: .75rem; }
+.hackathons-widget-open {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid #dbe8ff26;
+  border-radius: 999px;
+  background: #ffffff0d;
+  color: #c8d4ee;
+}
+.hackathons-widget-open:hover { background: #ffffff1c; border-color: #dbe8ff40; color: #fff; }
+.hackathons-widget-open:focus-visible { outline: 2px solid #9fb4dc; outline-offset: 2px; }

@@ -1,0 +1,263 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// hackathonTestNow is the fixed "now" the fixtures are written against.
+var hackathonTestNow = time.Date(2026, 11, 19, 12, 0, 0, 0, seoul)
+
+const devpostPage1 = `{"hackathons":[
+	{"id":1,"title":"Alpha","url":"https://alpha.devpost.com/","organization_name":"Org A",
+	 "displayed_location":{"location":"Online"},"open_state":"open",
+	 "submission_period_dates":"Oct 30 - Dec 04, 2026","themes":[{"name":"AI"},{"name":"Web"}],
+	 "prize_amount":"$<span data-currency-value>100,000</span>","invite_only":false},
+	{"id":2,"title":"Beta","url":"https://beta.devpost.com/","organization_name":"",
+	 "displayed_location":{"location":"Online"},"open_state":"open",
+	 "submission_period_dates":"Nov 11 - 30, 2026","themes":[],
+	 "prize_amount":"$<span data-currency-value>0</span>","invite_only":false}
+],"meta":{"total_count":8,"per_page":2}}`
+
+const devpostPage2 = `{"hackathons":[
+	{"id":3,"title":"Gamma","url":"https://gamma.devpost.com/","organization_name":"Org G",
+	 "displayed_location":{"location":"Online"},"open_state":"upcoming",
+	 "submission_period_dates":"Dec 15, 2026 - Jan 10, 2027","themes":[{"name":"Games"}],
+	 "prize_amount":"&euro;<span data-currency-value>5,000</span>","invite_only":false},
+	{"id":4,"title":"Delta","url":"https://delta.devpost.com/","organization_name":"Org D",
+	 "displayed_location":{"location":"Online"},"open_state":"open",
+	 "submission_period_dates":"Nov 20, 2026","themes":[],"prize_amount":"","invite_only":false},
+	{"id":5,"title":"Invite","url":"https://invite.devpost.com/","submission_period_dates":"Nov 20, 2026","invite_only":true},
+	{"id":6,"title":"Plain","url":"http://plain.devpost.com/","submission_period_dates":"Nov 20, 2026"},
+	{"id":7,"title":"Soon","url":"https://soon.devpost.com/","submission_period_dates":"TBD"},
+	{"id":8,"title":"Echo","url":"https://echo.devpost.com/","organization_name":"Org E",
+	 "submission_period_dates":"Dec 28 - Jan 03, 2027","themes":[],"prize_amount":"$<span>1,000</span>"}
+],"meta":{"total_count":8,"per_page":2}}`
+
+// fakeHackathonUpstreams serves the Dev-Event README and the Devpost pages; fail flags
+// switch an upstream to HTTP 500.
+type fakeHackathonUpstreams struct {
+	deveventFail, devpostFail, devpostPage2Fail atomic.Bool
+	deveventHits, devpostHits                   atomic.Int32
+}
+
+func newFakeHackathonUpstreams(t *testing.T) *fakeHackathonUpstreams {
+	t.Helper()
+	readme, err := os.ReadFile(filepath.Join("testdata", "hackathons_devevent.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeHackathonUpstreams{}
+	devevent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.deveventHits.Add(1)
+		if f.deveventFail.Load() || r.URL.Path != "/brave-people/Dev-Event/master/README.md" {
+			http.Error(w, "nope", http.StatusInternalServerError)
+			return
+		}
+		w.Write(readme)
+	}))
+	t.Cleanup(devevent.Close)
+	devpost := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.devpostHits.Add(1)
+		q := r.URL.Query()
+		if f.devpostFail.Load() || r.URL.Path != "/api/hackathons" || q.Get("challenge_type[]") != "online" ||
+			!reflect.DeepEqual(q["status[]"], []string{"upcoming", "open"}) || q.Get("order_by") != "deadline" ||
+			q.Get("per_page") != "40" || r.Header.Get("User-Agent") == "" {
+			http.Error(w, "nope", http.StatusInternalServerError)
+			return
+		}
+		switch q.Get("page") {
+		case "1":
+			w.Write([]byte(devpostPage1))
+		case "2":
+			if f.devpostPage2Fail.Load() {
+				http.Error(w, "nope", http.StatusInternalServerError)
+				return
+			}
+			w.Write([]byte(devpostPage2))
+		default:
+			w.Write([]byte(`{"hackathons":[],"meta":{"total_count":8,"per_page":2}}`))
+		}
+	}))
+	t.Cleanup(devpost.Close)
+	t.Setenv("DEVEVENT_BASE_URL", devevent.URL)
+	t.Setenv("DEVPOST_BASE_URL", devpost.URL)
+	resetHackathonCaches()
+	t.Cleanup(resetHackathonCaches)
+	return f
+}
+
+func TestParseDevEvent(t *testing.T) {
+	readme, err := os.ReadFile(filepath.Join("testdata", "hackathons_devevent.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := parseDevEvent(readme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Hackathon{
+		{ID: "devevent:https://example.com/jeju", Source: "devevent", Title: "제주 AI 챌린지", URL: "https://example.com/jeju",
+			Host: "제주테크노파크", Online: true, Locations: []string{}, Free: new(true), Tags: []string{"AI"},
+			PeriodKind: "apply", Start: new("2026-10-26T10:00:00+09:00"), End: "2026-11-20T10:00:00+09:00"},
+		{ID: "devevent:https://example.com/notion", Source: "devevent", Title: "Notion AI Hackathon Seoul", URL: "https://example.com/notion",
+			Host: "Team.HUMAN (Notion Korea 지원)", Locations: []string{"서울 서초구"}, Free: new(true), Tags: []string{"AI"},
+			PeriodKind: "event", Start: new("2026-11-21T10:00:00+09:00"), End: "2026-11-21T19:00:00+09:00"},
+		{ID: "devevent:https://example.com/dino", Source: "devevent", Title: "[2회차] 디노티시아 해커톤", URL: "https://example.com/dino",
+			Host: "디노티시아", Online: true, Locations: []string{"경기 성남시"}, Free: new(false), Tags: []string{},
+			PeriodKind: "apply", Start: new("2026-11-02"), End: "2026-11-28"},
+		{ID: "devevent:https://example.com/ended", Source: "devevent", Title: "Ended contest", URL: "https://example.com/ended",
+			Online: true, Locations: []string{}, Tags: []string{},
+			PeriodKind: "apply", Start: new("2026-10-29"), End: "2026-11-18T23:59:00+09:00"},
+		{ID: "devevent:https://example.com/point", Source: "devevent", Title: "Single point", URL: "https://example.com/point",
+			Locations: []string{"인천 연수구"}, Tags: []string{},
+			PeriodKind: "event", Start: new("2026-11-30T11:00:00+09:00"), End: "2026-11-30T11:00:00+09:00"},
+		// Bare 오프라인 has no place; a long window starting >6 months before the heading stays in its year.
+		{ID: "devevent:https://example.com/long", Source: "devevent", Title: "Long window", URL: "https://example.com/long",
+			Locations: []string{}, Tags: []string{},
+			PeriodKind: "apply", Start: new("2026-04-01"), End: "2026-11-30"},
+		// December section with a January date rolls into the next year.
+		{ID: "devevent:https://example.com/newyear", Source: "devevent", Title: "New Year contest", URL: "https://example.com/newyear",
+			Online: true, Locations: []string{}, Tags: []string{},
+			PeriodKind: "apply", Start: new("2026-12-01"), End: "2027-01-15"},
+		// January section with a December date belongs to the previous year.
+		{ID: "devevent:https://example.com/winter", Source: "devevent", Title: "Winter contest", URL: "https://example.com/winter",
+			Online: true, Locations: []string{}, Tags: []string{},
+			PeriodKind: "apply", Start: new("2026-12-20"), End: "2027-01-31"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		gotJSON, _ := json.MarshalIndent(got, "", " ")
+		t.Fatalf("parsed =\n%s", gotJSON)
+	}
+
+	if _, err := parseDevEvent([]byte("# Dev-Event\n\n## 지난 행사 기록\n- __[x](https://example.com/x)__\n")); err == nil {
+		t.Errorf("README without month sections parsed without error")
+	}
+}
+
+func TestFetchDevpost(t *testing.T) {
+	f := newFakeHackathonUpstreams(t)
+	base := os.Getenv("DEVPOST_BASE_URL")
+	got, err := fetchDevpost(context.Background(), base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Page 1 is full (per_page 2), page 2 reaches total_count: no third request.
+	if hits := f.devpostHits.Load(); hits != 2 {
+		t.Errorf("devpost requests = %d, want 2", hits)
+	}
+	want := []Hackathon{
+		{ID: "devpost:1", Source: "devpost", Title: "Alpha", URL: "https://alpha.devpost.com/", Host: "Org A", Online: true,
+			Locations: []string{}, Tags: []string{"AI", "Web"}, Prize: "$100,000", PeriodKind: "submission",
+			Start: new("2026-10-30"), End: "2026-12-04"},
+		{ID: "devpost:2", Source: "devpost", Title: "Beta", URL: "https://beta.devpost.com/", Online: true,
+			Locations: []string{}, Tags: []string{}, PeriodKind: "submission", Start: new("2026-11-11"), End: "2026-11-30"},
+		{ID: "devpost:3", Source: "devpost", Title: "Gamma", URL: "https://gamma.devpost.com/", Host: "Org G", Online: true,
+			Locations: []string{}, Tags: []string{"Games"}, Prize: "€5,000", PeriodKind: "submission",
+			Start: new("2026-12-15"), End: "2027-01-10"},
+		{ID: "devpost:4", Source: "devpost", Title: "Delta", URL: "https://delta.devpost.com/", Host: "Org D", Online: true,
+			Locations: []string{}, Tags: []string{}, PeriodKind: "submission", Start: new("2026-11-20"), End: "2026-11-20"},
+		{ID: "devpost:8", Source: "devpost", Title: "Echo", URL: "https://echo.devpost.com/", Host: "Org E", Online: true,
+			Locations: []string{}, Tags: []string{}, Prize: "$1,000", PeriodKind: "submission",
+			Start: new("2026-12-28"), End: "2027-01-03"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		gotJSON, _ := json.MarshalIndent(got, "", " ")
+		t.Fatalf("parsed =\n%s", gotJSON)
+	}
+
+	// A later page failing keeps the pages already read; page 1 failing fails the source.
+	f.devpostPage2Fail.Store(true)
+	got, err = fetchDevpost(context.Background(), base)
+	if err != nil || len(got) != 2 {
+		t.Errorf("page 2 failure: %d items, err %v", len(got), err)
+	}
+	f.devpostFail.Store(true)
+	if _, err := fetchDevpost(context.Background(), base); err == nil {
+		t.Errorf("page 1 failure did not fail the source")
+	}
+}
+
+func getHackathonList(t *testing.T, h http.Handler, status int) (HackathonList, string) {
+	t.Helper()
+	rec := do(h, "GET", "/api/hackathons", "")
+	expect(t, rec, status)
+	raw := rec.Body.String()
+	var list HackathonList
+	if status == http.StatusOK {
+		if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+			t.Errorf("content type = %q", ct)
+		}
+		if err := json.Unmarshal([]byte(raw), &list); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return list, raw
+}
+
+func hackathonTitles(list HackathonList) []string {
+	titles := []string{}
+	for _, h := range list.Items {
+		titles = append(titles, h.Title)
+	}
+	return titles
+}
+
+func TestGetHackathons(t *testing.T) {
+	now := hackathonTestNow
+	orig := hackathonNow
+	hackathonNow = func() time.Time { return now }
+	t.Cleanup(func() { hackathonNow = orig })
+	f := newFakeHackathonUpstreams(t)
+	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+
+	devevent := []string{"제주 AI 챌린지", "Notion AI Hackathon Seoul", "[2회차] 디노티시아 해커톤", "Single point",
+		"Long window", "New Year contest", "Winter contest"}
+
+	// One source failing: the other source is served and the failed one is named.
+	f.devpostFail.Store(true)
+	list, _ := getHackathonList(t, h, http.StatusOK)
+	if !reflect.DeepEqual(list.Failed, []string{"devpost"}) || !reflect.DeepEqual(hackathonTitles(list), devevent) {
+		t.Fatalf("devpost down: failed %v, titles %v", list.Failed, hackathonTitles(list))
+	}
+
+	// Failure TTL is 5 minutes; after it Devpost is asked again and both are merged by end.
+	f.devpostFail.Store(false)
+	now = now.Add(6 * time.Minute)
+	list, raw := getHackathonList(t, h, http.StatusOK)
+	merged := []string{"제주 AI 챌린지", "Delta", "Notion AI Hackathon Seoul", "[2회차] 디노티시아 해커톤", "Single point",
+		"Beta", "Long window", "Alpha", "Echo", "Gamma", "New Year contest", "Winter contest"}
+	if !reflect.DeepEqual(hackathonTitles(list), merged) || !strings.Contains(raw, `"failed":[]`) {
+		t.Fatalf("merged: titles %v, body %s", hackathonTitles(list), raw)
+	}
+
+	// Within the hour both caches answer without reaching the upstreams.
+	deveventHits, devpostHits := f.deveventHits.Load(), f.devpostHits.Load()
+	now = now.Add(30 * time.Minute)
+	getHackathonList(t, h, http.StatusOK)
+	if f.deveventHits.Load() != deveventHits || f.devpostHits.Load() != devpostHits {
+		t.Errorf("cached request reached an upstream")
+	}
+
+	// After the hour a failing source keeps its previous items; ended items drop out by time.
+	f.devpostFail.Store(true)
+	now = time.Date(2026, 11, 21, 0, 0, 0, 0, seoul)
+	list, _ = getHackathonList(t, h, http.StatusOK)
+	if !reflect.DeepEqual(list.Failed, []string{"devpost"}) || !reflect.DeepEqual(hackathonTitles(list), merged[2:]) {
+		t.Fatalf("retained: failed %v, titles %v", list.Failed, hackathonTitles(list))
+	}
+
+	// Every source failing with no previous items is a gateway error.
+	resetHackathonCaches()
+	f.deveventFail.Store(true)
+	getHackathonList(t, h, http.StatusBadGateway)
+}

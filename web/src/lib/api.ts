@@ -11,6 +11,9 @@ import type {
   DormMenu,
   EconomyIndicator,
   DormMenuDay,
+  Hackathon,
+  HackathonList,
+  HackathonSource,
   Link,
   MemoSection,
   TimetableEntry,
@@ -721,4 +724,32 @@ export async function getEconomyIndicators(): Promise<EconomyIndicator[]> {
   const body = await readJson(response);
   if (!Array.isArray(body) || !body.every(isEconomyIndicator)) throw new Error(BAD_SHAPE);
   return body.map(({ category, name, value, unit, period }) => ({ category, name, value, unit, period }));
+}
+
+// ---- hackathons ----
+
+export function isHackathonSource(value: unknown): value is HackathonSource {
+  return value === 'devevent' || value === 'devpost';
+}
+
+function isHackathon(v: unknown): v is Hackathon {
+  return isRecord(v) && typeof v.id === 'string' && isHackathonSource(v.source) && typeof v.title === 'string' &&
+    typeof v.url === 'string' && v.url.startsWith('https://') && typeof v.host === 'string' &&
+    typeof v.online === 'boolean' && isStringArray(v.locations) && (typeof v.free === 'boolean' || v.free === null) &&
+    isStringArray(v.tags) && typeof v.prize === 'string' &&
+    (v.periodKind === 'apply' || v.periodKind === 'event' || v.periodKind === 'submission') &&
+    (typeof v.start === 'string' || v.start === null) && typeof v.end === 'string';
+}
+
+/** GET /api/hackathons: both sources merged, soonest end first; `failed` lists sources serving stale items. */
+export async function getHackathons(): Promise<HackathonList> {
+  const response = await request('/api/hackathons', { headers: JSON_HEADERS });
+  const body = await readJson(response);
+  if (!isRecord(body) || !Array.isArray(body.items) || !body.items.every(isHackathon) ||
+    !Array.isArray(body.failed) || !body.failed.every(isHackathonSource)) throw new Error(BAD_SHAPE);
+  return {
+    items: body.items.map(({ id, source, title, url, host, online, locations, free, tags, prize, periodKind, start, end }) =>
+      ({ id, source, title, url, host, online, locations, free, tags, prize, periodKind, start, end })),
+    failed: body.failed,
+  };
 }

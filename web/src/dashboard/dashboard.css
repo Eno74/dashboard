@@ -130,6 +130,7 @@
 .widget-frame[data-type='stocks'] { --widget-accent: #c3a6ff; }
 .widget-frame[data-type='crypto'] { --widget-accent: #f7b955; }
 .widget-frame[data-type='economy'] { --widget-accent: #7fd6d0; }
+.widget-frame[data-type='hackathons'] { --widget-accent: #f2b37a; }
 .widget-frame:has(.widget-handle) {
   border-style: dashed;
   border-color: color-mix(in srgb, var(--widget-accent) 45%, transparent);

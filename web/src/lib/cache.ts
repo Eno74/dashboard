@@ -1,4 +1,4 @@
-import { isDorm, isSemester } from './api.ts';
+import { isDorm, isHackathonSource, isSemester } from './api.ts';
 import { isRecord } from './guards.ts';
 import type {
   CalendarEvent,
@@ -8,6 +8,8 @@ import type {
   DormMenu,
   EconomyIndicator,
   GeoLocation,
+  HackathonFilter,
+  HackathonList,
   Link,
   ManualAccount,
   MarketIndex,
@@ -75,6 +77,8 @@ export const caches = {
   /** Tickers of every market shown by any crypto widget; each widget picks its own. */
   crypto: defineCache<CryptoTicker[]>('crypto'),
   economy: defineCache<EconomyIndicator[]>('economy'),
+  /** Public listing from both sources; shown through `settings.hackathonFilter`. */
+  hackathons: defineCache<HackathonList>('hackathons'),
 };
 
 const timetableCaches = new Map<string, CacheItem<Timetable>>();
@@ -215,7 +219,14 @@ export function adoptLegacyLayout(): void {
 
 // ---- settings ----
 
-const DEFAULT_SETTINGS: Settings = { weatherLocation: null };
+export const DEFAULT_HACKATHON_FILTER: HackathonFilter = {
+  sources: ['devevent', 'devpost'],
+  online: true,
+  regions: ['서울', '경기', '인천'],
+  freeOnly: false,
+};
+
+const DEFAULT_SETTINGS: Settings = { weatherLocation: null, hackathonFilter: DEFAULT_HACKATHON_FILTER };
 
 function parseLocation(value: unknown): GeoLocation | null {
   if (!isRecord(value)) return null;
@@ -224,9 +235,25 @@ function parseLocation(value: unknown): GeoLocation | null {
   return { name, latitude, longitude };
 }
 
+/** A missing or malformed filter falls back to the default; unknown sources and blank regions are dropped. */
+function parseHackathonFilter(value: unknown): HackathonFilter {
+  if (!isRecord(value)) return DEFAULT_HACKATHON_FILTER;
+  const { sources, online, regions, freeOnly } = value;
+  if (!Array.isArray(sources) || !Array.isArray(regions) || typeof online !== 'boolean' || typeof freeOnly !== 'boolean') {
+    return DEFAULT_HACKATHON_FILTER;
+  }
+  const names = regions.filter((r): r is string => typeof r === 'string').map((r) => r.trim()).filter((r) => r !== '');
+  return {
+    sources: [...new Set(sources.filter(isHackathonSource))],
+    online,
+    regions: [...new Set(names)],
+    freeOnly,
+  };
+}
+
 function parseSettings(raw: unknown): Settings | undefined {
   if (!isRecord(raw)) return undefined;
-  return { weatherLocation: parseLocation(raw.weatherLocation) };
+  return { weatherLocation: parseLocation(raw.weatherLocation), hackathonFilter: parseHackathonFilter(raw.hackathonFilter) };
 }
 
 /** Per-browser settings. Not synced to the server. */

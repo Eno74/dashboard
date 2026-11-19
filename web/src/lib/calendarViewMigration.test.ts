@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { memoryStorage } from '../test/memoryStorage.ts';
-import { adoptLegacyCalendarViews, deviceLayoutStore, settings, updateSettings } from './cache.ts';
+import { adoptLegacyCalendarViews, DEFAULT_HACKATHON_FILTER, deviceLayoutStore, settings, updateSettings } from './cache.ts';
 import type { DashboardLayout } from './model.ts';
 
 const weatherLocation = { name: '서울', latitude: 37.57, longitude: 126.98 };
+const hackathonFilter = DEFAULT_HACKATHON_FILTER;
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());
-  settings.set({ weatherLocation: null });
+  settings.set({ weatherLocation: null, hackathonFilter });
 });
 
 afterEach(() => {
@@ -30,7 +31,7 @@ it('moves matching calendar preferences, preserves explicit config, and removes 
   expect(deviceLayoutStore.get()?.widgets.map(({ config }) => config)).toEqual([
     { custom: true, view: 'month' }, { view: 'agenda' }, {},
   ]);
-  expect(JSON.parse(localStorage.getItem(settings.key) ?? '{}')).toEqual({ weatherLocation });
+  expect(JSON.parse(localStorage.getItem(settings.key) ?? '{}')).toEqual({ weatherLocation, hackathonFilter });
   expect(settings.get().weatherLocation).toEqual(weatherLocation);
 });
 
@@ -48,7 +49,7 @@ it('keeps the legacy map through repeated refused layout writes and later retrie
   spy.mockRestore();
   adoptLegacyCalendarViews();
   expect(JSON.parse(localStorage.getItem(deviceLayoutStore.key) ?? '{}').widgets[0].config.view).toBe('month');
-  expect(JSON.parse(localStorage.getItem(settings.key) ?? '{}')).toEqual({ weatherLocation });
+  expect(JSON.parse(localStorage.getItem(settings.key) ?? '{}')).toEqual({ weatherLocation, hackathonFilter });
 });
 
 it('does not overwrite a newer widget choice when legacy cleanup initially fails', () => {
@@ -64,7 +65,7 @@ it('does not overwrite a newer widget choice when legacy cleanup initially fails
   spy.mockRestore();
   adoptLegacyCalendarViews();
   expect(deviceLayoutStore.get()?.widgets[0]?.config.view).toBe('agenda');
-  expect(JSON.parse(localStorage.getItem(settings.key) ?? '{}')).toEqual({ weatherLocation });
+  expect(JSON.parse(localStorage.getItem(settings.key) ?? '{}')).toEqual({ weatherLocation, hackathonFilter });
 });
 
 it('preserves pending calendar migration data while the user changes weather settings', () => {
@@ -75,7 +76,7 @@ it('preserves pending calendar migration data while the user changes weather set
     write(key, value);
   });
   expect(updateSettings({ weatherLocation: null })).toBe(true);
-  expect(JSON.parse(localStorage.getItem(settings.key) ?? '{}')).toEqual({ weatherLocation: null, calendarViews: { old: 'month' } });
+  expect(JSON.parse(localStorage.getItem(settings.key) ?? '{}')).toEqual({ weatherLocation: null, hackathonFilter, calendarViews: { old: 'month' } });
 });
 
 it('can replace malformed settings without affecting the layout', () => {
@@ -83,6 +84,6 @@ it('can replace malformed settings without affecting the layout', () => {
   localStorage.setItem(settings.key, '{broken');
   const before = deviceLayoutStore.get();
   expect(updateSettings({ weatherLocation })).toBe(true);
-  expect(settings.get()).toEqual({ weatherLocation });
+  expect(settings.get()).toEqual({ weatherLocation, hackathonFilter });
   expect(deviceLayoutStore.get()).toEqual(before);
 });

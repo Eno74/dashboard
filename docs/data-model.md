@@ -67,7 +67,7 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 
 | 키 | 값 | 원본·용도 |
 |---|---|---|
-| `dashboard:settings` | `Settings { weatherLocation: GeoLocation \| null }` | 기기별 날씨 좌표(권한을 받은 현재 위치 또는 수동 입력). 서버에 올리지 않는다. 예전 `calendarViews`가 있으면 해당 달력 위젯의 `config.view`(`'month'`/`'agenda'`)로 옮기고, 새 배치 저장이 성공한 뒤에만 지운다. |
+| `dashboard:settings` | `Settings { weatherLocation: GeoLocation \| null, hackathonFilter: HackathonFilter }` | 기기별 날씨 좌표(권한을 받은 현재 위치 또는 수동 입력)와 해커톤 위젯·화면이 같이 쓰는 필터. 서버에 올리지 않는다. `hackathonFilter`가 없거나 형식이 틀리면 기본값(두 출처, 온라인 포함, `서울`·`경기`·`인천`, 무료만 끔)을 쓰고, 알 수 없는 출처·빈 지역 이름은 버린다. 예전 `calendarViews`가 있으면 해당 달력 위젯의 `config.view`(`'month'`/`'agenda'`)로 옮기고, 새 배치 저장이 성공한 뒤에만 지운다. |
 | `dashboard:account` | `Account { id: number, email: string } \| null` | 마지막으로 확인한 로그인 계정. 오프라인 표시용이며 서버 인증을 대신하지 않는다. |
 | `dashboard:cache:links` | `Cached<Link[]>` | 서버 링크 목록. 오프라인 시작화면에서도 사용한다. |
 | `dashboard:cache:memo` | `Cached<MemoSection[]>` | 서버 메모 목록. 오프라인에는 마지막 저장본을 읽는다. |
@@ -88,6 +88,7 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `dashboard:cache:stocksAccounts` | `Cached<ManualAccount[]>` | 직접 입력 계좌 목록, id 순. |
 | `dashboard:cache:crypto` | `Cached<CryptoTicker[]>` | 화면의 코인 위젯 전체가 보여 주는 업비트 마켓의 시세를 한 번에 받은 것. 위젯마다 `config.markets`(최대 20개, 없거나 잘못되면 `KRW-BTC`·`KRW-ETH`·`KRW-XRP`)에 있는 마켓만 표시한다. 공개 시세라 계정 캐시가 아니다. |
 | `dashboard:cache:economy` | `Cached<EconomyIndicator[]>` | ECOS 100대 통계지표 전체. 위젯은 `config.names`(지표 이름 배열)에 있는 것만 표시하며, 없으면 이름에 `기준금리`·`원/달러`·`소비자물가지수`·`국고채`가 들어간 첫 지표를 고른다. 공개 통계라 계정 캐시가 아니다. |
+| `dashboard:cache:hackathons` | `Cached<HackathonList>` | 서버가 모은 해커톤·대회 목록. 위젯과 `#/hackathons` 화면이 `settings.hackathonFilter`로 걸러 보여 주며, 캐시가 오래됐을 수 있어 끝난 항목(`end`가 지난 것)은 표시할 때 다시 뺀다. 공개 자료라 계정 캐시가 아니다. |
 
 `Todo`는 3절의 기존 서버 엔티티를 그대로 캐시하며 브라우저 전용 엔티티를 따로 두지 않는다. 할 일 위젯은 추가(`POST`), 완료 전환(`PATCH`), 삭제(`DELETE`)를 서버에 먼저 반영하고 성공한 뒤 `todos` 캐시를 다시 받는다.
 
@@ -138,6 +139,11 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `ManualTrade` | `ManualTradeInput`의 모든 필드와 `id: number` | 저장한 직접 입력 매매. 입력 필드는 중첩하지 않고 같은 객체에 둔다. |
 | `CryptoTicker` | `market: string`, `price: number`, `previousClose: number`, `change: number`, `changeRate: number`, `tradeValue24h: number`, `at: string` | 업비트 마켓(`KRW-BTC`처럼 기준 통화가 앞, `^(KRW\|BTC\|USDT)-[A-Z0-9]{1,15}$`)의 최근 체결. 등락은 전일 종가(한국 시각 0시) 대비이고 `changeRate`는 퍼센트, 금액은 기준 통화 단위, `at`은 RFC 3339 체결 시각이다. |
 | `EconomyIndicator` | `category: string`, `name: string`, `value: number \| null`, `unit: string`, `period: string` | ECOS `KeyStatisticList` 한 행. 이름으로 식별한다. 값이 비었거나 숫자가 아니면 `null`, `period`는 ECOS 주기 그대로(`YYYY`·`YYYYQn`·`YYYYMM`·`YYYYMMDD`)다. |
+| `HackathonFilter` | `sources: HackathonSource[]`, `online: boolean`, `regions: string[]`, `freeOnly: boolean` | 출처가 `sources`에 있고, `freeOnly`면 `free`가 `false`가 아니며, (`online`이 켜져 있고 온라인 항목이거나, 장소 없이 `오프라인`만 표시된 항목이거나, `locations` 중 하나가 `regions`의 이름으로 시작하는) 항목만 보여 준다. |
+| `HackathonSource` | `'devevent' \| 'devpost'` | Dev-Event(brave-people/Dev-Event README의 `대회` 항목)와 Devpost(온라인 해커톤). |
+| `HackathonPeriodKind` | `'apply' \| 'event' \| 'submission'` | `start`~`end`가 접수 기간(Dev-Event `접수`), 행사 일시(Dev-Event `일시`), 제출 기간(Devpost)인지. |
+| `Hackathon` | `id: string`, `source: HackathonSource`, `title: string`, `url: string`, `host: string`, `online: boolean`, `locations: string[]`, `free: boolean \| null`, `tags: string[]`, `prize: string`, `periodKind: HackathonPeriodKind`, `start: string \| null`, `end: string` | 모집 중이거나 곧 열리는 해커톤·대회 한 건. `id`는 `devevent:<url>`·`devpost:<숫자 id>`, `url`은 https만. `locations`는 오프라인 장소 원문(`서울 강남구`), `free`는 출처가 밝히지 않으면 `null`, `prize`는 평문(없으면 `''`). 시각을 주지 않은 날짜는 `YYYY-MM-DD`, 시각이 있으면 `+09:00` RFC 3339이며 날짜만 있는 `end`는 그날 서울 24시까지다. 서버가 조회해 주며 SQLite에 저장하지 않는다. |
+| `HackathonList` | `items: Hackathon[]`, `failed: HackathonSource[]` | `end`가 이른 순, 끝난 항목 제외. `failed`는 마지막 조회가 실패한 출처이며 그 출처는 서버에 남은 이전 목록(없으면 빈 목록)으로 채운다. |
 
 시계·검색·블랙홀 모션에는 영속 엔티티가 필요 없다.
 

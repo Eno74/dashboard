@@ -5,6 +5,7 @@ import {
   adoptLegacyLayout,
   caches,
   clearAccountCaches,
+  DEFAULT_HACKATHON_FILTER,
   getMealsCache,
   getTimetableCache,
   deviceLayoutStore,
@@ -244,7 +245,7 @@ describe('account cache boundaries', () => {
       'dashboard:cache:timetable', 'dashboard:cache:timetable:2031-1',
     ];
     const preservedKeys = [
-      'dashboard:cache:weather', 'dashboard:cache:meals:kb', 'dashboard:settings', 'dashboard:layout:8',
+      'dashboard:cache:weather', 'dashboard:cache:meals:kb', 'dashboard:cache:hackathons', 'dashboard:settings', 'dashboard:layout:8',
     ];
     for (const key of [...accountKeys, ...preservedKeys]) localStorage.setItem(key, 'saved');
     const listener = vi.fn();
@@ -370,15 +371,45 @@ describe('settings', () => {
   it('persists a location and supports clearing it', () => {
     const seoul = { name: '서울', latitude: 37.57, longitude: 126.98 };
     expect(updateSettings({ weatherLocation: seoul })).toBe(true);
-    expect(settings.get()).toEqual({ weatherLocation: seoul });
+    expect(settings.get()).toEqual({ weatherLocation: seoul, hackathonFilter: DEFAULT_HACKATHON_FILTER });
     expect(updateSettings({ weatherLocation: null })).toBe(true);
-    expect(settings.get()).toEqual({ weatherLocation: null });
+    expect(settings.get()).toEqual({ weatherLocation: null, hackathonFilter: DEFAULT_HACKATHON_FILTER });
   });
 
   it('falls back to defaults for an unusable stored value', () => {
     localStorage.setItem(settings.key, JSON.stringify({ weatherLocation: 'x', calendarViews: { a: 'month', b: 'x' } }));
 
-    expect(settings.get()).toEqual({ weatherLocation: null });
+    expect(settings.get()).toEqual({ weatherLocation: null, hackathonFilter: DEFAULT_HACKATHON_FILTER });
+  });
+
+  it('defaults the hackathon filter to both sources, online and the capital area', () => {
+    expect(settings.get().hackathonFilter).toEqual({
+      sources: ['devevent', 'devpost'], online: true, regions: ['서울', '경기', '인천'], freeOnly: false,
+    });
+  });
+
+  it('falls back to the default hackathon filter when its shape is wrong', () => {
+    for (const hackathonFilter of ['x', null, { sources: 'devpost', online: true, regions: [], freeOnly: false },
+      { sources: [], online: 'yes', regions: [], freeOnly: false }, { sources: [], online: true, regions: {}, freeOnly: false },
+      { sources: [], online: true, regions: [] }]) {
+      localStorage.setItem(settings.key, JSON.stringify({ weatherLocation: null, hackathonFilter }));
+      expect(settings.get().hackathonFilter).toEqual(DEFAULT_HACKATHON_FILTER);
+    }
+  });
+
+  it('drops unknown hackathon sources and blank or non-string regions', () => {
+    localStorage.setItem(settings.key, JSON.stringify({
+      weatherLocation: null,
+      hackathonFilter: { sources: ['devpost', 'meetup', 'devpost', 3], online: false, regions: ['부산', '', '  ', 7, null, '부산'], freeOnly: true },
+    }));
+    expect(settings.get().hackathonFilter).toEqual({ sources: ['devpost'], online: false, regions: ['부산'], freeOnly: true });
+  });
+
+  it('keeps an empty source and region pick', () => {
+    const hackathonFilter = { sources: [], online: true, regions: [], freeOnly: false };
+    expect(updateSettings({ hackathonFilter })).toBe(true);
+    expect(settings.get().hackathonFilter).toEqual(hackathonFilter);
+    expect(JSON.parse(localStorage.getItem(settings.key) ?? '{}').hackathonFilter).toEqual(hackathonFilter);
   });
 
   it('reports false when the browser refuses to store the change', () => {
