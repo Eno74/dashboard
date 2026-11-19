@@ -283,6 +283,89 @@
   color: #a7b4cc;
 }
 
+/* ---- crypto (Upbit) and economy (ECOS) ---- */
+
+.crypto-widget,
+.economy-widget {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  height: 100%;
+  min-height: 0;
+}
+
+.crypto-widget-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.crypto-widget-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: #c8d4ee;
+}
+
+.crypto-widget-list,
+.economy-widget-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.crypto-widget-row,
+.economy-widget-row {
+  display: grid;
+  gap: 0.5rem;
+  align-items: baseline;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid #dbe8ff14;
+  font-variant-numeric: tabular-nums;
+}
+
+.crypto-widget-row { grid-template-columns: minmax(0, 1fr) auto 4.5rem; }
+.economy-widget-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+
+.crypto-widget-name,
+.economy-widget-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crypto-widget-rate { text-align: right; }
+
+.economy-widget-period,
+.economy-widget-empty {
+  margin: 0;
+  color: #a7b4cc;
+  font-size: 0.75rem;
+}
+
+.economy-widget-picker {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.economy-widget-picker fieldset {
+  margin: 0 0 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid #dbe8ff26;
+  border-radius: 6px;
+}
+
+.economy-widget-picker label {
+  display: block;
+  padding: 0.15rem 0;
+  font-size: 0.8rem;
+}
+
 
 .timetable-semester {
   margin: 0 0 0.5rem;

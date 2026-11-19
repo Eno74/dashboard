@@ -86,6 +86,8 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `dashboard:cache:stocksPortfolio` | `Cached<Portfolio>` | 증권사·직접 입력 보유, 연결 상태와 원/달러 환율. |
 | `dashboard:cache:stocksTrades` | `Cached<StockTradeList>` | 증권사 최근 90일 체결·직접 입력 전체 매매와 조회 실패 계좌. |
 | `dashboard:cache:stocksAccounts` | `Cached<ManualAccount[]>` | 직접 입력 계좌 목록, id 순. |
+| `dashboard:cache:crypto` | `Cached<CryptoTicker[]>` | 화면의 코인 위젯 전체가 보여 주는 업비트 마켓의 시세를 한 번에 받은 것. 위젯마다 `config.markets`(최대 20개, 없거나 잘못되면 `KRW-BTC`·`KRW-ETH`·`KRW-XRP`)에 있는 마켓만 표시한다. 공개 시세라 계정 캐시가 아니다. |
+| `dashboard:cache:economy` | `Cached<EconomyIndicator[]>` | ECOS 100대 통계지표 전체. 위젯은 `config.names`(지표 이름 배열)에 있는 것만 표시하며, 없으면 이름에 `기준금리`·`원/달러`·`소비자물가지수`·`국고채`가 들어간 첫 지표를 고른다. 공개 통계라 계정 캐시가 아니다. |
 
 `Todo`는 3절의 기존 서버 엔티티를 그대로 캐시하며 브라우저 전용 엔티티를 따로 두지 않는다. 할 일 위젯은 추가(`POST`), 완료 전환(`PATCH`), 삭제(`DELETE`)를 서버에 먼저 반영하고 성공한 뒤 `todos` 캐시를 다시 받는다.
 
@@ -134,6 +136,8 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `ManualAccount` | `id: number`, `name: string` | 서버에 저장한 직접 입력 계좌의 공개 필드. |
 | `ManualTradeInput` | `accountId: number`, `date: string`, `symbol: string`, `side: 'buy' \| 'sell'`, `quantity: number`, `price: number`, `fee: number` | 직접 입력 매매 생성·수정 전체 본문. 날짜는 1990-01-01부터 서울 오늘까지, 수량은 소수 6자리 이내다. 수량·단가는 0 초과 10억 이하, 수수료는 0 이상 10억 이하다. |
 | `ManualTrade` | `ManualTradeInput`의 모든 필드와 `id: number` | 저장한 직접 입력 매매. 입력 필드는 중첩하지 않고 같은 객체에 둔다. |
+| `CryptoTicker` | `market: string`, `price: number`, `previousClose: number`, `change: number`, `changeRate: number`, `tradeValue24h: number`, `at: string` | 업비트 마켓(`KRW-BTC`처럼 기준 통화가 앞, `^(KRW\|BTC\|USDT)-[A-Z0-9]{1,15}$`)의 최근 체결. 등락은 전일 종가(한국 시각 0시) 대비이고 `changeRate`는 퍼센트, 금액은 기준 통화 단위, `at`은 RFC 3339 체결 시각이다. |
+| `EconomyIndicator` | `category: string`, `name: string`, `value: number \| null`, `unit: string`, `period: string` | ECOS `KeyStatisticList` 한 행. 이름으로 식별한다. 값이 비었거나 숫자가 아니면 `null`, `period`는 ECOS 주기 그대로(`YYYY`·`YYYYQn`·`YYYYMM`·`YYYYMMDD`)다. |
 
 시계·검색·블랙홀 모션에는 영속 엔티티가 필요 없다.
 

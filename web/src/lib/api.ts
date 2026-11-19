@@ -5,9 +5,11 @@ import { isRecord } from './guards.ts';
 import type {
   Account,
   CalendarEvent,
+  CryptoTicker,
   CalendarEventInput,
   Dorm,
   DormMenu,
+  EconomyIndicator,
   DormMenuDay,
   Link,
   MemoSection,
@@ -666,4 +668,57 @@ export async function updateManualTrade(id: number, input: ManualTradeInput): Pr
 
 export async function deleteManualTrade(id: number): Promise<void> {
   await stocksRequest(`/manual-trades/${encodeURIComponent(String(id))}`, { method: 'DELETE' });
+}
+
+// ---- market data (Upbit, ECOS) ----
+
+export const CRYPTO_MAX_MARKETS = 20;
+export const CRYPTO_UNKNOWN_MARKET = '업비트에 없는 마켓이 들어 있습니다.';
+export const ECONOMY_NOT_CONFIGURED = '한국은행 ECOS API 키가 서버에 설정되지 않았습니다.';
+
+/** Upbit market code such as `KRW-BTC`; the server accepts the same pattern. */
+export function isCryptoMarket(value: unknown): value is string {
+  return typeof value === 'string' && /^(KRW|BTC|USDT)-[A-Z0-9]{1,15}$/.test(value);
+}
+
+function isCryptoTicker(v: unknown): v is CryptoTicker {
+  return isRecord(v) && isCryptoMarket(v.market) && isNum(v.price) && isNum(v.previousClose) &&
+    isNum(v.change) && isNum(v.changeRate) && isNum(v.tradeValue24h) && typeof v.at === 'string';
+}
+
+function isEconomyIndicator(v: unknown): v is EconomyIndicator {
+  return isRecord(v) && typeof v.category === 'string' && typeof v.name === 'string' && isNumOrNull(v.value) &&
+    typeof v.unit === 'string' && typeof v.period === 'string';
+}
+
+/** GET /api/crypto/tickers in request order. A market Upbit does not list fails the whole request (404). */
+export async function getCryptoTickers(markets: readonly string[]): Promise<CryptoTicker[]> {
+  if (markets.length === 0 || markets.length > CRYPTO_MAX_MARKETS || !markets.every(isCryptoMarket)) {
+    throw new Error('마켓 목록이 올바르지 않습니다.');
+  }
+  let response: Response;
+  try {
+    response = await request(`/api/crypto/tickers?markets=${encodeURIComponent(markets.join(','))}`, { headers: JSON_HEADERS });
+  } catch (error) {
+    if (error instanceof ServerError && error.status === 404) throw new Error(CRYPTO_UNKNOWN_MARKET);
+    throw error;
+  }
+  const body = await readJson(response);
+  if (!Array.isArray(body) || !body.every(isCryptoTicker)) throw new Error(BAD_SHAPE);
+  return body.map(({ market, price, previousClose, change, changeRate, tradeValue24h, at }) =>
+    ({ market, price, previousClose, change, changeRate, tradeValue24h, at }));
+}
+
+/** GET /api/economy/indicators: the latest ECOS key statistics. 503 when the server has no ECOS key. */
+export async function getEconomyIndicators(): Promise<EconomyIndicator[]> {
+  let response: Response;
+  try {
+    response = await request('/api/economy/indicators', { headers: JSON_HEADERS });
+  } catch (error) {
+    if (error instanceof ServerError && error.status === 503) throw new Error(ECONOMY_NOT_CONFIGURED);
+    throw error;
+  }
+  const body = await readJson(response);
+  if (!Array.isArray(body) || !body.every(isEconomyIndicator)) throw new Error(BAD_SHAPE);
+  return body.map(({ category, name, value, unit, period }) => ({ category, name, value, unit, period }));
 }

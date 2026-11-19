@@ -298,3 +298,28 @@ export interface ManualTradeInput {
 export interface ManualTrade extends ManualTradeInput {
   id: number;
 }
+
+/** Latest Upbit trade of one market against the previous 00:00 KST close. `changeRate` is a percentage. */
+export interface CryptoTicker {
+  /** Upbit market code, quote currency first: `KRW-BTC`. */
+  market: string;
+  price: number;
+  previousClose: number;
+  change: number;
+  changeRate: number;
+  /** Traded value of the last 24 hours in the quote currency. */
+  tradeValue24h: number;
+  /** RFC 3339 time of the trade. */
+  at: string;
+}
+
+/** One row of the Bank of Korea ECOS key statistics list. */
+export interface EconomyIndicator {
+  category: string;
+  name: string;
+  /** null when ECOS has no number for the latest period. */
+  value: number | null;
+  unit: string;
+  /** ECOS period as given: YYYY, YYYYQn, YYYYMM or YYYYMMDD. */
+  period: string;
+}

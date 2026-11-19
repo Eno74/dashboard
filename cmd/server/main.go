@@ -207,6 +207,9 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/stocks/indices", s.stocksAuthed(s.getMarketIndices))
 	mux.HandleFunc("GET /api/stocks/portfolio", s.stocksAuthed(s.getPortfolio))
 	mux.HandleFunc("GET /api/stocks/trades", s.stocksAuthed(s.getStockTrades))
+	// public market data (any signed-in account)
+	mux.HandleFunc("GET /api/crypto/tickers", s.authed(getCryptoTickers))
+	mux.HandleFunc("GET /api/economy/indicators", s.authed(getEconomyIndicators))
 	mux.HandleFunc("GET /api/meals", limited(mealsLimit, listMeals))
 
 	// A removed resource is gone, not a successfully read empty layout.

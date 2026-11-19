@@ -45,6 +45,8 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 | 시간표 | 서울과기대 수강신청 화면을 Ctrl+S로 저장한 `.htm` 파일 (FOR-S 연동 없음) | 주간 시간표 | 서버 SQLite (학기별) |
 | 구글 캘린더 | Google Calendar API (로그인 계정의 `primary`) | 월간 달력·날짜별 일정, 일정 추가·수정·삭제·이동 | 일정은 Google에, refresh token은 서버 SQLite에 암호화 |
 | 식단 | 서울과기대 생활관 식단 페이지 (서버가 조회, 로그인 불필요) | 생활관별 주간 식단 | 서버 메모리 30분 캐시 + 브라우저 캐시 |
+| 코인 시세 | 업비트 시세 API (서버가 조회, 키 불필요) | 위젯에 넣은 마켓의 현재가·전일 대비 등락, 화면에 있는 동안 10초마다 갱신 | 서버 메모리 3초 캐시 + 브라우저 캐시 |
+| 경제 지표 | 한국은행 ECOS 100대 통계지표 (서버가 `ECOS_API_KEY`로 조회) | 고른 지표(기준금리·환율·물가·국고채 등)의 최신 값 | 서버 메모리 1시간 캐시 + 브라우저 캐시 |
 | 메모 | 직접 입력 | 섹션별 메모 | 서버 SQLite + 브라우저 캐시 |
 | 할 일 | 직접 입력 | 할 일 목록 | 서버 SQLite + 브라우저 캐시 |
 | 위젯 배치 | 드래그·크기 조절 | 대시보드 레이아웃·위젯 설정 | 기기별 브라우저 저장소 |
@@ -81,6 +83,7 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 | 서버 | Go `net/http` (ser8, Linux, systemd) | 정적 홈페이지와 API 제공 |
 | DB | SQLite (`modernc.org/sqlite`) | 계정별 자료를 파일 하나에 저장, cgo 없이 빌드 |
 | 구글 캘린더 | Google 로그인(OAuth, state·PKCE) + Calendar API | 조회와 일정 추가·수정·삭제·이동. refresh token은 AES-256-GCM으로 암호화해 서버에 저장 |
+| 코인·경제 지표 | 업비트 시세 API, 한국은행 ECOS Open API | 조회 전용. 업비트는 키 없음, ECOS 키는 서버 환경변수 |
 | 서버 접속 | `https://dash.eno74.party`(외부), `tailscale serve` HTTPS (`https://ser8.<tailnet>.ts.net`, tailnet 내부) | 서버는 ser8 Tailscale 주소에만 바인드 |
 | 비밀번호 | Vaultwarden (ser8) + Bitwarden | 검증된 암호화, 오프라인 캐시, 자동완성 |
 | 린트·포맷 | Biome (웹), gofmt (서버) | 코드 검사와 포맷 |

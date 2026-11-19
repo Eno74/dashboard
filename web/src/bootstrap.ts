@@ -15,6 +15,8 @@ import {
 } from './lib/session.ts';
 import {
   refreshCalendar,
+  refreshCrypto,
+  refreshEconomy,
   refreshLinks,
   refreshMealsFor,
   refreshMemo,
@@ -33,6 +35,8 @@ const WEATHER_PERIOD_MS = WEATHER_REFRESH_MINUTES * 60_000;
 // The timer checks once a minute, so these leave 5 seconds of slack.
 const STOCKS_MARKET_PERIOD_MS = 55_000;
 const STOCKS_PORTFOLIO_PERIOD_MS = 295_000;
+/** Crypto trades around the clock; its own timer polls while a crypto widget is on screen. */
+const CRYPTO_PERIOD_MS = 10_000;
 /** How often the timer checks whether a source is due. */
 const CHECK_MS = 60_000;
 
@@ -57,6 +61,8 @@ export function startApp(): () => void {
     stocksMarket: () => canRefresh() ? refreshStocksMarket() : Promise.resolve(false),
     stocksPortfolio: () => canRefresh() ? refreshStocksPortfolio() : Promise.resolve(false),
     stocksLedger: () => canRefresh() ? refreshStocksLedger() : Promise.resolve(false),
+    crypto: () => canRefresh() ? refreshCrypto() : Promise.resolve(false),
+    economy: () => canRefresh() ? refreshEconomy() : Promise.resolve(false),
   });
 
   let serverAt = 0;
@@ -115,10 +121,14 @@ export function startApp(): () => void {
 
   refreshDue();
   const timer = window.setInterval(refreshDue, CHECK_MS);
+  const cryptoTimer = window.setInterval(() => {
+    if (!document.hidden && canRefresh() && isRefreshTargetActive('crypto')) void refreshCrypto();
+  }, CRYPTO_PERIOD_MS);
   document.addEventListener('visibilitychange', refreshDue);
 
   return () => {
     window.clearInterval(timer);
+    window.clearInterval(cryptoTimer);
     document.removeEventListener('visibilitychange', refreshDue);
     unwatch();
     unsubscribeSession();

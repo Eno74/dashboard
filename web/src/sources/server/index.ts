@@ -1,7 +1,10 @@
 // Refreshes the caches of data owned by this page's server. Each resource is
 // refreshed on its own, so one failing resource cannot stop the others.
 import {
+  CRYPTO_MAX_MARKETS,
   getCalendarEvents,
+  getCryptoTickers,
+  getEconomyIndicators,
   getLinks,
   getMeals,
   getMarketIndices,
@@ -14,6 +17,7 @@ import {
   getTimetable,
   getTimetableSettings,
   getTodos,
+  isCryptoMarket,
   isDorm,
   isSemester,
 } from '../../lib/api.ts';
@@ -84,6 +88,25 @@ export async function refreshStocksLedger(): Promise<boolean> {
   return results.every(Boolean);
 }
 
+/** One ticker request per 20 markets for every market an active crypto widget shows. */
+export function refreshCrypto(): Promise<boolean> {
+  const markets = new Set<string>();
+  for (const options of activeRefreshOptions('crypto')) {
+    for (const market of options.markets ?? []) if (isCryptoMarket(market)) markets.add(market);
+  }
+  if (markets.size === 0) return Promise.resolve(true);
+  const all = [...markets];
+  return refreshCache(caches.crypto, async () => {
+    const chunks: string[][] = [];
+    for (let i = 0; i < all.length; i += CRYPTO_MAX_MARKETS) chunks.push(all.slice(i, i + CRYPTO_MAX_MARKETS));
+    return (await Promise.all(chunks.map(getCryptoTickers))).flat();
+  });
+}
+
+export function refreshEconomy(): Promise<boolean> {
+  return refreshCache(caches.economy, getEconomyIndicators);
+}
+
 /** Refresh of everything the server owns. Independent: one failure does not affect the rest. */
 export async function refreshServer(): Promise<void> {
   const semesters = new Set<string>();
@@ -91,9 +114,11 @@ export async function refreshServer(): Promise<void> {
   const account = activeAccount();
   const layout = account === null ? null : layoutStoreFor(account.id).get();
   let stocks = isRefreshTargetActive('stocksMarket');
+  let economy = isRefreshTargetActive('economy');
   for (const widget of layout?.widgets ?? []) {
     if (widget.type === 'meals') dorms.add(isDorm(widget.config.dorm) ? widget.config.dorm : 'kb');
     if (widget.type === 'stocks') stocks = true;
+    if (widget.type === 'economy') economy = true;
   }
   for (const options of activeRefreshOptions('timetable')) {
     if (typeof options.semester === 'string' && isSemester(options.semester)) semesters.add(options.semester);
@@ -114,6 +139,8 @@ export async function refreshServer(): Promise<void> {
     ...[...dorms].map(refreshMeals),
     ...(stocks ? [refreshStocksMarket(), refreshStocksPortfolio()] : []),
     ...(isRefreshTargetActive('stocksLedger') ? [refreshStocksLedger()] : []),
+    ...(economy ? [refreshEconomy()] : []),
+    ...(isRefreshTargetActive('crypto') ? [refreshCrypto()] : []),
   ]);
 }
 

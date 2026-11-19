@@ -2,9 +2,11 @@ import { isDorm, isSemester } from './api.ts';
 import { isRecord } from './guards.ts';
 import type {
   CalendarEvent,
+  CryptoTicker,
   DashboardLayout,
   Dorm,
   DormMenu,
+  EconomyIndicator,
   GeoLocation,
   Link,
   ManualAccount,
@@ -70,6 +72,9 @@ export const caches = {
   stocksPortfolio: defineCache<Portfolio>('stocksPortfolio'),
   stocksTrades: defineCache<StockTradeList>('stocksTrades'),
   stocksAccounts: defineCache<ManualAccount[]>('stocksAccounts'),
+  /** Tickers of every market shown by any crypto widget; each widget picks its own. */
+  crypto: defineCache<CryptoTicker[]>('crypto'),
+  economy: defineCache<EconomyIndicator[]>('economy'),
 };
 
 const timetableCaches = new Map<string, CacheItem<Timetable>>();

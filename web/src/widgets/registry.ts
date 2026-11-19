@@ -6,6 +6,8 @@ import { addWidget, emptyLayout, type Size } from '../lib/layout.ts';
 import type { DashboardLayout, WidgetInstance } from '../lib/model.ts';
 import { CalendarMonthWidget } from './CalendarMonthWidget.tsx';
 import { CalendarWidget } from './CalendarWidget.tsx';
+import { CryptoWidget } from './CryptoWidget.tsx';
+import { EconomyWidget } from './EconomyWidget.tsx';
 import { LinksWidget } from './LinksWidget.tsx';
 import { MealWidget } from './MealWidget.tsx';
 import { MemoWidget } from './MemoWidget.tsx';
@@ -46,6 +48,8 @@ export const widgetDefinitions: readonly WidgetDefinition[] = [
   { type: 'meals', title: '식단', component: MealWidget, defaultSize: { w: 4, h: 7 }, minSize: { w: 3, h: 4 } },
   { type: 'todos', title: '할 일', component: TodoWidget, defaultSize: { w: 4, h: 6 }, minSize: { w: 3, h: 4 } },
   { type: 'stocks', title: '주식', component: StocksWidget, defaultSize: { w: 4, h: 7 }, minSize: { w: 3, h: 4 } },
+  { type: 'crypto', title: '코인', component: CryptoWidget, defaultSize: { w: 4, h: 5 }, minSize: { w: 3, h: 3 } },
+  { type: 'economy', title: '경제 지표', component: EconomyWidget, defaultSize: { w: 4, h: 5 }, minSize: { w: 3, h: 3 } },
 ];
 
 /** Removed widget kinds. Saved instances are dropped instead of shown as unsupported. */
