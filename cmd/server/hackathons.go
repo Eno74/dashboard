@@ -26,7 +26,8 @@ const (
 	hackathonUserAgent    = "Mozilla/5.0 (compatible; dashboard/1.0)"
 )
 
-var hackathonClient = &http.Client{Timeout: 15 * time.Second}
+// Its transport completes chains whose server leaves out the intermediate (hackathons_tls.go).
+var hackathonClient = &http.Client{Timeout: 15 * time.Second, Transport: newHackathonTransport()}
 
 // hackathonNow is replaced in tests to make cache ages and ended items deterministic.
 var hackathonNow = time.Now
