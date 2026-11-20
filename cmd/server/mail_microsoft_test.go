@@ -1,0 +1,390 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func setMicrosoftEnv(t *testing.T, authURL, graphURL string) {
+	t.Helper()
+	t.Setenv("MICROSOFT_CLIENT_ID", "ms-cid")
+	t.Setenv("MICROSOFT_CLIENT_SECRET", "ms-secret")
+	t.Setenv("MICROSOFT_REDIRECT_URL", "https://dash.test/api/mail/microsoft/callback")
+	t.Setenv("MICROSOFT_AUTH_BASE_URL", authURL)
+	t.Setenv("MICROSOFT_GRAPH_BASE_URL", graphURL)
+}
+
+// microsoftTestServer returns a configured server and a handler signed in as sub-a.
+func microsoftTestServer(t *testing.T, authURL, graphURL string) (*server, http.Handler, int64) {
+	t.Helper()
+	setMicrosoftEnv(t, authURL, graphURL)
+	s, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	if s.microsoft = loadMicrosoftConfig(); s.microsoft == nil {
+		t.Fatal("microsoft config not loaded")
+	}
+	var uid int64
+	if err := s.db.QueryRow(`SELECT id FROM users WHERE google_sub = 'sub-a'`).Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	return s, h, uid
+}
+
+func microsoftTokenCount(t *testing.T, s *server) int {
+	t.Helper()
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM microsoft_tokens`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func storedMicrosoftToken(t *testing.T, s *server, uid int64) string {
+	t.Helper()
+	var sealed []byte
+	if err := s.db.QueryRow(`SELECT refresh_token FROM microsoft_tokens WHERE user_id = ?`, uid).Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	plain, err := s.auth.openMicrosoft(uid, sealed)
+	if err != nil {
+		t.Fatal("stored token not readable with AAD microsoft_tokens:<uid>")
+	}
+	return plain
+}
+
+func insertMicrosoftToken(t *testing.T, s *server, uid int64, refresh string) {
+	t.Helper()
+	if err := s.saveMicrosoftToken(t.Context(), uid, refresh); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func beginMicrosoftConnect(t *testing.T, h http.Handler) (*http.Cookie, url.Values) {
+	t.Helper()
+	rec := do(h, "GET", "/api/mail/microsoft/connect", "")
+	expect(t, rec, 303)
+	u, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return responseCookie(t, rec, microsoftOAuthCookieName), u.Query()
+}
+
+func microsoftCallback(h http.Handler, cookie *http.Cookie, query url.Values) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("GET", "/api/mail/microsoft/callback?"+query.Encode(), nil)
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func assertMailResult(t *testing.T, rec *httptest.ResponseRecorder, result string) {
+	t.Helper()
+	expect(t, rec, 303)
+	if rec.Header().Get("Location") != "/?mail="+result+"#/mail" {
+		t.Fatalf("redirect = %q, want mail=%s", rec.Header().Get("Location"), result)
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("callback must not be cached")
+	}
+	assertAuthCookie(t, responseCookie(t, rec, microsoftOAuthCookieName), -1)
+}
+
+func TestLoadMicrosoftConfig(t *testing.T) {
+	setMicrosoftEnv(t, "", "")
+	if loadMicrosoftConfig() == nil {
+		t.Fatal("valid config rejected")
+	}
+	for _, redirect := range []string{"http://dash.test/api/mail/microsoft/callback", "https://dash.test/api/auth/callback", "https://dash.test/api/mail/microsoft/callback?x=1", "https://u@dash.test/api/mail/microsoft/callback", "https:///api/mail/microsoft/callback"} {
+		t.Setenv("MICROSOFT_REDIRECT_URL", redirect)
+		if loadMicrosoftConfig() != nil {
+			t.Fatalf("%s accepted", redirect)
+		}
+	}
+	t.Setenv("MICROSOFT_REDIRECT_URL", "https://dash.test/api/mail/microsoft/callback")
+	t.Setenv("MICROSOFT_CLIENT_SECRET", "")
+	if loadMicrosoftConfig() != nil {
+		t.Fatal("missing secret accepted")
+	}
+}
+
+func TestMicrosoftMailNotConfigured(t *testing.T) {
+	s, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	if s.microsoft != nil {
+		t.Fatal("test server must start unconfigured")
+	}
+	for _, path := range []string{"/api/mail/microsoft", "/api/mail/microsoft/connect"} {
+		rec := do(h, "GET", path, "")
+		expect(t, rec, 503)
+		if !strings.Contains(rec.Body.String(), microsoftMailNotConfigured) {
+			t.Fatalf("%s: body %q", path, rec.Body.String())
+		}
+	}
+	expect(t, do(s.routes(), "GET", "/api/mail/microsoft", ""), 401)
+}
+
+func TestMicrosoftConnectPKCEAndCookie(t *testing.T) {
+	_, h, _ := microsoftTestServer(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
+	rec := do(h, "GET", "/api/mail/microsoft/connect", "")
+	expect(t, rec, 303)
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("connect must not be cached")
+	}
+	u, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Host != "127.0.0.1:1" || u.Path != "/common/oauth2/v2.0/authorize" {
+		t.Fatalf("authorize URL = %s", u.Redacted())
+	}
+	q := u.Query()
+	cookie := responseCookie(t, rec, microsoftOAuthCookieName)
+	assertAuthCookie(t, cookie, int(oauthTTL.Seconds()))
+	state, verifier, ok := strings.Cut(cookie.Value, ".")
+	if !ok || q.Get("state") != state {
+		t.Fatal("state not bound to cookie")
+	}
+	sum := sha256.Sum256([]byte(verifier))
+	if q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") != base64.RawURLEncoding.EncodeToString(sum[:]) {
+		t.Fatal("PKCE challenge is not S256 of the verifier")
+	}
+	for key, want := range map[string]string{
+		"client_id": "ms-cid", "redirect_uri": "https://dash.test/api/mail/microsoft/callback", "response_type": "code",
+		"response_mode": "query", "scope": microsoftMailScope, "prompt": "select_account",
+	} {
+		if q.Get(key) != want {
+			t.Fatalf("%s = %q, want %q", key, q.Get(key), want)
+		}
+	}
+}
+
+func TestMicrosoftCallbackStoresToken(t *testing.T) {
+	var exchanges atomic.Int32
+	var verifier atomic.Value
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		exchanges.Add(1)
+		_ = r.ParseForm()
+		want := map[string]string{
+			"grant_type": "authorization_code", "code": "auth-code", "client_id": "ms-cid", "client_secret": "ms-secret",
+			"redirect_uri": "https://dash.test/api/mail/microsoft/callback", "scope": microsoftMailScope, "code_verifier": verifier.Load().(string),
+		}
+		for key, value := range want {
+			if r.PostForm.Get(key) != value {
+				http.Error(w, "bad token request", 400)
+				return
+			}
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/common/oauth2/v2.0/token" {
+			http.Error(w, "bad token request", 400)
+			return
+		}
+		writeJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "ms-refresh"})
+	}))
+	defer auth.Close()
+	s, h, uid := microsoftTestServer(t, auth.URL, "http://127.0.0.1:1")
+
+	cookie, q := beginMicrosoftConnect(t, h)
+	_, v, _ := strings.Cut(cookie.Value, ".")
+	verifier.Store(v)
+	assertMailResult(t, microsoftCallback(h, cookie, url.Values{"code": {"auth-code"}, "state": {q.Get("state")}}), "ok")
+	if exchanges.Load() != 1 {
+		t.Fatal("code not exchanged once")
+	}
+	if storedMicrosoftToken(t, s, uid) != "ms-refresh" {
+		t.Fatal("wrong refresh token stored")
+	}
+	if token, ok := s.msTokens.get(uid); !ok || token != "ms-access" {
+		t.Fatal("access token not cached")
+	}
+}
+
+func TestMicrosoftCallbackFailures(t *testing.T) {
+	var exchanges atomic.Int32
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		exchanges.Add(1)
+		writeJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "ms-refresh"})
+	}))
+	defer auth.Close()
+	s, h, _ := microsoftTestServer(t, auth.URL, "http://127.0.0.1:1")
+
+	cookie, q := beginMicrosoftConnect(t, h)
+	assertMailResult(t, microsoftCallback(h, cookie, url.Values{"code": {"auth-code"}, "state": {"wrong-" + q.Get("state")}}), "failed")
+	assertMailResult(t, microsoftCallback(h, nil, url.Values{"code": {"auth-code"}, "state": {q.Get("state")}}), "failed")
+	// No session: redirect, not 401.
+	assertMailResult(t, microsoftCallback(s.routes(), cookie, url.Values{"code": {"auth-code"}, "state": {q.Get("state")}}), "failed")
+	assertMailResult(t, microsoftCallback(h, cookie, url.Values{"error": {"access_denied"}, "state": {q.Get("state")}}), "denied")
+	if exchanges.Load() != 0 {
+		t.Fatal("token exchanged for a rejected callback")
+	}
+	if microsoftTokenCount(t, s) != 0 {
+		t.Fatal("token stored for a rejected callback")
+	}
+}
+
+func TestMicrosoftCallbackWithoutRefreshToken(t *testing.T) {
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
+	}))
+	defer auth.Close()
+	s, h, _ := microsoftTestServer(t, auth.URL, "http://127.0.0.1:1")
+	cookie, q := beginMicrosoftConnect(t, h)
+	assertMailResult(t, microsoftCallback(h, cookie, url.Values{"code": {"auth-code"}, "state": {q.Get("state")}}), "failed")
+	if microsoftTokenCount(t, s) != 0 {
+		t.Fatal("token stored without refresh token")
+	}
+}
+
+func TestMicrosoftMailBoxMappingAndRotation(t *testing.T) {
+	var refreshes atomic.Int32
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		refreshes.Add(1)
+		_ = r.ParseForm()
+		if r.PostForm.Get("grant_type") != "refresh_token" || r.PostForm.Get("refresh_token") != "old-refresh" ||
+			r.PostForm.Get("client_id") != "ms-cid" || r.PostForm.Get("client_secret") != "ms-secret" || r.PostForm.Get("scope") != microsoftMailScope {
+			http.Error(w, "bad token request", 400)
+			return
+		}
+		writeJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "new-refresh"})
+	}))
+	defer auth.Close()
+	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer ms-access" {
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		q := r.URL.Query()
+		switch r.URL.Path {
+		case "/v1.0/me/mailFolders/inbox":
+			if q.Get("$select") != "unreadItemCount" {
+				http.Error(w, "bad query", 400)
+				return
+			}
+			_, _ = w.Write([]byte(`{"unreadItemCount":3}`))
+		case "/v1.0/me/mailFolders/inbox/messages":
+			if q.Get("$top") != "20" || q.Get("$orderby") != "receivedDateTime desc" || q.Get("$select") != "id,subject,from,receivedDateTime,isRead,webLink" {
+				http.Error(w, "bad query", 400)
+				return
+			}
+			_, _ = w.Write([]byte(`{"value":[
+				{"id":"m1","subject":"Hello","from":{"emailAddress":{"name":"Alice","address":"alice@example.com"}},"receivedDateTime":"2026-11-20T01:02:03Z","isRead":false,"webLink":"https://outlook.live.com/owa/?ItemID=m1"},
+				{"id":"m2","subject":null,"from":{"emailAddress":{"name":"","address":"bob@example.com"}},"receivedDateTime":"not a date","isRead":true,"webLink":"javascript:alert(1)"}
+			]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer graph.Close()
+	s, h, uid := microsoftTestServer(t, auth.URL, graph.URL)
+	insertMicrosoftToken(t, s, uid, "old-refresh")
+
+	for range 2 {
+		rec := do(h, "GET", "/api/mail/microsoft", "")
+		expect(t, rec, 200)
+		var box MailBox
+		if err := json.Unmarshal(rec.Body.Bytes(), &box); err != nil {
+			t.Fatal(err)
+		}
+		if box.Unread == nil || *box.Unread != 3 || len(box.Messages) != 2 {
+			t.Fatalf("box = %+v", box)
+		}
+		a, b := box.Messages[0], box.Messages[1]
+		if a.ID != "m1" || a.From != "Alice" || a.Subject != "Hello" || !a.Unread || a.URL != "https://outlook.live.com/owa/?ItemID=m1" || a.Date == nil {
+			t.Fatalf("first message = %+v", a)
+		}
+		if when, err := time.Parse(time.RFC3339, *a.Date); err != nil || !when.Equal(time.Date(2026, 11, 20, 1, 2, 3, 0, time.UTC)) {
+			t.Fatal("wrong date")
+		}
+		if b.ID != "m2" || b.From != "bob@example.com" || b.Subject != "" || b.Unread || b.URL != "" || b.Date != nil {
+			t.Fatalf("second message = %+v", b)
+		}
+	}
+	if refreshes.Load() != 1 {
+		t.Fatal("access token not reused")
+	}
+	if storedMicrosoftToken(t, s, uid) != "new-refresh" {
+		t.Fatal("rotated refresh token not saved")
+	}
+}
+
+func TestMicrosoftMailBoxNotConnectedAndInvalidGrant(t *testing.T) {
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 400, map[string]string{"error": "invalid_grant", "error_description": "private upstream detail"})
+	}))
+	defer auth.Close()
+	s, h, uid := microsoftTestServer(t, auth.URL, "http://127.0.0.1:1")
+	expect(t, do(h, "GET", "/api/mail/microsoft", ""), 403)
+
+	insertMicrosoftToken(t, s, uid, "revoked")
+	rec := do(h, "GET", "/api/mail/microsoft", "")
+	expect(t, rec, 403)
+	if !strings.Contains(rec.Body.String(), mailNotConnected) || strings.Contains(rec.Body.String(), "private upstream detail") {
+		t.Fatalf("body %q", rec.Body.String())
+	}
+	if microsoftTokenCount(t, s) != 0 {
+		t.Fatal("revoked token retained")
+	}
+}
+
+func TestMicrosoftMailBoxUnreadableTokenDisconnects(t *testing.T) {
+	s, h, uid := microsoftTestServer(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
+	// Sealed for another account: the AAD does not match.
+	if _, err := s.db.Exec(`INSERT INTO microsoft_tokens (user_id, refresh_token, updated_at) VALUES (?, ?, 0)`, uid, s.auth.sealMicrosoft(uid+1, "refresh")); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, do(h, "GET", "/api/mail/microsoft", ""), 403)
+	if microsoftTokenCount(t, s) != 0 {
+		t.Fatal("unreadable token retained")
+	}
+}
+
+func TestMicrosoftMailBoxUpstreamFailures(t *testing.T) {
+	var refreshes atomic.Int32
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		refreshes.Add(1)
+		writeJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
+	}))
+	defer auth.Close()
+	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "private upstream detail", 401)
+	}))
+	defer graph.Close()
+	s, h, uid := microsoftTestServer(t, auth.URL, graph.URL)
+	insertMicrosoftToken(t, s, uid, "refresh")
+	for range 2 {
+		rec := do(h, "GET", "/api/mail/microsoft", "")
+		expect(t, rec, 502)
+		if strings.Contains(rec.Body.String(), "private upstream detail") {
+			t.Fatal("upstream detail leaked")
+		}
+	}
+	if refreshes.Load() != 2 {
+		t.Fatal("rejected access token was reused")
+	}
+	if storedMicrosoftToken(t, s, uid) != "refresh" {
+		t.Fatal("refresh token changed without rotation")
+	}
+}
+
+func TestMicrosoftDisconnect(t *testing.T) {
+	s, h, uid := microsoftTestServer(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
+	insertMicrosoftToken(t, s, uid, "refresh")
+	s.msTokens.put(uid, "ms-access", time.Now().Add(time.Hour))
+	expect(t, do(h, "DELETE", "/api/mail/microsoft", ""), 204)
+	if microsoftTokenCount(t, s) != 0 {
+		t.Fatal("token not deleted")
+	}
+	if _, ok := s.msTokens.get(uid); ok {
+		t.Fatal("cached access token kept")
+	}
+	expect(t, do(h, "DELETE", "/api/mail/microsoft", ""), 204)
+}

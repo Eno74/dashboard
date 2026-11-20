@@ -243,9 +243,11 @@ describe('account cache boundaries', () => {
     const accountKeys = [
       'dashboard:cache:memo', 'dashboard:cache:todos', 'dashboard:cache:calendar',
       'dashboard:cache:timetable', 'dashboard:cache:timetable:2031-1', 'dashboard:cache:contestMarks',
+      'dashboard:cache:mail:4f1c2a9e-0000-4000-8000-000000000001',
     ];
     const preservedKeys = [
       'dashboard:cache:weather', 'dashboard:cache:meals:kb', 'dashboard:cache:hackathons', 'dashboard:settings', 'dashboard:layout:8', 'dashboard:contests:seenAt',
+      'dashboard:mailAccounts:8',
     ];
     for (const key of [...accountKeys, ...preservedKeys]) localStorage.setItem(key, 'saved');
     const listener = vi.fn();

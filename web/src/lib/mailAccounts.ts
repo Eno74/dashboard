@@ -1,0 +1,361 @@
+// Mail accounts listed on this device and the encrypted IMAP app passwords.
+// The list lives in localStorage (`dashboard:mailAccounts:<accountId>`) and
+// never holds a password. Naver and IMAP app passwords are encrypted with a
+// non-extractable AES-GCM key and kept in IndexedDB `dashboard-mail`; the
+// plaintext exists only right before `POST /api/mail/imap`. Neither the list
+// nor the passwords are removed on logout (docs/data-model.md).
+import { removeMailCache } from './cache.ts';
+import { isRecord } from './guards.ts';
+import type { MailAccount, MailBox, MailMessage, MailProvider } from './model.ts';
+import { defineStore, type Store } from './store.ts';
+
+export const MAIL_PROVIDER_NAMES: Record<MailProvider, string> = {
+  gmail: 'Gmail',
+  microsoft: 'Microsoft',
+  naver: '네이버',
+  imap: '기타 IMAP',
+};
+
+export const NAVER_IMAP_HOST = 'imap.naver.com';
+
+export const MAIL_WEBMAIL_URLS: Record<MailProvider, string | null> = {
+  gmail: 'https://mail.google.com/',
+  microsoft: 'https://outlook.live.com/mail/',
+  naver: 'https://mail.naver.com/',
+  imap: null,
+};
+
+export const MAIL_PASSWORD_MISSING = '저장된 앱 비밀번호를 읽을 수 없습니다. 메일 화면에서 다시 입력하세요.';
+
+const MAIL_PROVIDERS: readonly unknown[] = ['gmail', 'microsoft', 'naver', 'imap'] satisfies MailProvider[];
+const LABEL_MAX = 40;
+/** naver and imap together; gmail and microsoft are one each (one server token per account). */
+const IMAP_ACCOUNT_MAX = 10;
+const USERNAME_MAX_BYTES = 320;
+const PASSWORD_MAX_BYTES = 1024;
+/** Lowercase DNS name with at least two labels; the last label starts with a letter, so IP literals never match. */
+const HOST_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const CONTROL_PATTERN = /[\r\n\0]/;
+
+const LABEL_INVALID = `이름은 1~${LABEL_MAX}자로 입력하세요.`;
+const IMAP_LIMIT = `네이버·IMAP 메일 계정은 합쳐서 ${IMAP_ACCOUNT_MAX}개까지 추가할 수 있습니다.`;
+const HOST_INVALID = 'IMAP 서버 주소는 imap.example.com 같은 도메인 이름으로 입력하세요.';
+const USERNAME_INVALID = '아이디를 입력하세요. 줄바꿈이나 NUL 문자는 넣을 수 없습니다.';
+const PASSWORD_INVALID = '앱 비밀번호를 입력하세요. 줄바꿈이나 NUL 문자는 넣을 수 없습니다.';
+const PASSWORD_TOO_LONG = '앱 비밀번호가 너무 깁니다.';
+const PROVIDER_INVALID = '메일 종류가 올바르지 않습니다.';
+const SECRET_UNAVAILABLE = '이 브라우저에 앱 비밀번호를 저장할 수 없습니다.';
+const SECRET_NOT_DELETED = '저장된 앱 비밀번호를 지우지 못했습니다.';
+const LIST_NOT_SAVED = '브라우저 저장소에 메일 계정을 저장하지 못했습니다.';
+
+function isMailProvider(value: unknown): value is MailProvider {
+  return MAIL_PROVIDERS.includes(value);
+}
+
+function isLabel(value: string): boolean {
+  const length = [...value].length;
+  return length >= 1 && length <= LABEL_MAX && value.trim() === value;
+}
+
+function isUsername(value: string): boolean {
+  return value !== '' && value.trim() === value && new TextEncoder().encode(value).length <= USERNAME_MAX_BYTES &&
+    !CONTROL_PATTERN.test(value);
+}
+
+function isImapProvider(provider: MailProvider): boolean {
+  return provider === 'naver' || provider === 'imap';
+}
+
+function isMailAccount(value: unknown): value is MailAccount {
+  if (!isRecord(value)) return false;
+  const { id, provider, label, host, username } = value;
+  if (typeof id !== 'string' || id === '' || !isMailProvider(provider) || typeof label !== 'string' || !isLabel(label) ||
+    typeof host !== 'string' || typeof username !== 'string') return false;
+  if (provider === 'gmail' || provider === 'microsoft') return host === '' && username === '';
+  if (provider === 'naver' && host !== NAVER_IMAP_HOST) return false;
+  return HOST_PATTERN.test(host) && isUsername(username);
+}
+
+/** Keeps the valid entries in order; repeated ids and a second gmail or microsoft are dropped. */
+function parseMailAccounts(raw: unknown): MailAccount[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const ids = new Set<string>();
+  const providers = new Set<MailProvider>();
+  let imapCount = 0;
+  const accounts: MailAccount[] = [];
+  for (const value of raw) {
+    if (!isMailAccount(value) || ids.has(value.id)) continue;
+    if (isImapProvider(value.provider)) {
+      if (imapCount >= IMAP_ACCOUNT_MAX) continue;
+      imapCount += 1;
+    } else {
+      if (providers.has(value.provider)) continue;
+      providers.add(value.provider);
+    }
+    ids.add(value.id);
+    const { id, provider, label, host, username } = value;
+    accounts.push({ id, provider, label, host, username });
+  }
+  return accounts;
+}
+
+const NO_MAIL_ACCOUNTS: MailAccount[] = [];
+const mailAccountStores = new Map<number, Store<MailAccount[]>>();
+
+export function mailAccountsStoreFor(accountId: number): Store<MailAccount[]> {
+  let item = mailAccountStores.get(accountId);
+  if (item === undefined) {
+    item = defineStore<MailAccount[]>(`dashboard:mailAccounts:${accountId}`, NO_MAIL_ACCOUNTS, parseMailAccounts);
+    mailAccountStores.set(accountId, item);
+  }
+  return item;
+}
+
+export interface MailAccountDraft {
+  provider: MailProvider;
+  label: string;
+  host?: string;
+  username?: string;
+  password?: string;
+}
+
+function checkPassword(password: string): void {
+  if (password === '' || CONTROL_PATTERN.test(password)) throw new Error(PASSWORD_INVALID);
+  if (new TextEncoder().encode(password).length > PASSWORD_MAX_BYTES) throw new Error(PASSWORD_TOO_LONG);
+}
+
+/** Throws the Korean reason when the list cannot take one more account of this provider. */
+function checkRoom(accounts: readonly MailAccount[], provider: MailProvider): void {
+  if (isImapProvider(provider)) {
+    if (accounts.filter((account) => isImapProvider(account.provider)).length >= IMAP_ACCOUNT_MAX) throw new Error(IMAP_LIMIT);
+  } else if (accounts.some((account) => account.provider === provider)) {
+    throw new Error(`${MAIL_PROVIDER_NAMES[provider]} 계정은 하나만 추가할 수 있습니다.`);
+  }
+}
+
+function newId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * Validates the draft, stores an IMAP password encrypted first, then appends the account.
+ * Throws an Error with a Korean message; on failure nothing stays saved.
+ */
+export async function addMailAccount(accountId: number, draft: MailAccountDraft): Promise<MailAccount> {
+  const { provider } = draft;
+  if (!isMailProvider(provider)) throw new Error(PROVIDER_INVALID);
+  const label = draft.label.trim();
+  if (!isLabel(label)) throw new Error(LABEL_INVALID);
+  let host = '';
+  let username = '';
+  const password = draft.password ?? '';
+  if (isImapProvider(provider)) {
+    host = provider === 'naver' ? NAVER_IMAP_HOST : (draft.host ?? '').trim().toLowerCase();
+    if (!HOST_PATTERN.test(host)) throw new Error(HOST_INVALID);
+    username = (draft.username ?? '').trim();
+    if (!isUsername(username)) throw new Error(USERNAME_INVALID);
+    checkPassword(password);
+  }
+  const store = mailAccountsStoreFor(accountId);
+  checkRoom(store.get(), provider);
+  const account: MailAccount = { id: newId(), provider, label, host, username };
+  if (isImapProvider(provider)) await savePassword(account.id, password);
+  // Another add may have finished while the password was being stored.
+  const accounts = store.get();
+  try {
+    checkRoom(accounts, provider);
+    if (!store.set([...accounts, account])) {
+      store.set(accounts);
+      throw new Error(LIST_NOT_SAVED);
+    }
+  } catch (error) {
+    if (isImapProvider(provider)) await deleteSecret(account.id).catch(() => undefined);
+    throw error;
+  }
+  return account;
+}
+
+/** Replaces the stored app password of a naver or imap account. */
+export async function updateMailPassword(id: string, password: string): Promise<void> {
+  checkPassword(password);
+  await savePassword(id, password);
+}
+
+/** Removes the account from the list, then its cached summary and stored password. */
+export async function removeMailAccount(accountId: number, id: string): Promise<void> {
+  const store = mailAccountsStoreFor(accountId);
+  store.set(store.get().filter((account) => account.id !== id));
+  removeMailCache(id);
+  await deleteSecret(id);
+}
+
+/** The decrypted app password; null when none is stored, the key is gone or decryption fails. */
+export async function readMailPassword(id: string): Promise<string | null> {
+  try {
+    const db = await openDb();
+    try {
+      const key = await readKey(db);
+      if (key === null) return null;
+      const record: unknown = await requestResult(db.transaction(SECRETS, 'readonly').objectStore(SECRETS).get(id));
+      if (!isRecord(record) || !(record.iv instanceof Uint8Array) || record.iv.length !== IV_BYTES ||
+        !(record.data instanceof ArrayBuffer)) return null;
+      const plain = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: new Uint8Array(record.iv), additionalData: secretAad(id) }, key, record.data);
+      return new TextDecoder('utf-8', { fatal: true }).decode(plain);
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+// ---- IndexedDB secrets ----
+
+const DB_NAME = 'dashboard-mail';
+const KEYS = 'keys';
+const SECRETS = 'secrets';
+const MAIN_KEY = 'main';
+const IV_BYTES = 12;
+
+/** Binds a ciphertext to its account, so ciphertexts cannot be swapped between accounts. */
+function secretAad(id: string) {
+  return new TextEncoder().encode(`dashboard-mail:${id}`);
+}
+
+function requestResult<T>(request: IDBRequest<T>): Promise<T> {
+  const { promise, resolve, reject } = Promise.withResolvers<T>();
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+  return promise;
+}
+
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  transaction.oncomplete = () => resolve();
+  transaction.onerror = () => reject(transaction.error);
+  transaction.onabort = () => reject(transaction.error);
+  return promise;
+}
+
+function openDb(): Promise<IDBDatabase> {
+  const factory = globalThis.indexedDB;
+  if (factory === undefined) return Promise.reject(new Error(SECRET_UNAVAILABLE));
+  const { promise, resolve, reject } = Promise.withResolvers<IDBDatabase>();
+  const request = factory.open(DB_NAME, 1);
+  request.onupgradeneeded = () => {
+    const db = request.result;
+    if (!db.objectStoreNames.contains(KEYS)) db.createObjectStore(KEYS);
+    if (!db.objectStoreNames.contains(SECRETS)) db.createObjectStore(SECRETS);
+  };
+  request.onsuccess = () => {
+    const db = request.result;
+    // A newer version opened in another tab must not stay blocked by this connection.
+    db.onversionchange = () => db.close();
+    resolve(db);
+  };
+  request.onerror = () => reject(request.error);
+  return promise;
+}
+
+async function readKey(db: IDBDatabase): Promise<CryptoKey | null> {
+  const key: unknown = await requestResult(db.transaction(KEYS, 'readonly').objectStore(KEYS).get(MAIN_KEY));
+  return key instanceof CryptoKey ? key : null;
+}
+
+/** The main key, created on first use. Two tabs creating it at once both end up with the one stored first. */
+async function mainKey(db: IDBDatabase): Promise<CryptoKey> {
+  const existing = await readKey(db);
+  if (existing !== null) return existing;
+  const fresh = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const transaction = db.transaction(KEYS, 'readwrite');
+  const keys = transaction.objectStore(KEYS);
+  let chosen: CryptoKey = fresh;
+  const current = keys.get(MAIN_KEY);
+  current.onsuccess = () => {
+    if (current.result instanceof CryptoKey) chosen = current.result;
+    else keys.put(fresh, MAIN_KEY);
+  };
+  await transactionDone(transaction);
+  return chosen;
+}
+
+async function savePassword(id: string, password: string): Promise<void> {
+  let db: IDBDatabase;
+  try {
+    db = await openDb();
+  } catch {
+    throw new Error(SECRET_UNAVAILABLE);
+  }
+  try {
+    const key = await mainKey(db);
+    const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
+    const plain = new TextEncoder().encode(password);
+    let data: ArrayBuffer;
+    try {
+      data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: secretAad(id) }, key, plain);
+    } finally {
+      plain.fill(0);
+    }
+    const transaction = db.transaction(SECRETS, 'readwrite');
+    transaction.objectStore(SECRETS).put({ iv, data }, id);
+    await transactionDone(transaction);
+  } catch {
+    throw new Error(SECRET_UNAVAILABLE);
+  } finally {
+    db.close();
+  }
+}
+
+/** Nothing to delete when this browser has no IndexedDB: no password could have been stored. */
+async function deleteSecret(id: string): Promise<void> {
+  if (globalThis.indexedDB === undefined) return;
+  try {
+    const db = await openDb();
+    try {
+      const transaction = db.transaction(SECRETS, 'readwrite');
+      transaction.objectStore(SECRETS).delete(id);
+      await transactionDone(transaction);
+    } finally {
+      db.close();
+    }
+  } catch {
+    throw new Error(SECRET_NOT_DELETED);
+  }
+}
+
+// ---- reading ----
+
+function receivedAt(message: MailMessage): number {
+  const time = message.date === null ? Number.NaN : Date.parse(message.date);
+  return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
+}
+
+/** Messages of all accounts merged, newest first (unknown dates last, ties in account order), at most `limit`. */
+export function sortedRecentMail(
+  accounts: MailAccount[],
+  boxes: Map<string, MailBox | null>,
+  limit: number,
+): { account: MailAccount; message: MailMessage }[] {
+  const merged: { account: MailAccount; message: MailMessage; at: number }[] = [];
+  for (const account of accounts) {
+    for (const message of boxes.get(account.id)?.messages ?? []) merged.push({ account, message, at: receivedAt(message) });
+  }
+  merged.sort((a, b) => (a.at === b.at ? 0 : a.at > b.at ? -1 : 1));
+  return merged.slice(0, Math.max(0, limit)).map(({ account, message }) => ({ account, message }));
+}
+
+/** Reads and strips the `mail` query parameter the Microsoft callback adds. */
+export function consumeMailConnectResult(): 'ok' | 'denied' | 'failed' | null {
+  const params = new URLSearchParams(location.search);
+  const result = params.get('mail');
+  if (result === null) return null;
+  params.delete('mail');
+  const search = params.toString();
+  history.replaceState(history.state, '', location.pathname + (search ? `?${search}` : '') + location.hash);
+  return result === 'ok' || result === 'denied' || result === 'failed' ? result : null;
+}

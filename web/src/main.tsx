@@ -10,6 +10,7 @@ import './start/start.css';
 import './dashboard/dashboard.css';
 import './stocks/stocks.css';
 import './hackathons/hackathons.css';
+import './mail/mail.css';
 import './widgets/widgets.css';
 
 startApp();

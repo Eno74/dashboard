@@ -1,4 +1,4 @@
-import { isContestField, isContestTarget, isDorm, isHackathonList, isHackathonSource, isSemester } from './api.ts';
+import { isContestField, isContestTarget, isDorm, isHackathonList, isHackathonSource, isMailBox, isSemester } from './api.ts';
 import { KOREAN_REGIONS } from './hackathons.ts';
 import { isRecord } from './guards.ts';
 import type {
@@ -16,6 +16,7 @@ import type {
   HackathonList,
   HackathonSource,
   Link,
+  MailBox,
   ManualAccount,
   MarketIndex,
   MemoSection,
@@ -96,10 +97,12 @@ export const contestsSeenAt = defineStore<number | null>('dashboard:contests:see
 
 const timetableCaches = new Map<string, CacheItem<Timetable>>();
 const mealsCaches = new Map<Dorm, CacheItem<DormMenu>>();
+const mailCaches = new Map<string, CacheItem<MailBox>>();
+const MAIL_CACHE_PREFIX = 'dashboard:cache:mail:';
 
 function isAccountCacheKey(key: string): boolean {
   return /^dashboard:cache:(links|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|contestMarks)$/.test(key) ||
-    key.startsWith('dashboard:cache:timetable:');
+    key.startsWith('dashboard:cache:timetable:') || key.startsWith(MAIL_CACHE_PREFIX);
 }
 
 let generation = 0;
@@ -163,6 +166,22 @@ export function getMealsCache(dorm: Dorm): CacheItem<DormMenu> {
   adoptLegacyCache(item, 'dashboard:cache:meals', (data) =>
     isRecord(data) && data.dorm === dorm && typeof data.week === 'string' && Array.isArray(data.days));
   return item;
+}
+
+/** Inbox summary of one mail account (MailAccount.id); an account cache, cleared on logout and account switch. */
+export function getMailCache(mailAccountId: string): CacheItem<MailBox> {
+  let item = mailCaches.get(mailAccountId);
+  if (item === undefined) {
+    item = defineCache<MailBox>(`mail:${mailAccountId}`, isMailBox);
+    mailCaches.set(mailAccountId, item);
+  }
+  return item;
+}
+
+/** Drops the cached summary of a removed mail account. */
+export function removeMailCache(mailAccountId: string): void {
+  const key = `${MAIL_CACHE_PREFIX}${mailAccountId}`;
+  removeStoredValues((candidate) => candidate === key);
 }
 
 // ---- layout ----

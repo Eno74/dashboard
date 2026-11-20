@@ -10,6 +10,7 @@ import { CryptoWidget } from './CryptoWidget.tsx';
 import { EconomyWidget } from './EconomyWidget.tsx';
 import { HackathonsWidget } from './HackathonsWidget.tsx';
 import { LinksWidget } from './LinksWidget.tsx';
+import { MailWidget } from './MailWidget.tsx';
 import { MealWidget } from './MealWidget.tsx';
 import { MemoWidget } from './MemoWidget.tsx';
 import { StocksWidget } from './StocksWidget.tsx';
@@ -52,6 +53,7 @@ export const widgetDefinitions: readonly WidgetDefinition[] = [
   { type: 'crypto', title: '코인', component: CryptoWidget, defaultSize: { w: 4, h: 5 }, minSize: { w: 3, h: 3 } },
   { type: 'economy', title: '경제 지표', component: EconomyWidget, defaultSize: { w: 4, h: 5 }, minSize: { w: 3, h: 3 } },
   { type: 'hackathons', title: '공모전', component: HackathonsWidget, defaultSize: { w: 4, h: 5 }, minSize: { w: 3, h: 3 } },
+  { type: 'mail', title: '메일', component: MailWidget, defaultSize: { w: 4, h: 5 }, minSize: { w: 3, h: 3 } },
 ];
 
 /** Removed widget kinds. Saved instances are dropped instead of shown as unsupported. */

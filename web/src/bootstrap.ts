@@ -20,6 +20,7 @@ import {
   refreshEconomy,
   refreshHackathons,
   refreshLinks,
+  refreshMail,
   refreshMealsFor,
   refreshMemo,
   refreshServer,
@@ -37,6 +38,8 @@ const WEATHER_PERIOD_MS = WEATHER_REFRESH_MINUTES * 60_000;
 // The timer checks once a minute, so these leave 5 seconds of slack.
 const STOCKS_MARKET_PERIOD_MS = 55_000;
 const STOCKS_PORTFOLIO_PERIOD_MS = 295_000;
+/** Mail summaries; also covered by every server refresh, which restarts this period. */
+const MAIL_PERIOD_MS = 295_000;
 /** Crypto trades around the clock; its own timer polls while a crypto widget is on screen. */
 const CRYPTO_PERIOD_MS = 10_000;
 /** How often the timer checks whether a source is due. */
@@ -67,12 +70,14 @@ export function startApp(): () => void {
     economy: () => canRefresh() ? refreshEconomy() : Promise.resolve(false),
     hackathons: () => canRefresh() ? refreshHackathons() : Promise.resolve(false),
     contestMarks: () => canRefresh() ? refreshContestMarks() : Promise.resolve(false),
+    mail: (options) => canRefresh() ? refreshMail(options) : Promise.resolve(false),
   });
 
   let serverAt = 0;
   let weatherAt = 0;
   let stocksMarketAt = 0;
   let stocksPortfolioAt = 0;
+  let mailAt = 0;
   let checkedAt = Date.now();
   let refreshedFor: string | null = null;
   const unsubscribeSession = subscribeSession(() => {
@@ -81,6 +86,7 @@ export function startApp(): () => void {
     if (key !== null && key !== refreshedFor) {
       refreshedFor = key;
       serverAt = Date.now();
+      mailAt = serverAt;
       void refreshServer();
     } else if (key === null) {
       refreshedFor = null;
@@ -96,6 +102,7 @@ export function startApp(): () => void {
     }
     if (canRefresh() && now - serverAt >= SERVER_PERIOD_MS) {
       serverAt = now;
+      mailAt = now;
       void refreshServer();
     }
     if (canRefresh() && isRefreshTargetActive('stocksMarket') && now - stocksMarketAt >= STOCKS_MARKET_PERIOD_MS) {
@@ -106,6 +113,10 @@ export function startApp(): () => void {
       now - stocksPortfolioAt >= STOCKS_PORTFOLIO_PERIOD_MS) {
       stocksPortfolioAt = now;
       void refreshStocksPortfolio();
+    }
+    if (canRefresh() && isRefreshTargetActive('mail') && now - mailAt >= MAIL_PERIOD_MS) {
+      mailAt = now;
+      void refreshMail();
     }
     if (now - weatherAt >= WEATHER_PERIOD_MS) {
       weatherAt = now;

@@ -6,7 +6,7 @@ import type { Dorm } from './model.ts';
 
 export const REFRESH_TARGETS = [
   'links', 'memo', 'timetable', 'timetableSettings', 'calendar', 'meals', 'todos',
-  'stocksMarket', 'stocksPortfolio', 'stocksLedger', 'crypto', 'economy', 'hackathons', 'contestMarks',
+  'stocksMarket', 'stocksPortfolio', 'stocksLedger', 'crypto', 'economy', 'hackathons', 'contestMarks', 'mail',
 ] as const;
 
 export type RefreshTarget = (typeof REFRESH_TARGETS)[number];
@@ -18,6 +18,8 @@ export interface RefreshOptions {
   dorm?: Dorm;
   /** For 'crypto': the Upbit markets one widget shows. Active widgets are fetched together. */
   markets?: readonly string[];
+  /** For 'mail': refresh only this mail account (MailAccount.id); omitted refreshes every mail account of the active account. */
+  mailAccountId?: string;
 }
 
 /** Resolves true when the target's cache holds no error afterwards. Never rejects. */

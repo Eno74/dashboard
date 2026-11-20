@@ -131,6 +131,7 @@
 .widget-frame[data-type='crypto'] { --widget-accent: #f7b955; }
 .widget-frame[data-type='economy'] { --widget-accent: #7fd6d0; }
 .widget-frame[data-type='hackathons'] { --widget-accent: #f2b37a; }
+.widget-frame[data-type='mail'] { --widget-accent: #e8a0a0; }
 .widget-frame:has(.widget-handle) {
   border-style: dashed;
   border-color: color-mix(in srgb, var(--widget-accent) 45%, transparent);

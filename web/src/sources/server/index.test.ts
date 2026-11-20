@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { caches, getMealsCache, getTimetableCache, layoutStoreFor } from '../../lib/cache.ts';
+import { caches, getMailCache, getMealsCache, getTimetableCache, layoutStoreFor } from '../../lib/cache.ts';
+import { MAIL_PASSWORD_MISSING, mailAccountsStoreFor } from '../../lib/mailAccounts.ts';
+import type { MailAccount } from '../../lib/model.ts';
 import { memoryStorage } from '../../test/memoryStorage.ts';
 import { trackRefreshTarget } from '../../lib/refresh.ts';
 import { checkSession } from '../../lib/session.ts';
@@ -8,6 +10,7 @@ import {
   refreshContestMarks,
   refreshHackathons,
   refreshLinks,
+  refreshMail,
   refreshMeals,
   refreshMemo,
   refreshServer,
@@ -312,5 +315,48 @@ describe('refreshContestMarks', () => {
 
     expect(caches.contestMarks.get().data).toEqual(marks);
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/contest-marks');
+  });
+});
+
+describe('refreshMail', () => {
+  const gmail: MailAccount = { id: '11111111-1111-4111-8111-111111111111', provider: 'gmail', label: 'Gmail', host: '', username: '' };
+  const imap: MailAccount = {
+    id: '22222222-2222-4222-8222-222222222222', provider: 'imap', label: 'work', host: 'imap.example.com', username: 'me',
+  };
+  const box = {
+    unread: 1,
+    messages: [{ id: 'm1', from: 'Sender', subject: 'hi', date: '2026-11-20T00:00:00Z', unread: true, url: 'https://mail.google.com/x' }],
+  };
+
+  it('refreshes each mail account on its own and fails an account without a stored password', async () => {
+    mailAccountsStoreFor(1).set([gmail, imap]);
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => Response.json(box));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await refreshMail()).toBe(false);
+
+    expect(getMailCache(gmail.id).get().data).toEqual(box);
+    expect(getMailCache(imap.id).get().error?.message).toBe(MAIL_PASSWORD_MISSING);
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual(['/api/mail/gmail']);
+  });
+
+  it('refreshes only the requested mail account', async () => {
+    mailAccountsStoreFor(1).set([gmail, imap]);
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => Response.json(box));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await refreshMail({ mailAccountId: gmail.id })).toBe(true);
+
+    expect(getMailCache(imap.id).get().error).toBeNull();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('maps a 403 to the reconnect message', async () => {
+    mailAccountsStoreFor(1).set([gmail]);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('upstream detail', { status: 403 })));
+
+    expect(await refreshMail()).toBe(false);
+
+    expect(getMailCache(gmail.id).get().error?.message).toBe('메일 계정이 연결되지 않았습니다. 다시 연결하세요.');
   });
 });

@@ -24,6 +24,9 @@ type server struct {
 	auth   authConfig
 	tokens accessTokens
 	stocks *stocksService // nil: DASHBOARD_STOCKS_EMAIL unset
+
+	microsoft *microsoftConfig // nil: Microsoft mail not configured
+	msTokens  accessTokens
 }
 
 // openDB opens the SQLite file at path and applies the embedded schema.
@@ -191,6 +194,16 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/calendar/events", s.authed(s.createCalendarEvent))
 	mux.HandleFunc("PATCH /api/calendar/events/{id}", s.authed(s.updateCalendarEvent))
 	mux.HandleFunc("DELETE /api/calendar/events/{id}", s.authed(s.deleteCalendarEvent))
+	// Gmail inbox summary (read-only)
+	mux.HandleFunc("GET /api/mail/gmail", s.authed(s.getGmailBox))
+	// Microsoft (Outlook/M365) inbox summary (read-only); the callback redirects, so it resolves the session itself
+	mux.HandleFunc("GET /api/mail/microsoft", s.authed(s.getMicrosoftMailBox))
+	mux.HandleFunc("DELETE /api/mail/microsoft", s.authed(s.disconnectMicrosoftMail))
+	mux.HandleFunc("GET /api/mail/microsoft/connect", s.authed(s.connectMicrosoftMail))
+	mux.HandleFunc("GET /api/mail/microsoft/callback", limited(authLimit, s.microsoftMailCallback))
+	// IMAP inbox summary (read-only); each request opens an outbound connection, so it is limited per client
+	imapLimit := newRateLimiter(30, time.Minute)
+	mux.HandleFunc("POST /api/mail/imap", limited(imapLimit, s.authed(s.postImapMailBox)))
 	// stocks (DASHBOARD_STOCKS_EMAIL account only)
 	mux.HandleFunc("GET /api/stocks/watchlist", s.stocksAuthed(s.getStockWatchlist))
 	mux.HandleFunc("PUT /api/stocks/watchlist", s.stocksAuthed(s.putStockWatchlist))
@@ -248,6 +261,7 @@ func main() {
 	}
 	s := &server{db: db, webDir: webDir, auth: auth}
 	s.stocks = newStocksService()
+	s.microsoft = loadMicrosoftConfig()
 	backupDir := os.Getenv("DASHBOARD_BACKUP_DIR")
 	if backupDir == "" {
 		backupDir = filepath.Join(filepath.Dir(path), "backups")

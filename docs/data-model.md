@@ -40,6 +40,7 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `ManualTrade` / `stock_trades` | `id: number`, `account_id: integer`, `traded_on: string`, `symbol: string`, `side: 'buy' \| 'sell'`, `quantity: number`, `price: number`, `fee: number` | 자동 증가 PK `id`, FK `account_id → stock_accounts.id`, 계좌 삭제 시 함께 삭제. `(account_id, symbol)` 인덱스. 날짜는 `YYYY-MM-DD`, 수량·단가는 양수, 수수료는 0 이상(기본 0)이다. 금액은 종목 통화 단위다. |
 | `ContestMark` / `contest_marks` | `id: string`(열 `contest_id`), `status: 'interested' \| 'applied' \| 'hidden'`, `updatedAt: number`(열 `updated_at`), 내부 `user_id: integer` | PK `(user_id, contest_id)`, FK `user_id → users.id`, 계정 삭제 시 함께 삭제. 계정이 공모전(`Hackathon.id` = `<출처>:<상위 id>`)에 단 관심·지원함·숨김 표시다. `id`는 `^[a-z]{2,20}:.+$`이고 600바이트 이하, 계정당 최대 2000개, `updated_at`은 서버가 기록하는 Unix 밀리초다. 저장할 때마다 365일이 지난 그 계정의 표시를 지운다. 합쳐진 항목은 대표 id나 `others`의 id 중 어느 것에 달린 표시도 그 항목의 것으로 본다. |
 | 공모전 추적 / `contest_seen` | `contest_id: string`, `first_seen: integer`, `last_seen: integer`, `end_at: string`, `prev_end_at: string \| null`, `end_changed_at: integer \| null` | PK `contest_id`. 계정과 무관한 서버의 기록이다. 출처를 새로 받아 올 때마다 항목을 UPSERT하며, 그 출처를 처음 추적할 때 이미 있던 항목은 `first_seen = 0`이다. `end_at`이 바뀌면 이전 값을 `prev_end_at`에, 바뀐 시각을 `end_changed_at`에 남긴다. `last_seen`이 60일 지난 행은 지운다. `Hackathon.addedAt`·`previousEnd`의 원본이다. |
+| Microsoft 토큰 / `microsoft_tokens` | `user_id: integer`, `refresh_token: BLOB`, `updated_at: integer` | PK·FK `user_id → users.id`, 계정 삭제 시 함께 삭제. 메일 위젯의 Microsoft Graph `Mail.ReadBasic` 동의. `google_tokens`와 같은 `nonce(12바이트) + ciphertext`이며 추가 인증 데이터는 `microsoft_tokens:<user_id>`다. Microsoft가 refresh token을 새로 주면 교체하고, `invalid_grant`이거나 복호화할 수 없으면 행을 지운다. |
 
 - 모든 계정 자료 조회·수정은 세션의 계정으로 한정한다. `todos`·`links`·`memo_sections`·`timetable_entries`의 `user_id`는 `users.id`를 참조하며 계정 삭제 시 함께 삭제한다. `NULL`인 계정 도입 전 자료는 DB에 남지만 어떤 계정에도 자동 귀속되지 않고 API에 표시되지 않는다. 이미 귀속된 자료는 변경하지 않는다.
 - 링크는 비밀값을 포함하지 않는 `http`/`https` 바로가기다. Vaultwarden 로그인 정보, 토큰 포함 URL, 검색어 기록을 저장하지 않는다.
@@ -93,10 +94,13 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `dashboard:cache:hackathons` | `Cached<HackathonList>` | 서버가 모은 해커톤·대회 목록. 위젯과 `#/hackathons` 화면이 `settings.hackathonFilter`로 걸러 보여 주며, 캐시가 오래됐을 수 있어 끝난 항목(`end`가 지난 것)은 표시할 때 다시 뺀다. 공개 자료라 계정 캐시가 아니다. `targets`·`others`·`addedAt`·`previousEnd`가 없는 예전 모양의 저장값은 버리고 미수집으로 시작한다. |
 | `dashboard:cache:contestMarks` | `Cached<ContestMark[]>` | 계정의 공모전 표시(`GET /api/contest-marks`, `updatedAt` 내림차순). 화면이 표시를 먼저 반영하고 `PUT`이 성공하면 다시 받으며, 실패하면 되돌린다. 계정 캐시다. |
 | `dashboard:contests:seenAt` | `number \| null` | 이 기기에서 `#/hackathons` 화면을 마지막으로 연(닫은) 시각, Unix 밀리초. 화면은 열 때의 값을 기준으로 `addedAt`이 이보다 큰 항목을 `새 공고`로 보이고, 열 때와 닫을 때 지금 시각으로 고친다. 위젯은 읽기만 한다. 서버에 올리지 않는다. |
+| `dashboard:mailAccounts:<accountId>` | `MailAccount[]` | 이 계정·기기의 메일 위젯 계정 목록(표시 순서). 서버에 올리지 않으며 로그아웃·계정 전환에도 보존한다. `gmail`·`microsoft`는 각각 하나까지(서버 토큰이 계정당 하나), `naver`·`imap`은 합쳐 10개까지다. 형식이 틀린 항목은 버린다. 비밀번호를 넣지 않는다. |
+| `dashboard:cache:mail:<mailAccountId>` | `Cached<MailBox>` | 메일 계정 하나의 받은편지함 요약. 계정 캐시이며 메일 계정을 삭제하면 그 키도 지운다. |
+| IndexedDB `dashboard-mail` | 저장소 `keys`: `'main' → CryptoKey`(AES-GCM 256, `extractable: false`), 저장소 `secrets`: `<mailAccountId> → { iv: Uint8Array(12), data: ArrayBuffer }` | `naver`·`imap` 앱 비밀번호의 암호문. 원문은 `POST /api/mail/imap` 직전에만 복호화한다. 메일 계정을 지우면 함께 지우고, 키가 없거나 복호화에 실패하면 그 계정은 `비밀번호를 다시 입력` 상태다. 로그아웃해도 지우지 않는다. |
 
 `Todo`는 3절의 기존 서버 엔티티를 그대로 캐시하며 브라우저 전용 엔티티를 따로 두지 않는다. 할 일 위젯은 추가(`POST`), 완료 전환(`PATCH`), 삭제(`DELETE`)를 서버에 먼저 반영하고 성공한 뒤 `todos` 캐시를 다시 받는다.
 
-계정이 바뀌거나 로그아웃·401 응답이 발생하면 계정 캐시(`links`·`memo`·`todos`·`calendar`·`timetable`·`timetable:*`·`timetableSettings`·`stocksWatchlist`·`stocksQuotes`·`stocksIndices`·`stocksPortfolio`·`stocksTrades`·`stocksAccounts`·`contestMarks`)를 지운다. 아직 메모리에 등록되지 않은 학기 키도 삭제하고, 초기화 전에 시작한 갱신은 이후 계정 캐시에 결과나 오류를 쓰지 않는다. 날씨·식단·설정·계정별 배치는 유지한다. 네트워크 실패로 로그인 상태를 확인할 수 없을 때는 저장된 계정과 캐시를 유지한다.
+계정이 바뀌거나 로그아웃·401 응답이 발생하면 계정 캐시(`links`·`memo`·`todos`·`calendar`·`timetable`·`timetable:*`·`timetableSettings`·`stocksWatchlist`·`stocksQuotes`·`stocksIndices`·`stocksPortfolio`·`stocksTrades`·`stocksAccounts`·`contestMarks`·`mail:*`)를 지운다. 아직 메모리에 등록되지 않은 학기 키도 삭제하고, 초기화 전에 시작한 갱신은 이후 계정 캐시에 결과나 오류를 쓰지 않는다. 날씨·식단·설정·계정별 배치·메일 계정 목록과 앱 비밀번호는 유지한다. 네트워크 실패로 로그인 상태를 확인할 수 없을 때는 저장된 계정과 캐시를 유지한다.
 
 기존 위젯 `config.semester`·`config.eclassCourses`는 계정 설정을 조회한 뒤에만 이전한다. 계정 설정이 비어 있으면 유효한 기기 설정을 서버에 저장하고 갱신한 뒤 배치에서 옛 키를 지운다. 계정 설정이 이미 있으면 서버 값을 우선하고 옛 키만 지운다. 저장 실패 시 옛 설정을 유지한다.
 
@@ -153,6 +157,11 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `HackathonPlace` | `country: string`, `region: string`, `label: string` | 오프라인 장소 하나. `country`는 ISO 3166-1 alpha-2(`KR`, `US`), 알 수 없으면 `''`. `region`은 한국이면 17개 시/도 짧은 이름(`서울`·`부산`·`대구`·`인천`·`광주`·`대전`·`울산`·`세종`·`경기`·`강원`·`충북`·`충남`·`전북`·`전남`·`경북`·`경남`·`제주`), 그 밖의 나라는 영어 주·도 이름(미국·캐나다 약자는 풀어 씀: `CA` → `California`), 모르면 `''`. `label`은 출처의 장소 원문(`서울 강남구`, `London, Ontario`)이다. |
 | `HackathonList` | `items: Hackathon[]`, `failed: HackathonSource[]` | `end`가 이른 순, 끝난 항목 제외, 출처가 다른 같은 공모전은 한 항목으로 합침(`others`). `failed`는 마지막 조회가 실패한 출처이며 그 출처는 서버에 남은 이전 목록(없으면 빈 목록)으로 채운다. |
 | `ContestMark` | `id: string`, `status: 'interested' \| 'applied' \| 'hidden'`, `updatedAt: number` | 3절 `contest_marks`의 API 모양. 관심·지원함·숨김 중 하나이며 숨김 표시가 있는 항목은 목록·위젯에서 빠지고 화면의 `숨김` 보기에만 보인다. 관심 항목은 위젯 맨 앞에 `★`로 보인다. |
+| `MailProvider` | `'gmail' \| 'microsoft' \| 'naver' \| 'imap'` | Gmail(로그인 Google 계정), Microsoft(Outlook.com·M365, 별도 OAuth 연결), 네이버(`imap.naver.com`), 기타 IMAP(호스트 직접 입력). |
+| `MailAccount` | `id: string`, `provider: MailProvider`, `label: string`, `host: string`, `username: string` | 이 기기에 등록한 메일 계정. `id`는 브라우저 UUID, `label`은 앞뒤 공백을 뺀 1~40자. `host`·`username`은 IMAP만 쓰고(`naver`는 `imap.naver.com` 고정) 그 밖은 `''`. |
+| `MailMessage` | `id: string`, `from: string`, `subject: string`, `date: string \| null`, `unread: boolean`, `url: string` | 받은편지함 메시지 한 건의 요약. 본문은 받지 않는다. `from`은 보낸 사람 이름(없으면 주소), 제목이 없으면 `''`, `date`는 RFC 3339(해석 불가 시 `null`), `url`은 웹메일에서 그 메시지를 여는 https 주소(IMAP은 `''`). 제목·이름의 MIME encoded-word는 서버가 풀어서 준다. |
+| `MailBox` | `unread: number \| null`, `messages: MailMessage[]` | 받은편지함의 안 읽은 수(모르면 `null`)와 새것부터 최대 20개. 위젯은 모든 메일 계정을 합쳐 `date` 내림차순 2개를 보이고, `#/mail` 화면은 계정별로 모두 보인다. |
+| `ImapMailRequest` | `host: string`, `username: string`, `password: string` | `POST /api/mail/imap` 본문. 포트는 993 고정. |
 
 시계·검색·블랙홀 모션에는 영속 엔티티가 필요 없다.
 
@@ -183,8 +192,12 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | Google access token | 계정별 서버 메모리에서만 사용 | 파일·DB·브라우저·로그 |
 | eclass·FOR-S 세션 | Firefox가 관리하는 로그인 세션을 요청에 사용. 앱이 쿠키 값을 추출·직접 보관하지 않음 | 서버 전송, 프로젝트 파일, 앱 캐시·DB·로그 |
 | 학교 비밀번호·복구키 | 프로젝트가 입력·보관하지 않음. Vaultwarden/Bitwarden을 사용 | 프로젝트의 모든 저장소 |
+| 메일 앱 비밀번호(네이버·IMAP) | 브라우저 IndexedDB `dashboard-mail`의 암호문(꺼낼 수 없는 키). 조회 요청 본문으로만 서버에 보내며 서버는 처리 중 메모리에만 둔다 | SQLite, 서버 파일, `localStorage`, 배치 `config`, API 응답·로그 |
+| `MICROSOFT_CLIENT_SECRET` | 서버 환경변수(`server.env`) | 저장소의 실제 값, SQLite, 브라우저, API 응답·로그 |
+| Microsoft refresh token | SQLite `microsoft_tokens.refresh_token`의 암호문 | 평문 파일·DB, 브라우저, API 응답·로그 |
+| Microsoft access token | 계정별 서버 메모리 | 파일·DB·브라우저·로그 |
 
-**설계 선택:** Google 로그인은 state·PKCE를 사용하는 `/api/auth/login`·`/api/auth/callback`에서 처리한다. 로그인 범위는 `openid email https://www.googleapis.com/auth/calendar.events`(일정 읽기·쓰기)이며, 캘린더 권한 없이도 로그인할 수 있다. refresh token 만료·폐기, 암호화 키 교체, 또는 읽기 전용 시절의 동의로 캘린더를 읽거나 쓰지 못하면 위젯의 'Google 캘린더 연결'에서 다시 동의한다. OAuth 앱이 테스트 상태이면 refresh token이 7일 뒤 만료될 수 있다. 쿠키 원문·OAuth 코드·토큰·상위 응답 본문은 로그에 남기지 않는다.
+**설계 선택:** Google 로그인은 state·PKCE를 사용하는 `/api/auth/login`·`/api/auth/callback`에서 처리한다. 로그인 범위는 `openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.metadata`(일정 읽기·쓰기, 메일 헤더·라벨 읽기)이며, 캘린더·Gmail 권한 없이도 로그인할 수 있다. 둘 중 하나라도 허용하면 refresh token을 저장한다. refresh token 만료·폐기, 암호화 키 교체, 또는 읽기 전용 시절의 동의로 캘린더를 읽거나 쓰지 못하면 위젯의 'Google 캘린더 연결'에서, Gmail 동의가 없으면 메일 화면의 `Gmail 권한 허용`에서 다시 동의한다. OAuth 앱이 테스트 상태이면 refresh token이 7일 뒤 만료될 수 있다. 쿠키 원문·OAuth 코드·토큰·상위 응답 본문은 로그에 남기지 않는다.
 
 `DASHBOARD_DB`(DB 경로)와 `DASHBOARD_WEB_DIR`(정적 파일 경로)은 비밀값이 아니다. 실제 비밀값이 든 `.env`나 발급 스크립트를 저장소에 만들지 않는다.
 

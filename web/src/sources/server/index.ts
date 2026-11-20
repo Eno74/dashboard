@@ -6,11 +6,13 @@ import {
   getContestMarks,
   getCryptoTickers,
   getEconomyIndicators,
+  getGmailBox,
   getHackathons,
   getLinks,
   getMeals,
   getMarketIndices,
   getMemoSections,
+  getMicrosoftMailBox,
   getPortfolio,
   getStockAccounts,
   getStockQuotes,
@@ -22,10 +24,12 @@ import {
   isCryptoMarket,
   isDorm,
   isSemester,
+  postImapMailBox,
 } from '../../lib/api.ts';
-import { caches, getMealsCache, getTimetableCache, layoutStoreFor, refreshCache } from '../../lib/cache.ts';
+import { caches, getMailCache, getMealsCache, getTimetableCache, layoutStoreFor, refreshCache } from '../../lib/cache.ts';
 import { keepFailedSources } from '../../lib/hackathons.ts';
-import type { Dorm } from '../../lib/model.ts';
+import { MAIL_PASSWORD_MISSING, mailAccountsStoreFor, readMailPassword } from '../../lib/mailAccounts.ts';
+import type { Dorm, MailAccount, MailBox } from '../../lib/model.ts';
 import { activeRefreshOptions, isRefreshTargetActive, type RefreshOptions } from '../../lib/refresh.ts';
 import { activeAccount } from '../../lib/session.ts';
 
@@ -122,6 +126,28 @@ export function refreshContestMarks(): Promise<boolean> {
   return refreshCache(caches.contestMarks, getContestMarks);
 }
 
+function fetchMailBox(account: MailAccount): Promise<MailBox> {
+  if (account.provider === 'gmail') return getGmailBox();
+  if (account.provider === 'microsoft') return getMicrosoftMailBox();
+  return readMailPassword(account.id).then((password) => {
+    if (password === null) throw new Error(MAIL_PASSWORD_MISSING);
+    return postImapMailBox({ host: account.host, username: account.username, password });
+  });
+}
+
+/**
+ * Each mail account of the active account (or only `options.mailAccountId`) into its own cache.
+ * Resolves true when every one succeeded; no signed-in account is a failed refresh.
+ */
+export async function refreshMail(options: RefreshOptions = {}): Promise<boolean> {
+  const account = activeAccount();
+  if (account === null) return false;
+  const mailAccounts = mailAccountsStoreFor(account.id).get()
+    .filter((mail) => options.mailAccountId === undefined || mail.id === options.mailAccountId);
+  const results = await Promise.all(mailAccounts.map((mail) => refreshCache(getMailCache(mail.id), () => fetchMailBox(mail))));
+  return results.every(Boolean);
+}
+
 /** Refresh of everything the server owns. Independent: one failure does not affect the rest. */
 export async function refreshServer(): Promise<void> {
   const semesters = new Set<string>();
@@ -131,11 +157,13 @@ export async function refreshServer(): Promise<void> {
   let stocks = isRefreshTargetActive('stocksMarket');
   let economy = isRefreshTargetActive('economy');
   let hackathons = isRefreshTargetActive('hackathons');
+  let mail = isRefreshTargetActive('mail');
   for (const widget of layout?.widgets ?? []) {
     if (widget.type === 'meals') dorms.add(isDorm(widget.config.dorm) ? widget.config.dorm : 'kb');
     if (widget.type === 'stocks') stocks = true;
     if (widget.type === 'economy') economy = true;
     if (widget.type === 'hackathons') hackathons = true;
+    if (widget.type === 'mail') mail = true;
   }
   for (const options of activeRefreshOptions('timetable')) {
     if (typeof options.semester === 'string' && isSemester(options.semester)) semesters.add(options.semester);
@@ -158,6 +186,7 @@ export async function refreshServer(): Promise<void> {
     ...(isRefreshTargetActive('stocksLedger') ? [refreshStocksLedger()] : []),
     ...(economy ? [refreshEconomy()] : []),
     ...(hackathons ? [refreshHackathons(), refreshContestMarks()] : []),
+    ...(mail ? [refreshMail()] : []),
     ...(isRefreshTargetActive('crypto') ? [refreshCrypto()] : []),
   ]);
 }

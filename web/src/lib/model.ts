@@ -449,3 +449,51 @@ export interface HackathonList {
   items: Hackathon[];
   failed: HackathonSource[];
 }
+
+/** Gmail and Microsoft connect through OAuth on the server; naver and imap use an app password kept in this browser. */
+export type MailProvider = 'gmail' | 'microsoft' | 'naver' | 'imap';
+
+/**
+ * One mailbox listed on this device (`dashboard:mailAccounts:<accountId>`). Never holds a password:
+ * IMAP app passwords live encrypted in IndexedDB `dashboard-mail` under the same id.
+ */
+export interface MailAccount {
+  /** Browser-made UUID; also the key of its cache and password. */
+  id: string;
+  provider: MailProvider;
+  /** Display name chosen by the user, 1-40 characters. */
+  label: string;
+  /** IMAP host (`imap.naver.com` for naver); '' for gmail and microsoft. */
+  host: string;
+  /** IMAP login name; '' for gmail and microsoft. */
+  username: string;
+}
+
+/** One inbox message summary. The body is never fetched. */
+export interface MailMessage {
+  /** Provider message id (IMAP: UID), unique within its mailbox. */
+  id: string;
+  /** Sender display name, or the address when there is no name. */
+  from: string;
+  /** '' when the message has no subject. */
+  subject: string;
+  /** RFC 3339 receive time; null when the provider gave none that parses. */
+  date: string | null;
+  unread: boolean;
+  /** https link that opens the message in the provider's webmail; '' when there is none (IMAP). */
+  url: string;
+}
+
+/** GET /api/mail/gmail, GET /api/mail/microsoft, POST /api/mail/imap: newest first, at most 20. */
+export interface MailBox {
+  /** Unread messages in the inbox; null when the provider did not report it. */
+  unread: number | null;
+  messages: MailMessage[];
+}
+
+/** POST /api/mail/imap body. Port is always 993 (implicit TLS). */
+export interface ImapMailRequest {
+  host: string;
+  username: string;
+  password: string;
+}

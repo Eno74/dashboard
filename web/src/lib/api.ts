@@ -21,7 +21,10 @@ import type {
   HackathonList,
   HackathonPlace,
   HackathonSource,
+  ImapMailRequest,
   Link,
+  MailBox,
+  MailMessage,
   MemoSection,
   TimetableEntry,
   ManualAccount,
@@ -811,4 +814,77 @@ export async function getContestMarks(): Promise<ContestMark[]> {
 /** PUT /api/contest-marks sets one mark; a null status removes it. */
 export async function putContestMark(id: string, status: ContestMarkStatus | null): Promise<void> {
   await request('/api/contest-marks', { method: 'PUT', headers: JSON_BODY_HEADERS, body: JSON.stringify({ id, status }) });
+}
+
+// ---- mail ----
+
+export const MAIL_NOT_CONNECTED = '메일 계정이 연결되지 않았습니다. 다시 연결하세요.';
+export const MAIL_LOGIN_FAILED = '메일 서버가 로그인을 거부했습니다. 아이디와 앱 비밀번호를 확인하세요.';
+export const MICROSOFT_MAIL_NOT_CONFIGURED = '서버에 Microsoft 메일 연동이 설정되지 않았습니다.';
+const MAIL_REQUEST_INVALID = '메일 서버 주소나 계정 정보가 올바르지 않습니다.';
+const MAIL_TOO_MANY_REQUESTS = '메일 조회 요청이 너무 많습니다. 잠시 후 다시 시도하세요.';
+
+/** Starts the Microsoft consent; the server redirects back to `/?mail=...#/mail`. */
+export const MICROSOFT_MAIL_CONNECT_URL = '/api/mail/microsoft/connect';
+
+function isMailMessage(v: unknown): v is MailMessage {
+  return isRecord(v) && typeof v.id === 'string' && typeof v.from === 'string' && typeof v.subject === 'string' &&
+    (v.date === null || typeof v.date === 'string') && typeof v.unread === 'boolean' && typeof v.url === 'string';
+}
+
+/** Also guards the stored mail caches. */
+export function isMailBox(v: unknown): v is MailBox {
+  return isRecord(v) &&
+    (v.unread === null || (typeof v.unread === 'number' && Number.isInteger(v.unread) && v.unread >= 0)) &&
+    Array.isArray(v.messages) && v.messages.every(isMailMessage);
+}
+
+/** Copies only the known fields; a link that is not https is dropped so it can never open another scheme. */
+function toMailBox({ unread, messages }: MailBox): MailBox {
+  return {
+    unread,
+    messages: messages.map(({ id, from, subject, date, unread: isUnread, url }) =>
+      ({ id, from, subject, date, unread: isUnread, url: url.startsWith('https://') ? url : '' })),
+  };
+}
+
+/** request() with the mail statuses turned into fixed messages; the body is never read into an error. */
+async function readMailBox(path: string, init: RequestInit, errors: Readonly<Record<number, string>>): Promise<MailBox> {
+  let response: Response;
+  try {
+    response = await request(path, init);
+  } catch (error) {
+    const message = error instanceof ServerError ? errors[error.status] : undefined;
+    if (message !== undefined) throw new Error(message);
+    throw error;
+  }
+  const body = await readJson(response);
+  if (!isMailBox(body)) throw new Error(BAD_SHAPE);
+  return toMailBox(body);
+}
+
+/** GET /api/mail/gmail: the login Google account's inbox. 403 when Gmail access was not granted. */
+export function getGmailBox(): Promise<MailBox> {
+  return readMailBox('/api/mail/gmail', { headers: JSON_HEADERS }, { 403: MAIL_NOT_CONNECTED });
+}
+
+/** GET /api/mail/microsoft: 403 when no Microsoft account is connected, 503 when the server lacks the app. */
+export function getMicrosoftMailBox(): Promise<MailBox> {
+  return readMailBox('/api/mail/microsoft', { headers: JSON_HEADERS },
+    { 403: MAIL_NOT_CONNECTED, 503: MICROSOFT_MAIL_NOT_CONFIGURED });
+}
+
+/** POST /api/mail/imap: the password travels only in this request body and is never repeated or logged. */
+export function postImapMailBox({ host, username, password }: ImapMailRequest): Promise<MailBox> {
+  return readMailBox('/api/mail/imap', {
+    method: 'POST',
+    headers: JSON_BODY_HEADERS,
+    body: JSON.stringify({ host, username, password }),
+  }, { 400: MAIL_REQUEST_INVALID, 403: MAIL_LOGIN_FAILED, 429: MAIL_TOO_MANY_REQUESTS });
+}
+
+/** DELETE /api/mail/microsoft removes this account's Microsoft token. Resolves only on a 204. */
+export async function disconnectMicrosoftMail(): Promise<void> {
+  const response = await request('/api/mail/microsoft', { method: 'DELETE' });
+  if (response.status !== 204) throw new Error(BAD_SHAPE);
 }

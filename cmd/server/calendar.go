@@ -255,6 +255,11 @@ func (s *server) listCalendarEvents(w http.ResponseWriter, r *http.Request, uid 
 		if resp.StatusCode == http.StatusUnauthorized {
 			s.tokens.drop(uid)
 		}
+		// A grant without calendar scope (e.g. Gmail-only consent) must connect again.
+		if resp.StatusCode == http.StatusForbidden && insufficientScope(resp.Body) {
+			http.Error(w, "calendar not connected", http.StatusForbidden)
+			return
+		}
 		http.Error(w, "calendar upstream error", http.StatusBadGateway)
 		return
 	}

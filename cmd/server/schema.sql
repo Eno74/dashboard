@@ -143,3 +143,11 @@ CREATE TABLE IF NOT EXISTS contest_seen (
   prev_end_at    TEXT,
   end_changed_at INTEGER
 ) STRICT;
+
+-- Microsoft Graph (Mail.Read) grant of an account, for the mail widget.
+-- refresh_token: AES-256-GCM nonce(12) || ciphertext, AAD 'microsoft_tokens:<user_id>'. Replaced whenever Microsoft rotates it.
+CREATE TABLE IF NOT EXISTS microsoft_tokens (
+  user_id       INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  refresh_token BLOB    NOT NULL,
+  updated_at    INTEGER NOT NULL
+) STRICT;

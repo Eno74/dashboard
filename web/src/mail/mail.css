@@ -1,0 +1,102 @@
+/* Mail page: the same surfaces as dashboard widgets, without backdrop filtering. */
+.mail-page {
+  --widget-accent: #e8a0a0;
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  box-sizing: border-box;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1rem 1.25rem 2.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.mail-page-panel {
+  position: relative;
+  box-sizing: border-box;
+  border-radius: var(--card-radius);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  padding: 1rem 1.25rem;
+  min-width: 0;
+}
+.mail-page-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0 28px auto;
+  height: 1px;
+  background: var(--card-highlight);
+  pointer-events: none;
+}
+.mail-page-panel:hover { border-color: var(--card-border-hover); }
+@supports (corner-shape: squircle) {
+  .mail-page-panel { corner-shape: squircle; border-radius: 38px; }
+}
+.mail-page-panel p { margin: 0; }
+.mail-page-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; user-select: none; }
+.mail-page-bar h1 { margin: 0; font-size: 1.1rem; }
+.mail-page-bar-exit.pill { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; margin-inline-start: auto; }
+.mail-page-sub { color: #a7b4cc; font-size: .8rem; }
+.mail-page-notice { color: #ffd27a; font-size: .85rem; }
+.mail-page-status { display: flex; flex-direction: column; gap: .6rem; }
+.mail-page-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.mail-page-status-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.mail-page-accounts { display: flex; flex-direction: column; gap: 12px; }
+.mail-page-account { display: flex; flex-direction: column; gap: .6rem; overflow-wrap: anywhere; }
+.mail-page-account-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.mail-page-account-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; min-width: 0; }
+.mail-page-account-title h2 { margin: 0; font-size: 1.05rem; }
+.mail-page-provider { color: var(--widget-accent); font-size: .75rem; letter-spacing: .04em; }
+.mail-page-badge { padding: 1px 8px; border-radius: 999px; background: #e8a0a024; color: var(--widget-accent); font-size: .75rem; white-space: nowrap; }
+.mail-page-account-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.mail-page-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; margin: 0; padding: 0; border: 0; color: #e6ecf5; font-size: .875rem; }
+.mail-page-fix { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-size: .85rem; color: #c8d4ee; }
+.mail-page-list { list-style: none; margin: 0; padding: 0; }
+.mail-page-row {
+  display: grid;
+  grid-template-columns: .5rem minmax(8rem, 14rem) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: .6rem;
+  padding: .5rem .25rem;
+  border-bottom: 1px solid #dbe8ff14;
+  color: #c8d4ee;
+  text-decoration: none;
+}
+.mail-page-dot { align-self: center; width: .45rem; height: .45rem; border-radius: 50%; }
+.mail-page-dot-unread { background: var(--widget-accent); }
+.mail-page-from, .mail-page-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-page-date { color: #a7b4cc; font-size: .75rem; white-space: nowrap; }
+.mail-page-unread .mail-page-row { color: #e6ecf5; }
+.mail-page-unread .mail-page-from, .mail-page-unread .mail-page-subject { font-weight: 600; }
+a.mail-page-row:hover .mail-page-subject { color: var(--widget-accent); }
+a.mail-page-row:focus-visible { outline: 2px solid var(--widget-accent); outline-offset: 2px; }
+.mail-page-form { display: flex; flex-direction: column; gap: .6rem; max-width: 32rem; }
+.mail-page-form label { display: flex; flex-direction: column; gap: .3rem; color: #a7b4cc; font-size: .8rem; }
+.mail-page-form input[type='text'], .mail-page-form input[type='password'] {
+  box-sizing: border-box;
+  min-width: 0;
+  border: 1px solid #dbe8ff26;
+  border-radius: 12px;
+  background: #ffffff0d;
+  color: #e6ecf5;
+  padding: .45rem .7rem;
+  font: inherit;
+  font-size: .9rem;
+}
+.mail-page-form input:focus-visible { outline: 2px solid var(--widget-accent); outline-offset: 1px; }
+.mail-page-providers { display: flex; flex-wrap: wrap; gap: .4rem 1rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.mail-page-providers legend { padding: 0; margin-bottom: .3rem; color: var(--card-title-color); font-size: .75rem; letter-spacing: .08em; }
+.mail-page-form .mail-page-provider-option { flex-direction: row; align-items: center; gap: .35rem; color: #e6ecf5; font-size: .875rem; cursor: pointer; }
+.mail-page-login { background: none; border: 0; box-shadow: none; padding: 0; }
+.mail-page-login::before { content: none; }
+@media (max-width: 640px) {
+  .mail-page { padding: .75rem .75rem 2rem; gap: 10px; }
+  .mail-page-bar { padding: 8px 10px; }
+  .mail-page-panel:not(.mail-page-bar, .mail-page-login) { padding: 14px 16px; }
+  .mail-page-row { grid-template-columns: .5rem minmax(0, 1fr) auto; }
+  .mail-page-subject { grid-column: 2 / -1; grid-row: 2; }
+  .mail-page-date { grid-column: 3; grid-row: 1; }
+}
