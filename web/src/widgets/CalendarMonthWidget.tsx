@@ -86,8 +86,9 @@ function zoomTop(cellTop: number, gridHeight: number, height: number): number {
 }
 
 /**
- * Month calendar of the account's Google Calendar. Clicking a day opens it (a card in the month
- * view, the list below in the agenda view) where events are added, edited and deleted; a chip
+ * Month calendar of the account's Google Calendar. Clicking a day selects it; in the month view a
+ * second click on the selected day opens it as a card over the grid (the agenda view shows it in
+ * the list below) where events are added, edited and deleted; a chip
  * dragged onto another day moves that event. Dragging the bar between the grid and the day list
  * switches between the full month view and the compact grid with the selected day's agenda; the
  * choice stays in this browser.
@@ -262,8 +263,10 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
       const date = parseKey(key);
       setView({ year: date.getFullYear(), month: date.getMonth() });
     }
+    const wasSelected = key === selected;
     setSelected(key);
-    if (mode !== 'month' || !inMonth) {
+    // Month view: the first click only highlights the day; a click on the highlighted day opens it.
+    if (mode !== 'month' || !inMonth || !wasSelected) {
       closeZoom();
       return;
     }
