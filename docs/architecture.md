@@ -202,4 +202,4 @@ systemd 유닛은 `WorkingDirectory=<RemoteDir>`, `ExecStart=<RemoteDir>/<Binary
 3. ser8의 `server.env`에 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`·`GOOGLE_REDIRECT_URL`·`DASHBOARD_TOKEN_KEY`를 설정한다. 암호화 키는 `openssl rand -base64 32`로 생성하고 실제 값은 저장소·로그에 남기지 않는다.
 4. 첫 업데이트 전에 `dashboard.db`를 백업한다. 계정 도입 전 자료는 DB에 남지만 어느 계정에도 자동 귀속되지 않으며 API에서 보이지 않는다. 이미 계정에 귀속된 자료는 변경하지 않는다.
 
-OAuth 앱이 '테스트' 상태이면 refresh token이 7일 뒤 만료될 수 있다. 이때 캘린더는 403을 반환하며 위젯의 'Google 캘린더 연결'로 다시 동의한다. 캘린더 권한 없이도 앱 로그인은 가능하다. `DASHBOARD_TOKEN_KEY`를 바꾸면 기존 토큰을 복호화할 수 없어 각 계정이 다시 연결해야 한다. 앱 게시 여부는 운영자가 결정한다.
+OAuth 앱은 Google 심사 없이 '프로덕션'으로 게시한다. 민감한 범위(`calendar.events`)를 심사받지 않았으므로 동의 화면에 'Google에서 확인하지 않은 앱' 경고가 나오며 고급 → 계속으로 진행한다. 미심사 앱은 사용자 100명까지만 허용되고, 테스트 사용자 목록 대신 `DASHBOARD_ALLOWED_EMAILS`가 새 계정을 제한한다. '테스트' 상태에서 받은 refresh token은 7일 뒤 만료되므로 게시 후 각 계정이 위젯의 'Google 캘린더 연결'로 한 번 다시 동의한다. 비밀번호 변경·접근 해제·6개월 미사용으로 토큰이 폐기되면 캘린더는 403을 반환하며 같은 방법으로 다시 연결한다. 캘린더 권한 없이도 앱 로그인은 가능하다. `DASHBOARD_TOKEN_KEY`를 바꾸면 기존 토큰을 복호화할 수 없어 각 계정이 다시 연결해야 한다.
