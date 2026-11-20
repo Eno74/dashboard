@@ -99,14 +99,16 @@ export interface Settings {
 }
 
 /**
- * An item passes when its source is not hidden, at least one of its fields is not hidden,
- * it is free or `freeOnly` is off, and it is online while `online` is on, offline with no
- * place of a known country, or has a place matching one of `places`. Sources and fields
- * are stored as hidden so newly added ones show up.
+ * An item passes when one of its sources (its own or a merged one in `others`) is not
+ * hidden, at least one of its fields is not hidden, it has no targets or one of them is not
+ * hidden, it is free or `freeOnly` is off, and it is online while `online` is on, offline
+ * with no place of a known country, or has a place matching one of `places`. Sources, fields
+ * and targets are stored as hidden so newly added ones show up.
  */
 export interface HackathonFilter {
   hiddenSources: HackathonSource[];
   hiddenFields: ContestField[];
+  hiddenTargets: ContestTarget[];
   online: boolean;
   /**
    * Picked places: a country code (`'KR'`, every region of it, including places whose
@@ -346,9 +348,20 @@ export interface EconomyIndicator {
 
 /**
  * Dev-Event (Korean curated list, `대회` items), Devpost (online), Devfolio, Unstop,
- * MLH (online events), Contest Korea (IT contests) and Linkareer (student contests).
+ * MLH (online events), Contest Korea (IT contests), Linkareer (student contests),
+ * ThinkGood (씽굿), All-Con (올콘) and Wevity (위비티).
  */
-export type HackathonSource = 'devevent' | 'devpost' | 'devfolio' | 'unstop' | 'mlh' | 'contestkorea' | 'linkareer';
+export type HackathonSource =
+  | 'devevent'
+  | 'devpost'
+  | 'devfolio'
+  | 'unstop'
+  | 'mlh'
+  | 'contestkorea'
+  | 'linkareer'
+  | 'thinkgood'
+  | 'allcon'
+  | 'wevity';
 
 /** What `start`..`end` spans: registration, the event itself, or the submission window. */
 export type HackathonPeriodKind = 'apply' | 'event' | 'submission';
@@ -359,6 +372,17 @@ export type HackathonPeriodKind = 'apply' | 'event' | 'submission';
  * idea·startup·marketing; 'design': design·video·photo·art·character; 'etc': everything else.
  */
 export type ContestField = 'hackathon' | 'it' | 'science' | 'idea' | 'design' | 'etc';
+
+/** Who may enter: 'teen' (초·중·고·청소년), 'university' (대학·대학원생), 'adult' (일반인·직장인). */
+export type ContestTarget = 'teen' | 'university' | 'adult';
+
+/** The same contest as listed by another source, merged into one item. */
+export interface HackathonAlias {
+  id: string;
+  source: HackathonSource;
+  /** https URL of that source's page. */
+  url: string;
+}
 
 /** One open or upcoming contest (hackathons included) gathered by the server; read-only. */
 export interface Hackathon {
@@ -386,6 +410,25 @@ export interface Hackathon {
   start: string | null;
   /** Same format as `start`; a date-only end lasts until 24:00 Asia/Seoul of that day. */
   end: string;
+  /** In the order teen, university, adult, no repeats; [] when the source does not say, all three for 누구나. */
+  targets: ContestTarget[];
+  /** Other sources listing the same contest, merged into this item; [] when none. */
+  others: HackathonAlias[];
+  /** Unix ms the server first saw the contest; 0 when it was already listed when tracking began. */
+  addedAt: number;
+  /** `end` before it changed within the last 14 days; null when it did not. */
+  previousEnd: string | null;
+}
+
+export type ContestMarkStatus = 'interested' | 'applied' | 'hidden';
+
+/** GET/PUT /api/contest-marks: a mark an account puts on a contest, saved on the server. */
+export interface ContestMark {
+  /** `Hackathon.id` (or the id of one of its `others`). */
+  id: string;
+  status: ContestMarkStatus;
+  /** Unix ms. */
+  updatedAt: number;
 }
 
 /** One offline venue. */

@@ -3,6 +3,7 @@
 import {
   CRYPTO_MAX_MARKETS,
   getCalendarEvents,
+  getContestMarks,
   getCryptoTickers,
   getEconomyIndicators,
   getHackathons,
@@ -117,6 +118,10 @@ export function refreshHackathons(): Promise<boolean> {
   });
 }
 
+export function refreshContestMarks(): Promise<boolean> {
+  return refreshCache(caches.contestMarks, getContestMarks);
+}
+
 /** Refresh of everything the server owns. Independent: one failure does not affect the rest. */
 export async function refreshServer(): Promise<void> {
   const semesters = new Set<string>();
@@ -152,7 +157,7 @@ export async function refreshServer(): Promise<void> {
     ...(stocks ? [refreshStocksMarket(), refreshStocksPortfolio()] : []),
     ...(isRefreshTargetActive('stocksLedger') ? [refreshStocksLedger()] : []),
     ...(economy ? [refreshEconomy()] : []),
-    ...(hackathons ? [refreshHackathons()] : []),
+    ...(hackathons ? [refreshHackathons(), refreshContestMarks()] : []),
     ...(isRefreshTargetActive('crypto') ? [refreshCrypto()] : []),
   ]);
 }

@@ -5,6 +5,7 @@ import { trackRefreshTarget } from '../../lib/refresh.ts';
 import { checkSession } from '../../lib/session.ts';
 import {
   refreshCalendar,
+  refreshContestMarks,
   refreshHackathons,
   refreshLinks,
   refreshMeals,
@@ -274,6 +275,7 @@ describe('refreshHackathons', () => {
   const contest = {
     id: 'devpost:1', source: 'devpost', title: '공모전', url: 'https://example.org/1', host: '', online: true, places: [],
     free: null, tags: [], prize: '', periodKind: 'apply', fields: ['it'], start: null, end: '2099-01-01',
+    targets: [], others: [], addedAt: 0, previousEnd: null,
   } as const;
   const mlh = { ...contest, id: 'mlh:1', source: 'mlh', fields: ['hackathon'], end: '2098-01-01' } as const;
   const endedMlh = { ...mlh, id: 'mlh:2', end: '2000-01-01' } as const;
@@ -297,5 +299,18 @@ describe('refreshHackathons', () => {
     await refreshHackathons();
 
     expect(caches.hackathons.get().data).toEqual({ items: [stale], failed: ['mlh'] });
+  });
+});
+
+describe('refreshContestMarks', () => {
+  it('caches the marks returned by the server', async () => {
+    const marks = [{ id: 'devpost:1', status: 'interested', updatedAt: 5 }];
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => Response.json(marks));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await refreshContestMarks()).toBe(true);
+
+    expect(caches.contestMarks.get().data).toEqual(marks);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/contest-marks');
   });
 });

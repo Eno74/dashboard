@@ -1,13 +1,18 @@
-import type { ContestField, Hackathon, HackathonFilter, HackathonList, HackathonPeriodKind, HackathonPlace, HackathonSource } from './model.ts';
+import type {
+  CalendarEventInput, ContestField, ContestMark, ContestTarget, Hackathon, HackathonFilter, HackathonList, HackathonPeriodKind, HackathonPlace, HackathonSource,
+} from './model.ts';
 
 const DAY_MS = 86_400_000;
 const SEOUL_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
-export const HACKATHON_SOURCES: readonly HackathonSource[] = ['devevent', 'devpost', 'devfolio', 'unstop', 'mlh', 'contestkorea', 'linkareer'];
+export const HACKATHON_SOURCES: readonly HackathonSource[] = [
+  'devevent', 'devpost', 'devfolio', 'unstop', 'mlh', 'contestkorea', 'linkareer', 'thinkgood', 'allcon', 'wevity',
+];
 export const HACKATHON_SOURCE_NAMES: Record<HackathonSource, string> = {
   devevent: 'Dev-Event', devpost: 'Devpost', devfolio: 'Devfolio', unstop: 'Unstop', mlh: 'MLH', contestkorea: '콘테스트코리아', linkareer: '링커리어',
+  thinkgood: '씽굿', allcon: '올콘', wevity: '위비티',
 };
 export const HACKATHON_PERIOD_NAMES: Record<HackathonPeriodKind, string> = { apply: '접수 기간', event: '행사 일시', submission: '제출 기간' };
 
@@ -15,6 +20,20 @@ export const CONTEST_FIELDS: readonly ContestField[] = ['hackathon', 'it', 'scie
 export const CONTEST_FIELD_NAMES: Record<ContestField, string> = {
   hackathon: '해커톤', it: 'IT·SW', science: '과학·공학', idea: '기획·아이디어', design: '디자인·영상', etc: '기타',
 };
+
+export const CONTEST_TARGETS: readonly ContestTarget[] = ['teen', 'university', 'adult'];
+export const CONTEST_TARGET_NAMES: Record<ContestTarget, string> = { teen: '청소년', university: '대학생', adult: '일반인' };
+
+/** The representative source first, then the sources merged into it. */
+export function sourcesOf(item: Pick<Hackathon, 'source' | 'others'>): HackathonSource[] {
+  return [item.source, ...item.others.map((o) => o.source)];
+}
+
+export function targetsText(targets: readonly ContestTarget[]): string {
+  if (targets.length === 0) return '';
+  if (CONTEST_TARGETS.every((t) => targets.includes(t))) return '누구나';
+  return CONTEST_TARGETS.filter((t) => targets.includes(t)).map((t) => CONTEST_TARGET_NAMES[t]).join(' · ');
+}
 
 /** An item passes while at least one of its fields is shown. */
 export function matchesFields(item: Pick<Hackathon, 'fields'>, hiddenFields: readonly ContestField[]): boolean {
@@ -38,9 +57,76 @@ export function hackathonEndMs(item: Pick<Hackathon, 'end'>): number {
 }
 
 export function filterHackathons(items: readonly Hackathon[], filter: HackathonFilter, now: number): Hackathon[] {
-  return items.filter((item) => hackathonEndMs(item) > now && !filter.hiddenSources.includes(item.source) &&
+  return items.filter((item) => hackathonEndMs(item) > now &&
+    sourcesOf(item).some((s) => !filter.hiddenSources.includes(s)) &&
+    (item.targets.length === 0 || item.targets.some((t) => !filter.hiddenTargets.includes(t))) &&
     matchesFields(item, filter.hiddenFields) && (!filter.freeOnly || item.free !== false) && matchesPlaces(item, filter))
-    .sort((a, b) => hackathonEndMs(a) - hackathonEndMs(b) || a.title.localeCompare(b.title, 'ko'));
+    .sort(byDeadline);
+}
+
+function byDeadline(a: Hackathon, b: Hackathon): number {
+  return hackathonEndMs(a) - hackathonEndMs(b) || a.title.localeCompare(b.title, 'ko');
+}
+
+export type ContestSort = 'deadline' | 'prize' | 'recent';
+
+/** Deadline order; 'prize' puts the largest estimated prize first, 'recent' the latest first sighting (0 last). */
+export function sortHackathons(items: readonly Hackathon[], order: ContestSort): Hackathon[] {
+  const sorted = [...items];
+  if (order === 'deadline') return sorted.sort(byDeadline);
+  if (order === 'prize') {
+    const values = new Map(items.map((item) => [item, prizeSortValue(item.prize)]));
+    return sorted.sort((a, b) => (values.get(b) ?? 0) - (values.get(a) ?? 0) || byDeadline(a, b));
+  }
+  return sorted.sort((a, b) => b.addedAt - a.addedAt || byDeadline(a, b));
+}
+
+const PRIZE_RATES: Record<string, number> = { '$': 1400, '€': 1500, '£': 1800, '₹': 16 };
+
+function prizeNumber(text: string | undefined): number {
+  const n = Number((text ?? '').replace(/,/g, ''));
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** Rough won amount for sorting only (fixed exchange rates); 0 when nothing is readable. */
+export function prizeSortValue(prize: string): number {
+  let total = 0;
+  for (const m of prize.matchAll(/([$€£₹])\s*([\d,]+(?:\.\d+)?)/g)) total += prizeNumber(m[2]) * (PRIZE_RATES[m[1] ?? ''] ?? 0);
+  for (const m of prize.matchAll(/([\d,.]+)\s*억/g)) total += prizeNumber(m[1]) * 1e8;
+  for (const m of prize.matchAll(/([\d,.]+)\s*천만/g)) total += prizeNumber(m[1]) * 1e7;
+  for (const m of prize.matchAll(/([\d,.]+)\s*만/g)) total += prizeNumber(m[1]) * 1e4;
+  return total;
+}
+
+/** The latest mark on the item or on any source merged into it. */
+export function markOf(item: Pick<Hackathon, 'id' | 'others'>, marks: readonly ContestMark[]): ContestMark | null {
+  const ids = new Set([item.id, ...item.others.map((o) => o.id)]);
+  let found: ContestMark | null = null;
+  for (const mark of marks) if (ids.has(mark.id) && (found === null || mark.updatedAt > found.updatedAt)) found = mark;
+  return found;
+}
+
+export function isNewContest(item: Pick<Hackathon, 'addedAt'>, seenAt: number | null): boolean {
+  return seenAt !== null && item.addedAt > seenAt;
+}
+
+const CALENDAR_TITLE_MAX = 500;
+const CALENDAR_LOCATION_MAX = 1000;
+
+function dayDate(day: number): string {
+  return new Date(day * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** All-day event on the last Seoul day before the (exclusive) end, titled '[마감] <title>'. */
+export function contestCalendarInput(item: Hackathon): CalendarEventInput {
+  const day = seoulDay(hackathonEndMs(item) - 1);
+  return {
+    title: [...`[마감] ${item.title}`].slice(0, CALENDAR_TITLE_MAX).join(''),
+    start: dayDate(day),
+    end: dayDate(day + 1),
+    allDay: true,
+    location: [...item.url].length <= CALENDAR_LOCATION_MAX ? item.url : '',
+  };
 }
 
 /**
@@ -49,12 +135,12 @@ export function filterHackathons(items: readonly Hackathon[], filter: HackathonF
  */
 export function keepFailedSources(previous: HackathonList | null, next: HackathonList, now: number): HackathonList {
   if (previous === null || next.failed.length === 0) return next;
-  const served = new Set(next.items.map((item) => item.source));
+  const served = new Set(next.items.flatMap(sourcesOf));
+  const ids = new Set(next.items.flatMap((item) => [item.id, ...item.others.map((o) => o.id)]));
   const kept = previous.items.filter((item) =>
-    next.failed.includes(item.source) && !served.has(item.source) && hackathonEndMs(item) > now);
+    next.failed.includes(item.source) && !served.has(item.source) && !ids.has(item.id) && hackathonEndMs(item) > now);
   if (kept.length === 0) return next;
-  const items = [...next.items, ...kept]
-    .sort((a, b) => hackathonEndMs(a) - hackathonEndMs(b) || a.title.localeCompare(b.title, 'ko'));
+  const items = [...next.items, ...kept].sort(byDeadline);
   return { items, failed: next.failed };
 }
 

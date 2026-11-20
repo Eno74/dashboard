@@ -15,6 +15,7 @@ import {
 } from './lib/session.ts';
 import {
   refreshCalendar,
+  refreshContestMarks,
   refreshCrypto,
   refreshEconomy,
   refreshHackathons,
@@ -65,6 +66,7 @@ export function startApp(): () => void {
     crypto: () => canRefresh() ? refreshCrypto() : Promise.resolve(false),
     economy: () => canRefresh() ? refreshEconomy() : Promise.resolve(false),
     hackathons: () => canRefresh() ? refreshHackathons() : Promise.resolve(false),
+    contestMarks: () => canRefresh() ? refreshContestMarks() : Promise.resolve(false),
   });
 
   let serverAt = 0;

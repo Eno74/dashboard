@@ -123,3 +123,23 @@ CREATE TABLE IF NOT EXISTS stock_trades (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS stock_trades_account ON stock_trades (account_id, symbol);
+
+-- Marks an account puts on contests of GET /api/hackathons. contest_id: '<source>:<upstream id>'.
+CREATE TABLE IF NOT EXISTS contest_marks (
+  user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  contest_id TEXT    NOT NULL,
+  status     TEXT    NOT NULL CHECK (status IN ('interested', 'applied', 'hidden')),
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, contest_id)
+) STRICT;
+
+-- What the server saw of each contest (not per account): first sight and deadline changes.
+-- first_seen 0: already listed when its source was first tracked.
+CREATE TABLE IF NOT EXISTS contest_seen (
+  contest_id     TEXT    PRIMARY KEY,
+  first_seen     INTEGER NOT NULL,
+  last_seen      INTEGER NOT NULL,
+  end_at         TEXT    NOT NULL,
+  prev_end_at    TEXT,
+  end_changed_at INTEGER
+) STRICT;

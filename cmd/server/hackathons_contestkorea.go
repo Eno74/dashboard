@@ -177,6 +177,7 @@ func contestkoreaRow(row string, now time.Time) (Hackathon, bool) {
 			categories = append(categories, name)
 		}
 	}
+	targets := contestkoreaTargets(contestkoreaText(contestkoreaTarget, row))
 	return Hackathon{
 		ID:         "contestkorea:" + strNo,
 		Source:     "contestkorea",
@@ -185,7 +186,8 @@ func contestkoreaRow(row string, now time.Time) (Hackathon, bool) {
 		Host:       contestkoreaText(contestkoreaHost, row),
 		Places:     []HackathonPlace{},
 		Fields:     contestkoreaFields(categories, title),
-		Tags:       append(categories, contestkoreaTargets(contestkoreaText(contestkoreaTarget, row))...),
+		Tags:       categories,
+		Targets:    contestTargets(targets),
 		PeriodKind: "apply",
 		Start:      &start,
 		End:        end,

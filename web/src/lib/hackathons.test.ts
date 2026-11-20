@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
-  contestFieldCounts, countryName, filterHackathons, hackathonCountries, hackathonDeadlineLabel, hackathonEndMs, hackathonPeriodText,
-  keepFailedSources, nextHackathonTickMs, placeKey,
+  contestCalendarInput, contestFieldCounts, countryName, filterHackathons, hackathonCountries, hackathonDeadlineLabel, hackathonEndMs, hackathonPeriodText,
+  isNewContest, keepFailedSources, markOf, nextHackathonTickMs, placeKey, prizeSortValue, sortHackathons, targetsText,
 } from './hackathons.ts';
 import type { Hackathon, HackathonFilter, HackathonPlace } from './model.ts';
 
-const filter: HackathonFilter = { hiddenSources: [], hiddenFields: [], online: true, places: ['KR:서울', 'KR:경기', 'KR:인천'], freeOnly: false };
+const filter: HackathonFilter = { hiddenSources: [], hiddenFields: [], hiddenTargets: [], online: true, places: ['KR:서울', 'KR:경기', 'KR:인천'], freeOnly: false };
 const now = Date.parse('2026-11-19T12:00:00+09:00');
 const gangnam: HackathonPlace = { country: 'KR', region: '서울', label: '서울 강남구' };
 const item: Hackathon = {
   id: 'devevent:https://example.org/contest', source: 'devevent', title: '해커톤', url: 'https://example.org/contest', host: '',
   online: false, places: [gangnam], free: true, tags: [], prize: '', periodKind: 'apply', fields: ['hackathon'], start: null, end: '2026-11-22',
+  targets: [], others: [], addedAt: 0, previousEnd: null,
 };
 const busan: HackathonPlace = { country: 'KR', region: '부산', label: '부산' };
 const korea: HackathonPlace = { country: 'KR', region: '', label: '오프라인' };
@@ -184,5 +185,85 @@ describe('keepFailedSources', () => {
     const ok = { items: [devpost], failed: [] };
     expect(keepFailedSources({ items: [mlh], failed: [] }, ok, now)).toBe(ok);
     expect(keepFailedSources(null, next, now)).toBe(next);
+  });
+});
+
+describe('merged sources and targets', () => {
+  const merged: Hackathon = { ...item, others: [{ id: 'linkareer:1', source: 'linkareer', url: 'https://linkareer.com/activity/1' }] };
+
+  it('keeps a merged item while any of its sources is shown', () => {
+    expect(filterHackathons([merged], { ...filter, hiddenSources: ['devevent'] }, now)).toEqual([merged]);
+    expect(filterHackathons([merged], { ...filter, hiddenSources: ['devevent', 'linkareer'] }, now)).toEqual([]);
+  });
+
+  it('keeps items without targets and drops items whose targets are all hidden', () => {
+    const teen: Hackathon = { ...item, targets: ['teen'] };
+    const all: Hackathon = { ...item, targets: ['teen', 'university', 'adult'] };
+    const hidden = { ...filter, hiddenTargets: ['teen', 'adult'] } satisfies HackathonFilter;
+    expect(filterHackathons([item, teen, all], hidden, now)).toEqual([item, all]);
+  });
+
+  it('describes targets', () => {
+    expect(targetsText([])).toBe('');
+    expect(targetsText(['teen', 'university', 'adult'])).toBe('누구나');
+    expect(targetsText(['adult', 'teen'])).toBe('청소년 · 일반인');
+  });
+
+  it('does not keep a cached item the next listing merged into another', () => {
+    const previous = { items: [{ ...item, id: 'linkareer:1', source: 'linkareer' as const }], failed: [] };
+    const next = { items: [merged], failed: ['linkareer' as const] };
+    expect(keepFailedSources(previous, next, now)).toBe(next);
+  });
+});
+
+describe('sorting', () => {
+  it('estimates prizes in won', () => {
+    expect(prizeSortValue('$27,629')).toBe(27_629 * 1400);
+    expect(prizeSortValue('₹245,000')).toBe(245_000 * 16);
+    expect(prizeSortValue('1100만 원')).toBe(11_000_000);
+    expect(prizeSortValue('1천만원 미만')).toBe(10_000_000);
+    expect(prizeSortValue('')).toBe(0);
+  });
+
+  const soon: Hackathon = { ...item, id: 'a', title: 'a', end: '2026-11-20', prize: '', addedAt: 0 };
+  const big: Hackathon = { ...item, id: 'b', title: 'b', end: '2026-11-25', prize: '$1,000', addedAt: 5 };
+  const late: Hackathon = { ...item, id: 'c', title: 'c', end: '2026-11-30', prize: '100만 원', addedAt: 9 };
+
+  it('sorts by deadline, prize and first sighting', () => {
+    expect(sortHackathons([late, big, soon], 'deadline')).toEqual([soon, big, late]);
+    expect(sortHackathons([soon, late, big], 'prize')).toEqual([big, late, soon]);
+    expect(sortHackathons([soon, big, late], 'recent')).toEqual([late, big, soon]);
+  });
+});
+
+describe('marks and new items', () => {
+  it('finds the latest mark on the item or a merged source', () => {
+    const merged: Hackathon = { ...item, others: [{ id: 'linkareer:1', source: 'linkareer', url: 'https://linkareer.com/activity/1' }] };
+    const older = { id: item.id, status: 'hidden' as const, updatedAt: 1 };
+    const newer = { id: 'linkareer:1', status: 'interested' as const, updatedAt: 2 };
+    expect(markOf(merged, [older, newer])).toEqual(newer);
+    expect(markOf(item, [newer])).toBeNull();
+  });
+
+  it('treats items first seen after the last visit as new', () => {
+    expect(isNewContest({ addedAt: 5 }, 4)).toBe(true);
+    expect(isNewContest({ addedAt: 5 }, 5)).toBe(false);
+    expect(isNewContest({ addedAt: 5 }, null)).toBe(false);
+  });
+});
+
+describe('contestCalendarInput', () => {
+  it('puts an all-day event on the last day of the deadline', () => {
+    expect(contestCalendarInput(item)).toEqual({
+      title: '[마감] 해커톤', start: '2026-11-22', end: '2026-11-23', allDay: true, location: item.url,
+    });
+    expect(contestCalendarInput({ ...item, end: '2026-11-22T23:59:00+09:00' }).start).toBe('2026-11-22');
+    expect(contestCalendarInput({ ...item, end: '2026-11-22T00:00:00+09:00' })).toMatchObject({ start: '2026-11-21', end: '2026-11-22' });
+  });
+
+  it('cuts long titles and drops long links', () => {
+    const input = contestCalendarInput({ ...item, title: '가'.repeat(600), url: `https://example.org/${'a'.repeat(1000)}` });
+    expect([...input.title]).toHaveLength(500);
+    expect(input.location).toBe('');
   });
 });

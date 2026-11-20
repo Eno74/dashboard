@@ -1,8 +1,8 @@
 import { type MouseEvent, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { caches, settings } from '../lib/cache.ts';
-import { countryName, filterHackathons, HACKATHON_SOURCE_NAMES, hackathonDeadlineLabel } from '../lib/hackathons.ts';
-import type { Hackathon } from '../lib/model.ts';
+import { caches, contestsSeenAt, settings } from '../lib/cache.ts';
+import { countryName, filterHackathons, HACKATHON_SOURCE_NAMES, hackathonDeadlineLabel, isNewContest, markOf } from '../lib/hackathons.ts';
+import type { ContestMark, Hackathon } from '../lib/model.ts';
 import { diveIntoWidget } from '../lib/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { HACKATHONS_HASH } from '../lib/route.ts';
@@ -13,6 +13,7 @@ import type { WidgetProps } from './types.ts';
 
 const INTERACTIVE = 'button, a, input, select, textarea, label';
 const NO_ITEMS: Hackathon[] = [];
+const NO_MARKS: ContestMark[] = [];
 
 /** Korean places by 시/도, elsewhere by country. */
 function placeBadge(item: Hackathon): string {
@@ -24,12 +25,19 @@ function placeBadge(item: Hackathon): string {
 
 export function HackathonsWidget({ headerActionsTarget }: WidgetProps) {
   const cached = useCached(caches.hackathons);
+  const marks = useCached(caches.contestMarks);
+  const seenAt = useStore(contestsSeenAt);
   const { hackathonFilter } = useStore(settings);
   const now = useNow(cached.data?.items ?? NO_ITEMS);
   useEffect(() => {
-    const stop = trackRefreshTarget('hackathons', {});
+    const stopContests = trackRefreshTarget('hackathons', {});
+    const stopMarks = trackRefreshTarget('contestMarks', {});
     void requestRefresh('hackathons');
-    return stop;
+    void requestRefresh('contestMarks');
+    return () => {
+      stopContests();
+      stopMarks();
+    };
   }, []);
 
   const diving = useRef<AbortController | null>(null);
@@ -54,7 +62,15 @@ export function HackathonsWidget({ headerActionsTarget }: WidgetProps) {
       </svg>
     </button>
   );
-  const items = filterHackathons(cached.data?.items ?? [], hackathonFilter, now).slice(0, 5);
+  // Hidden contests drop out; interested ones come first, each group by deadline.
+  const interested = new Set<string>();
+  const shown = filterHackathons(cached.data?.items ?? [], hackathonFilter, now).filter((item) => {
+    const status = markOf(item, marks.data ?? NO_MARKS)?.status ?? null;
+    if (status === 'interested') interested.add(item.id);
+    return status !== 'hidden';
+  });
+  const items = [...shown.filter((item) => interested.has(item.id)), ...shown.filter((item) => !interested.has(item.id))].slice(0, 5);
+  const newCount = shown.filter((item) => isNewContest(item, seenAt)).length;
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: double-click is a mouse shortcut for the header open button
@@ -63,13 +79,16 @@ export function HackathonsWidget({ headerActionsTarget }: WidgetProps) {
       <CacheStatus cached={cached} label="공모전" />
       {cached.data === null && cached.error === null && <p>아직 자료를 가져오지 않았습니다.</p>}
       {cached.data !== null && items.length === 0 && <p className="hackathons-widget-note">필터에 맞는 공모전이 없습니다</p>}
+      {newCount > 0 && <p className="hackathons-widget-note">새 공고 {newCount}개</p>}
       {(cached.data?.failed.length ?? 0) > 0 && (
         <p className="hackathons-widget-note" role="status">{cached.data?.failed.map((source) => HACKATHON_SOURCE_NAMES[source]).join(' · ')} 갱신 실패</p>
       )}
       <ul className="hackathons-widget-list">
         {items.map((item) => (
           <li key={item.id} className="hackathons-widget-row">
-            <a className="hackathons-widget-title" href={item.url} target="_blank" rel="noopener noreferrer" title={item.title}>{item.title}</a>
+            <a className="hackathons-widget-title" href={item.url} target="_blank" rel="noopener noreferrer" title={item.title}>
+              {interested.has(item.id) ? `★ ${item.title}` : item.title}
+            </a>
             <span className="hackathons-widget-deadline">{hackathonDeadlineLabel(item, now)}</span>
             <span className="hackathons-widget-badge">{placeBadge(item)}</span>
           </li>

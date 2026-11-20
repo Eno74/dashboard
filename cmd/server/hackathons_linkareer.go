@@ -32,7 +32,7 @@ contests1: activities(filterBy: {activityTypeID: "3", status: OPEN}, orderBy: {f
 contests2: activities(filterBy: {activityTypeID: "3", status: OPEN}, orderBy: {field: RECRUIT_CLOSE_AT, direction: ASC}, pagination: {page: 2, pageSize: 100}) { nodes { ...item } }
 contests3: activities(filterBy: {activityTypeID: "3", status: OPEN}, orderBy: {field: RECRUIT_CLOSE_AT, direction: ASC}, pagination: {page: 3, pageSize: 100}) { nodes { ...item } }
 }
-fragment item on Activity { id title organizationName recruitStartAt recruitCloseAt awards regions { name } categories { id name } }`
+fragment item on Activity { id title organizationName recruitStartAt recruitCloseAt awards regions { name } categories { id name } targets { name } }`
 
 // linkareerLists are the query's lists in reading order; keyword lists come first so their
 // hackathons always fit under linkareerMaxItems.
@@ -87,6 +87,9 @@ type linkareerActivity struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"categories"`
+	Targets []struct {
+		Name string `json:"name"`
+	} `json:"targets"`
 }
 
 // fetchLinkareer reads open hackathons and contests from Linkareer's GraphQL API (one GET,
@@ -158,6 +161,10 @@ func (a linkareerActivity) hackathon(keyword bool) (Hackathon, bool) {
 			tags = append(tags, name)
 		}
 	}
+	targets := make([]string, 0, len(a.Targets))
+	for _, t := range a.Targets {
+		targets = append(targets, t.Name)
+	}
 	return Hackathon{
 		ID:         "linkareer:" + strconv.FormatInt(id, 10),
 		Source:     "linkareer",
@@ -167,6 +174,7 @@ func (a linkareerActivity) hackathon(keyword bool) (Hackathon, bool) {
 		Places:     places,
 		Fields:     contestFields(fields, keyword || linkareerHackathon.MatchString(title)),
 		Tags:       tags,
+		Targets:    contestTargets(targets),
 		Prize:      linkareerPrize(a.Awards),
 		PeriodKind: "apply",
 		Start:      start,

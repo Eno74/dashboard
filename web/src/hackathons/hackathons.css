@@ -91,6 +91,8 @@
 .hackathons-card { display: flex; flex-direction: column; gap: .6rem; overflow-wrap: anywhere; }
 .hackathons-card p, .hackathons-card h2 { margin: 0; }
 .hackathons-card h2 { font-size: 1.05rem; line-height: 1.5; }
+.hackathons-source a { color: #c8d4ee; }
+.hackathons-source a:hover { color: var(--widget-accent); }
 .hackathons-card h2 a { color: #e6ecf5; }
 .hackathons-card h2 a:hover { color: var(--widget-accent); }
 .hackathons-card-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem; }
@@ -103,6 +105,12 @@
 .hackathons-prize { color: #f2b37a; font-size: .85rem; white-space: pre-line; }
 .hackathons-card .hackathons-period { margin-top: auto; padding-top: .5rem; border-top: 1px solid #e4ecff14; font-size: .8rem; color: #c8d4ee; }
 .hackathons-period span { display: block; color: #a7b4cc; margin-bottom: .2rem; }
+.hackathons-badge { padding: 1px 8px; border-radius: 999px; background: #f2b37a24; color: #f2b37a; font-size: .72rem; white-space: nowrap; }
+.hackathons-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.hackathons-card-actions .pill { margin-inline-start: auto; }
+.hackathons-view { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; }
+.hackathons-sort { display: flex; align-items: center; gap: .4rem; color: #a7b4cc; font-size: .8rem; }
+.hackathons-sort select { padding: 4px 8px; border: 1px solid #dbe8ff26; border-radius: 8px; background: #0a0f1c80; color: #e6ecf5; font: inherit; }
 .hackathons-login { background: none; border: 0; box-shadow: none; padding: 0; }
 .hackathons-login::before { content: none; }
 @media (max-width: 640px) {

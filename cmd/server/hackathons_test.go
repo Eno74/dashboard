@@ -274,3 +274,117 @@ func TestGetHackathons(t *testing.T) {
 	f.deveventFail.Store(true)
 	getHackathonList(t, h, http.StatusBadGateway)
 }
+
+func TestContestTargets(t *testing.T) {
+	all := []string{"teen", "university", "adult"}
+	cases := []struct {
+		names []string
+		want  []string
+	}{
+		{[]string{"누구나"}, all},
+		{[]string{"대상 제한 없음"}, all},
+		{[]string{"제한없음"}, all},
+		{[]string{"지역 제한"}, []string{}},
+		{[]string{"동 연령대 청소년"}, []string{"teen"}},
+		{[]string{"직장인/일반인"}, []string{"adult"}},
+		{[]string{"외국인"}, []string{}},
+		{[]string{"일반인", "대학생", "대학원생", "고등학생", "중학생"}, all},
+		{[]string{"대학생", "대학원생", "일반인", "지역 제한"}, []string{"university", "adult"}},
+		{nil, []string{}},
+	}
+	for _, c := range cases {
+		if got := contestTargets(c.names); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("contestTargets(%q) = %q, want %q", c.names, got, c.want)
+		}
+	}
+}
+
+func TestContestFieldOf(t *testing.T) {
+	cases := map[string]string{
+		"디자인·그림·웹툰": "design",
+		"웹툰":        "design",
+		"웹/모바일/IT":  "it",
+		"과학·공학·학술":  "science",
+		"취업/창업":     "idea",
+		"아이디어·창업·마케팅·네이밍": "idea",
+		"영상/UCC/사진":       "design",
+		"문학·학술":           "",
+		"제한없음":            "",
+	}
+	for name, want := range cases {
+		if got := contestFieldOf(name); got != want {
+			t.Errorf("contestFieldOf(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestGetHackathonsTracksSeen(t *testing.T) {
+	now := hackathonTestNow
+	orig := hackathonNow
+	hackathonNow = func() time.Time { return now }
+	t.Cleanup(func() { hackathonNow = orig })
+
+	var upstream atomic.Pointer[[]Hackathon]
+	set := func(items ...Hackathon) { upstream.Store(&items) }
+	item := func(id, end string) Hackathon {
+		return Hackathon{ID: "devpost:" + id, Source: "devpost", Title: "Contest " + id, URL: "https://x.test/" + id, End: end}
+	}
+	all := hackathonSources
+	hackathonSources = []*hackathonSource{{name: "devpost", baseEnv: "DEVPOST_BASE_URL", defaultBase: "https://unused.test",
+		fetch: func(context.Context, string) ([]Hackathon, error) { return *upstream.Load(), nil }}}
+	resetHackathonCaches()
+	t.Cleanup(func() {
+		hackathonSources = all
+		resetHackathonCaches()
+	})
+	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	byID := func(list HackathonList) map[string]Hackathon {
+		out := map[string]Hackathon{}
+		for _, it := range list.Items {
+			out[it.ID] = it
+		}
+		return out
+	}
+
+	// First tracking of the source: everything already listed counts as old.
+	set(item("a", "2026-12-10"), item("b", "2026-12-20"))
+	list, raw := getHackathonList(t, h, http.StatusOK)
+	if len(list.Items) != 2 || !strings.Contains(raw, `"previousEnd":null`) {
+		t.Fatalf("first: %s", raw)
+	}
+	for _, it := range list.Items {
+		if it.AddedAt != 0 || it.PreviousEnd != nil {
+			t.Errorf("first: %+v", it)
+		}
+	}
+
+	// After the cache TTL a new item gets the time it was first seen; b's end moved.
+	now = now.Add(2 * time.Hour)
+	set(item("a", "2026-12-10"), item("b", "2026-12-24"), item("c", "2026-12-30"))
+	got := byID(getHackathonListOK(t, h))
+	if got["devpost:a"].AddedAt != 0 || got["devpost:b"].AddedAt != 0 || got["devpost:c"].AddedAt != now.UnixMilli() {
+		t.Errorf("addedAt: %+v", got)
+	}
+	if p := got["devpost:b"].PreviousEnd; p == nil || *p != "2026-12-20" || got["devpost:a"].PreviousEnd != nil {
+		t.Errorf("previousEnd b = %v, a = %v", p, got["devpost:a"].PreviousEnd)
+	}
+
+	// Cached responses carry the same values.
+	now = now.Add(10 * time.Minute)
+	if p := byID(getHackathonListOK(t, h))["devpost:b"].PreviousEnd; p == nil || *p != "2026-12-20" {
+		t.Errorf("cached previousEnd = %v", p)
+	}
+
+	// 15 days after the change the mark is gone; first sight stays.
+	now = now.Add(15 * 24 * time.Hour)
+	got = byID(getHackathonListOK(t, h))
+	if got["devpost:b"].PreviousEnd != nil || got["devpost:c"].AddedAt == 0 {
+		t.Errorf("after 15 days: %+v", got)
+	}
+}
+
+func getHackathonListOK(t *testing.T, h http.Handler) HackathonList {
+	t.Helper()
+	list, _ := getHackathonList(t, h, http.StatusOK)
+	return list
+}

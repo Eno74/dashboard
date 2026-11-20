@@ -1,9 +1,11 @@
-import { isContestField, isDorm, isHackathonList, isHackathonSource, isSemester } from './api.ts';
+import { isContestField, isContestTarget, isDorm, isHackathonList, isHackathonSource, isSemester } from './api.ts';
 import { KOREAN_REGIONS } from './hackathons.ts';
 import { isRecord } from './guards.ts';
 import type {
   CalendarEvent,
   ContestField,
+  ContestMark,
+  ContestTarget,
   CryptoTicker,
   DashboardLayout,
   Dorm,
@@ -84,13 +86,19 @@ export const caches = {
   economy: defineCache<EconomyIndicator[]>('economy'),
   /** Public listing from all sources; shown through `settings.hackathonFilter`. Older stored shapes are dropped. */
   hackathons: defineCache<HackathonList>('hackathons', isHackathonList),
+  /** This account's interested / applied / hidden marks on contests. */
+  contestMarks: defineCache<ContestMark[]>('contestMarks'),
 };
+
+/** When this device last opened the contests page; null before the first visit. */
+export const contestsSeenAt = defineStore<number | null>('dashboard:contests:seenAt', null, (raw) =>
+  typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined);
 
 const timetableCaches = new Map<string, CacheItem<Timetable>>();
 const mealsCaches = new Map<Dorm, CacheItem<DormMenu>>();
 
 function isAccountCacheKey(key: string): boolean {
-  return /^dashboard:cache:(links|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts)$/.test(key) ||
+  return /^dashboard:cache:(links|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|contestMarks)$/.test(key) ||
     key.startsWith('dashboard:cache:timetable:');
 }
 
@@ -227,6 +235,7 @@ export function adoptLegacyLayout(): void {
 export const DEFAULT_HACKATHON_FILTER: HackathonFilter = {
   hiddenSources: [],
   hiddenFields: [],
+  hiddenTargets: [],
   online: true,
   places: ['KR:서울', 'KR:경기', 'KR:인천'],
   freeOnly: false,
@@ -245,13 +254,13 @@ const LEGACY_HACKATHON_SOURCES: readonly HackathonSource[] = ['devevent', 'devpo
 
 /**
  * A missing or malformed filter falls back to the default; unknown sources and malformed places are dropped.
- * Unknown or repeated hidden fields are dropped, and a filter stored before fields existed hides none.
+ * Unknown or repeated hidden fields and targets are dropped, and a filter stored before fields existed hides none.
  * An old `sources` pick (only Dev-Event and Devpost existed) becomes the hidden set of those two, and old
  * `regions` (Korean 시/도 names) become `KR:<name>` when `places` is absent; other names are dropped.
  */
 function parseHackathonFilter(value: unknown): HackathonFilter {
   if (!isRecord(value)) return DEFAULT_HACKATHON_FILTER;
-  const { hiddenSources, hiddenFields, sources, online, places, regions, freeOnly } = value;
+  const { hiddenSources, hiddenFields, hiddenTargets, sources, online, places, regions, freeOnly } = value;
   if (typeof online !== 'boolean' || typeof freeOnly !== 'boolean') return DEFAULT_HACKATHON_FILTER;
   let picked: string[];
   if (Array.isArray(places)) {
@@ -267,6 +276,7 @@ function parseHackathonFilter(value: unknown): HackathonFilter {
   return {
     hiddenSources: hidden,
     hiddenFields: Array.isArray(hiddenFields) ? [...new Set<ContestField>(hiddenFields.filter(isContestField))] : [],
+    hiddenTargets: Array.isArray(hiddenTargets) ? [...new Set<ContestTarget>(hiddenTargets.filter(isContestTarget))] : [],
     online,
     places: [...new Set(picked)],
     freeOnly,

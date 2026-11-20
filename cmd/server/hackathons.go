@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -31,25 +33,103 @@ var hackathonNow = time.Now
 
 var errHackathonUpstream = errors.New("hackathon upstream failure")
 
+// hackathonTitle marks a hackathon by its title (sources added after Contest Korea and Linkareer).
+var hackathonTitle = regexp.MustCompile(`(?i)해커톤|hackathon`)
+
 // Hackathon is one open or upcoming contest (a hackathon or a contest of another field)
 // served to the web client. Start and End are YYYY-MM-DD when the source gives no time (a
 // date-only end lasts until 24:00 Asia/Seoul), otherwise RFC 3339 with +09:00. Fields holds
 // contest fields ("hackathon", "it", "science", "idea", "design", "etc"), never empty.
+// Targets is "teen", "university", "adult" in that order (empty when the source does not say).
+// Others lists the same contest from other sources merged into this item. AddedAt is when the
+// server first saw the contest (Unix ms, 0 when it was listed before tracking began);
+// PreviousEnd is the end before a change within the last 14 days.
 type Hackathon struct {
-	ID         string           `json:"id"`
-	Source     string           `json:"source"`
-	Title      string           `json:"title"`
-	URL        string           `json:"url"`
-	Host       string           `json:"host"`
-	Online     bool             `json:"online"`
-	Places     []HackathonPlace `json:"places"`
-	Free       *bool            `json:"free"`
-	Fields     []string         `json:"fields"`
-	Tags       []string         `json:"tags"`
-	Prize      string           `json:"prize"`
-	PeriodKind string           `json:"periodKind"`
-	Start      *string          `json:"start"`
-	End        string           `json:"end"`
+	ID          string           `json:"id"`
+	Source      string           `json:"source"`
+	Title       string           `json:"title"`
+	URL         string           `json:"url"`
+	Host        string           `json:"host"`
+	Online      bool             `json:"online"`
+	Places      []HackathonPlace `json:"places"`
+	Free        *bool            `json:"free"`
+	Fields      []string         `json:"fields"`
+	Tags        []string         `json:"tags"`
+	Prize       string           `json:"prize"`
+	PeriodKind  string           `json:"periodKind"`
+	Start       *string          `json:"start"`
+	End         string           `json:"end"`
+	Targets     []string         `json:"targets"`
+	Others      []HackathonAlias `json:"others"`
+	AddedAt     int64            `json:"addedAt"`
+	PreviousEnd *string          `json:"previousEnd"`
+}
+
+// HackathonAlias is the same contest as listed by another source.
+type HackathonAlias struct {
+	ID     string `json:"id"`
+	Source string `json:"source"`
+	URL    string `json:"url"`
+}
+
+// contestTargetOrder is the order of Hackathon.Targets.
+var contestTargetOrder = []string{"teen", "university", "adult"}
+
+// contestTargets maps the eligibility names a source lists (대학생, 일반인, 누구나, ...) to
+// targets in contestTargetOrder; names it does not know are ignored.
+func contestTargets(names []string) []string {
+	has := map[string]bool{}
+	for _, n := range names {
+		if strings.Contains(n, "누구나") ||
+			((strings.Contains(n, "제한없음") || strings.Contains(n, "제한 없음")) && !strings.Contains(n, "지역")) {
+			for _, t := range contestTargetOrder {
+				has[t] = true
+			}
+			continue
+		}
+		if strings.Contains(n, "대학") {
+			has["university"] = true
+		}
+		if strings.Contains(n, "일반") || strings.Contains(n, "직장") {
+			has["adult"] = true
+		}
+		for _, k := range []string{"초등", "중학", "고등", "청소년", "어린이", "유치원"} {
+			if strings.Contains(n, k) {
+				has["teen"] = true
+				break
+			}
+		}
+	}
+	out := []string{}
+	for _, t := range contestTargetOrder {
+		if has[t] {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// contestFieldRules is checked in order: 웹툰 must match design before 웹 matches it.
+var contestFieldRules = []struct {
+	field    string
+	keywords []string
+}{
+	{"science", []string{"과학", "공학"}},
+	{"design", []string{"디자인", "사진", "영상", "UCC", "미술", "그림", "웹툰", "캐릭터", "만화"}},
+	{"it", []string{"웹", "모바일", "IT", "소프트웨어", "게임"}},
+	{"idea", []string{"기획", "아이디어", "마케팅", "광고", "네이밍", "슬로건", "창업"}},
+}
+
+// contestFieldOf is the field of a category name a source lists, "" when none matches.
+func contestFieldOf(name string) string {
+	for _, rule := range contestFieldRules {
+		for _, k := range rule.keywords {
+			if strings.Contains(name, k) {
+				return rule.field
+			}
+		}
+	}
+	return ""
 }
 
 // hackathonOnlyFields is the fields of an item from a hackathon-only source.
@@ -102,6 +182,9 @@ var hackathonSources = []*hackathonSource{
 	{name: "mlh", baseEnv: "MLH_BASE_URL", defaultBase: mlhDefaultBase, fetch: fetchMLH},
 	{name: "contestkorea", baseEnv: "CONTESTKOREA_BASE_URL", defaultBase: contestkoreaDefaultBase, fetch: fetchContestKorea},
 	{name: "linkareer", baseEnv: "LINKAREER_BASE_URL", defaultBase: linkareerDefaultBase, fetch: fetchLinkareer},
+	{name: "thinkgood", baseEnv: "THINKGOOD_BASE_URL", defaultBase: thinkgoodDefaultBase, fetch: fetchThinkgood},
+	{name: "allcon", baseEnv: "ALLCON_BASE_URL", defaultBase: allconDefaultBase, fetch: fetchAllcon},
+	{name: "wevity", baseEnv: "WEVITY_BASE_URL", defaultBase: wevityDefaultBase, fetch: fetchWevity},
 }
 
 func resetHackathonCaches() {
@@ -115,10 +198,11 @@ func resetHackathonCaches() {
 	}
 }
 
-// get returns the source's items and whether the last fetch succeeded. A failed fetch
-// keeps the previous successful items. The lock is held during the fetch so concurrent
-// requests reach the upstream once.
-func (src *hackathonSource) get(ctx context.Context, now time.Time) ([]Hackathon, bool) {
+// get returns the source's items, whether the last fetch succeeded, and whether this call
+// fetched them successfully (false for cache hits and failures). A failed fetch keeps the
+// previous successful items. The lock is held during the fetch so concurrent requests reach
+// the upstream once.
+func (src *hackathonSource) get(ctx context.Context, now time.Time) (items []Hackathon, ok bool, fetched bool) {
 	base := envOr(src.baseEnv, src.defaultBase)
 	src.mu.Lock()
 	defer src.mu.Unlock()
@@ -127,13 +211,13 @@ func (src *hackathonSource) get(ctx context.Context, now time.Time) ([]Hackathon
 		ttl = hackathonFailureTTL
 	}
 	if src.base == base && !src.fetchedAt.IsZero() && now.Sub(src.fetchedAt) < ttl {
-		return src.items, !src.failed
+		return src.items, !src.failed, false
 	}
 	// Detached from the request: an impatient client must not cancel the fetch before its
 	// outcome (success or failure) is cached, and the deadline stays below the web client's 10 s.
 	fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hackathonFetchTimeout)
 	defer cancel()
-	items, err := src.fetch(fetchCtx, base)
+	got, err := src.fetch(fetchCtx, base)
 	if src.base != base {
 		// Items from another upstream are not "previous items" of this one.
 		src.base = base
@@ -142,29 +226,46 @@ func (src *hackathonSource) get(ctx context.Context, now time.Time) ([]Hackathon
 	src.fetchedAt = now
 	src.failed = err != nil
 	if err == nil {
-		src.items = items
+		src.items = got
 	}
-	return src.items, err == nil
+	return src.items, err == nil, err == nil
 }
 
 // getHackathons serves hackathons/contests from every source in hackathonSources (read-only).
-// Upstream base URLs: each source's *_BASE_URL.
-func getHackathons(w http.ResponseWriter, r *http.Request, _ int64) {
+// Upstream base URLs: each source's *_BASE_URL. Freshly fetched lists are recorded in
+// contest_seen after every upstream request is done (the single DB connection is never held
+// during upstream requests), and AddedAt/PreviousEnd come from that table.
+func (s *server) getHackathons(w http.ResponseWriter, r *http.Request, _ int64) {
 	now := hackathonNow()
 	type result struct {
-		items []Hackathon
-		ok    bool
+		items   []Hackathon
+		ok      bool
+		fetched bool
 	}
 	results := make([]result, len(hackathonSources))
 	var wg sync.WaitGroup
 	for i, src := range hackathonSources {
 		wg.Go(func() {
-			items, ok := src.get(r.Context(), now)
-			results[i] = result{items, ok}
+			items, ok, fetched := src.get(r.Context(), now)
+			results[i] = result{items, ok, fetched}
 		})
 	}
 	wg.Wait()
 
+	ctx := context.WithoutCancel(r.Context())
+	for i, res := range results {
+		if res.fetched {
+			if err := s.recordContests(ctx, hackathonSources[i].name, res.items, now); err != nil {
+				log.Printf("hackathons: seen: %v", err)
+			}
+		}
+	}
+	seen, err := s.contestsSeen(ctx, now)
+	if err != nil {
+		log.Printf("hackathons: seen: %v", err)
+	}
+
+	// all is a copy: setting AddedAt/PreviousEnd never touches the source caches.
 	var all []Hackathon
 	failed := []string{}
 	for i, res := range results {
@@ -172,6 +273,15 @@ func getHackathons(w http.ResponseWriter, r *http.Request, _ int64) {
 			failed = append(failed, hackathonSources[i].name)
 		}
 		all = append(all, res.items...)
+	}
+	for i := range all {
+		if c, ok := seen[all[i].ID]; ok {
+			all[i].AddedAt = c.firstSeen
+			all[i].PreviousEnd = c.previousEnd
+		} else {
+			all[i].AddedAt = 0
+			all[i].PreviousEnd = nil
+		}
 	}
 	if len(failed) == len(hackathonSources) && len(all) == 0 {
 		http.Error(w, "hackathon upstreams failed", http.StatusBadGateway)
@@ -181,19 +291,33 @@ func getHackathons(w http.ResponseWriter, r *http.Request, _ int64) {
 	json.NewEncoder(w).Encode(HackathonList{Items: mergeHackathons(all, now), Failed: failed})
 }
 
-// mergeHackathons drops ended items and sorts the rest by end, then title.
+// mergeHackathons drops ended items, merges the same contest from several sources
+// (dedupeContests), and sorts the rest by end, then title.
 func mergeHackathons(all []Hackathon, now time.Time) []Hackathon {
-	type entry struct {
-		h   Hackathon
-		end time.Time
-	}
-	entries := make([]entry, 0, len(all))
+	open := make([]Hackathon, 0, len(all))
 	for _, h := range all {
+		// Sources may leave these nil; the JSON is always an array.
+		if h.Targets == nil {
+			h.Targets = []string{}
+		}
+		if h.Others == nil {
+			h.Others = []HackathonAlias{}
+		}
 		end, ok := hackathonEnd(h.End)
 		if !ok || !now.Before(end) {
 			continue
 		}
-		entries = append(entries, entry{h, end})
+		open = append(open, h)
+	}
+	type entry struct {
+		h   Hackathon
+		end time.Time
+	}
+	merged := dedupeContests(open)
+	entries := make([]entry, len(merged))
+	for i, h := range merged {
+		end, _ := hackathonEnd(h.End)
+		entries[i] = entry{h, end}
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
 		if !entries[i].end.Equal(entries[j].end) {
@@ -225,14 +349,23 @@ func isHTTPSURL(s string) bool {
 }
 
 // fetchHackathonBody GETs u and returns the body (at most maxHackathonBody bytes).
-// Only the source name and a short reason are logged, never the body.
 func fetchHackathonBody(ctx context.Context, source, u, accept string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	return hackathonRequest(ctx, source, http.MethodGet, u, accept, "", nil)
+}
+
+// hackathonRequest sends one request (body with contentType when contentType is not "") and
+// returns the response body (at most maxHackathonBody bytes). Only the source name and a
+// short reason are logged, never the body.
+func hackathonRequest(ctx context.Context, source, method, u, accept, contentType string, body []byte) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(body))
 	if err != nil {
 		return nil, errHackathonUpstream
 	}
 	req.Header.Set("User-Agent", hackathonUserAgent)
 	req.Header.Set("Accept", accept)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
 	resp, err := hackathonClient.Do(req)
 	if err != nil {
 		log.Printf("%s: request failed", source)
@@ -243,10 +376,10 @@ func fetchHackathonBody(ctx context.Context, source, u, accept string) ([]byte, 
 		log.Printf("%s: status %d", source, resp.StatusCode)
 		return nil, errHackathonUpstream
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxHackathonBody+1))
-	if err != nil || len(body) > maxHackathonBody {
+	out, err := io.ReadAll(io.LimitReader(resp.Body, maxHackathonBody+1))
+	if err != nil || len(out) > maxHackathonBody {
 		log.Printf("%s: bad body", source)
 		return nil, errHackathonUpstream
 	}
-	return body, nil
+	return out, nil
 }
