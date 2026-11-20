@@ -292,8 +292,6 @@ function MailPasswordForm({ mail }: { mail: MailAccount }) {
 
 function MailAddForm({ accountId, accounts, onClose }: { accountId: number; accounts: readonly MailAccount[]; onClose: () => void }) {
   const [provider, setProvider] = useState<MailProvider>('gmail');
-  const [label, setLabel] = useState<string>(MAIL_PROVIDER_NAMES.gmail);
-  const [labelEdited, setLabelEdited] = useState(false);
   const [host, setHost] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -303,7 +301,6 @@ function MailAddForm({ accountId, accounts, onClose }: { accountId: number; acco
   function pick(next: MailProvider) {
     setProvider(next);
     setFailure(null);
-    if (!labelEdited) setLabel(MAIL_PROVIDER_NAMES[next]);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -328,7 +325,7 @@ function MailAddForm({ accountId, accounts, onClose }: { accountId: number; acco
       return;
     }
     const draft: MailAccountDraft = {
-      provider, label, host: provider === 'naver' ? NAVER_IMAP_HOST : host.trim(), username: username.trim(), password,
+      provider, label: '', host: provider === 'naver' ? NAVER_IMAP_HOST : host.trim(), username: username.trim(), password,
     };
     setPassword('');
     setBusy(true);
@@ -356,13 +353,6 @@ function MailAddForm({ accountId, accounts, onClose }: { accountId: number; acco
           </label>
         ))}
       </fieldset>
-      {(provider === 'naver' || provider === 'imap') && (
-        <label>
-          표시 이름
-          <input type="text" value={label} maxLength={40} required
-            onChange={(event) => { setLabel(event.target.value); setLabelEdited(true); }} />
-        </label>
-      )}
       {provider === 'gmail' && (
         <p className="mail-page-sub">로그인한 계정과 다른 Google 계정도 연결할 수 있습니다. Google 화면에서 연결할 계정을 고르세요.</p>
       )}
@@ -383,7 +373,7 @@ function MailAddForm({ accountId, accounts, onClose }: { accountId: number; acco
             <input type="text" value={username} autoComplete="off" spellCheck={false} required
               onChange={(event) => setUsername(event.target.value)} />
           </label>
-          {provider === 'naver' && <p className="mail-page-sub">아이디만 넣어도, 전체 메일 주소를 넣어도 됩니다.</p>}
+          {provider === 'naver' && <p className="mail-page-sub">아이디만 넣어도, 전체 메일 주소를 넣어도 됩니다. 목록에는 메일 주소로 보입니다.</p>}
           <label>
             앱 비밀번호
             <input type="password" value={password} autoComplete="off" required

@@ -104,7 +104,9 @@ function parseMailAccounts(raw: unknown): MailAccount[] | undefined {
       hasMicrosoft = true;
     }
     ids.add(value.id);
-    const { id, provider, label, host, username } = value;
+    const { id, provider, host, username } = value;
+    // IMAP entries saved with a typed name now show their address too.
+    const label = isImapProvider(provider) ? imapLabel(host, username) : value.label;
     accounts.push({ id, provider, label, host, username });
   }
   return accounts;
@@ -124,7 +126,7 @@ export function mailAccountsStoreFor(accountId: number): Store<MailAccount[]> {
 
 export interface MailAccountDraft {
   provider: MailProvider;
-  /** For gmail the address is fine as is: it is trimmed and cut to 40 characters. */
+  /** gmail: its address (trimmed, cut to 40 characters). Ignored for naver and imap, which show their address. */
   label: string;
   host?: string;
   /** IMAP login name; for gmail the connected `GmailAccount.id`. */
@@ -150,9 +152,21 @@ function checkRoom(accounts: readonly MailAccount[], provider: MailProvider, use
   }
 }
 
-/** A label from a Gmail address: trimmed and cut to the label limit. */
-function gmailLabel(email: string): string {
+/** A label from a mail address: trimmed and cut to the label limit. */
+function addressLabel(email: string): string {
   return [...email.trim()].slice(0, LABEL_MAX).join('').trim();
+}
+
+/**
+ * The address an IMAP login stands for: the login itself when it has an `@`, else login@domain,
+ * where the domain is the host without a leading `imap.` or `mail.` (`imap.naver.com` → `naver.com`).
+ */
+export function imapAddress(host: string, username: string): string {
+  return username.includes('@') ? username : `${username}@${host.replace(/^(?:imap|mail)\./, '')}`;
+}
+
+function imapLabel(host: string, username: string): string {
+  return addressLabel(imapAddress(host, username)) || MAIL_PROVIDER_NAMES.imap;
 }
 
 function newId(): string {
@@ -170,8 +184,8 @@ function newId(): string {
 export async function addMailAccount(accountId: number, draft: MailAccountDraft): Promise<MailAccount> {
   const { provider } = draft;
   if (!isMailProvider(provider)) throw new Error(PROVIDER_INVALID);
-  const label = provider === 'gmail' ? gmailLabel(draft.label) : draft.label.trim();
-  if (!isLabel(label)) throw new Error(LABEL_INVALID);
+  const label = provider === 'gmail' ? addressLabel(draft.label) : draft.label.trim();
+  if (!isImapProvider(provider) && !isLabel(label)) throw new Error(LABEL_INVALID);
   let host = '';
   let username = '';
   const password = draft.password ?? '';
@@ -188,7 +202,9 @@ export async function addMailAccount(accountId: number, draft: MailAccountDraft)
   }
   const store = mailAccountsStoreFor(accountId);
   checkRoom(store.get(), provider, username);
-  const account: MailAccount = { id: newId(), provider, label, host, username };
+  const account: MailAccount = {
+    id: newId(), provider, label: isImapProvider(provider) ? imapLabel(host, username) : label, host, username,
+  };
   if (isImapProvider(provider)) await savePassword(account.id, password);
   // Another add may have finished while the password was being stored.
   const accounts = store.get();
@@ -231,7 +247,7 @@ export function syncGmailAccounts(accountId: number, connected: readonly GmailAc
   for (const { id, email } of connected) {
     if (gmailIds.size >= GMAIL_ACCOUNT_MAX) break;
     if (!GMAIL_ID_PATTERN.test(id) || gmailIds.has(id)) continue;
-    const label = gmailLabel(email);
+    const label = addressLabel(email);
     gmailIds.add(id);
     added.push({ id: newId(), provider: 'gmail', label: isLabel(label) ? label : MAIL_PROVIDER_NAMES.gmail, host: '', username: id });
   }

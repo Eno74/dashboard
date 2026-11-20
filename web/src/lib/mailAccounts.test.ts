@@ -19,7 +19,7 @@ const gmail: MailAccount = {
   id: '11111111-1111-4111-8111-111111111111', provider: 'gmail', label: 'Gmail', host: '', username: '1234567890',
 };
 const naver: MailAccount = {
-  id: '22222222-2222-4222-8222-222222222222', provider: 'naver', label: '네이버', host: NAVER_IMAP_HOST, username: 'someone',
+  id: '22222222-2222-4222-8222-222222222222', provider: 'naver', label: 'someone@naver.com', host: NAVER_IMAP_HOST, username: 'someone',
 };
 
 function message(id: string, date: string | null): MailMessage {
@@ -122,7 +122,19 @@ describe('stored mail account list', () => {
       { ...gmail, id: '66666666-6666-4666-8666-666666666666', username: '' },
       'junk',
     ]));
-    expect(mailAccountsStoreFor(ACCOUNT_ID).get()).toEqual([naver, gmail, imap]);
+    // A typed IMAP name from before is replaced by the address.
+    expect(mailAccountsStoreFor(ACCOUNT_ID).get()).toEqual([naver, gmail, { ...imap, label: 'me@example.com' }]);
+  });
+
+  it('labels IMAP entries by address: the login when it has @, else login@domain without imap./mail.', () => {
+    const entry = (host: string, username: string) => ({ ...naver, provider: 'imap', host, username, label: 'old' });
+    localStorage.setItem(`dashboard:mailAccounts:${ACCOUNT_ID}`, JSON.stringify([
+      { ...naver, label: '네이버' },
+      { ...entry('mail.example.org', 'me@corp.example'), id: '77777777-7777-4777-8777-777777777777' },
+      { ...entry('mail.example.org', 'me'), id: '88888888-8888-4888-8888-888888888888' },
+    ]));
+    expect(mailAccountsStoreFor(ACCOUNT_ID).get().map((account) => account.label))
+      .toEqual(['someone@naver.com', 'me@corp.example', 'me@example.org']);
   });
 
   it('falls back to an empty list when the stored value is not a list', () => {
