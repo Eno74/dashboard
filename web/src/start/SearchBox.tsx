@@ -1,19 +1,95 @@
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { searchUrl } from '../lib/search.ts';
 import { DASHBOARD_HASH } from '../lib/route.ts';
+import { getSearchSuggestions } from '../lib/api.ts';
 import { preparePortal, returnThroughSearch } from '../lib/portalTransition.ts';
 
-/** Sends the query directly to Google without storing search history. */
+/** Pause after the last keystroke before asking for suggestions. */
+const SUGGEST_DELAY_MS = 120;
+
+/**
+ * Sends the query directly to Google without storing search history. Suggestions come from
+ * Google autocomplete through the server; Tab/Arrow keys move through them like Google's list.
+ */
 export function SearchBox({ focusOnMount = false }: { focusOnMount?: boolean }) {
   const [text, setText] = useState('');
+  // What the user typed; `text` shows the highlighted suggestion instead while one is active.
+  const [typed, setTyped] = useState('');
+  const [suggestions, setSuggestions] = useState<{ query: string; list: string[] }>({ query: '', list: [] });
+  const [active, setActive] = useState(-1);
+  const [open, setOpen] = useState(false);
+  const listId = useId();
   const form = useRef<HTMLFormElement>(null);
   const [expansion, setExpansion] = useState<CSSProperties | null>(null);
   const returnController = useRef<AbortController | null>(null);
   const [returning, setReturning] = useState(false);
   useEffect(() => () => returnController.current?.abort(), []);
 
+  useEffect(() => {
+    const query = typed.trim();
+    if (query === '') return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      getSearchSuggestions(query, controller.signal).then(
+        (list) => setSuggestions({ query: typed, list }),
+        // Signed out, offline or Google refused: the box works without suggestions.
+        () => { if (!controller.signal.aborted) setSuggestions({ query: typed, list: [] }); },
+      );
+    }, SUGGEST_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [typed]);
+
+  // Answers for an older query are not shown once the text has changed.
+  const list = suggestions.query === typed && typed.trim() !== '' ? suggestions.list : [];
+  const shown = open && list.length > 0 && expansion === null && !returning;
+
+  function highlight(index: number) {
+    setActive(index);
+    setText(list[index] ?? typed);
+  }
+
+  function closeList() {
+    setOpen(false);
+    setActive(-1);
+  }
+
+  function moveThroughList(event: KeyboardEvent<HTMLInputElement>) {
+    const back = event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey);
+    if (!shown && event.key === 'ArrowDown' && !open && list.length > 0) {
+      event.preventDefault();
+      setOpen(true);
+      return;
+    }
+    if (!shown || !(back || event.key === 'ArrowDown' || event.key === 'Tab')) return;
+    // The keystroke that ends a Hangul composition must not move focus before the text settles.
+    if (event.nativeEvent.isComposing) {
+      if (event.key === 'Tab') event.preventDefault();
+      return;
+    }
+    const next = back ? (active === -1 ? list.length - 1 : active - 1) : active + 1;
+    // Tab past either end leaves the box as usual; the arrows wrap through the typed text.
+    if (event.key === 'Tab' && (next >= list.length || (back && active === -1))) {
+      closeList();
+      return;
+    }
+    event.preventDefault();
+    highlight(next >= list.length ? -1 : next);
+  }
+
+  function search(query: string) {
+    if (expansion !== null || returning) return;
+    const trimmed = query.trim();
+    if (trimmed === '') return;
+    closeList();
+    location.assign(searchUrl(trimmed));
+  }
+
   function openDashboard() {
     if (returning) return;
+    closeList();
     // The double-click selects text and focuses the bar; neither highlight
     // should travel with the transition.
     window.getSelection()?.removeAllRanges();
@@ -51,10 +127,7 @@ export function SearchBox({ focusOnMount = false }: { focusOnMount?: boolean }) 
       className="search"
       onSubmit={(event) => {
         event.preventDefault();
-        if (expansion !== null || returning) return;
-        const query = text.trim();
-        if (query === '') return;
-        location.assign(searchUrl(query));
+        search(text);
       }}
     >
       <input
@@ -63,7 +136,19 @@ export function SearchBox({ focusOnMount = false }: { focusOnMount?: boolean }) 
         type="search"
         name="q"
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value);
+          setTyped(event.target.value);
+          setActive(-1);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={closeList}
+        role="combobox"
+        aria-expanded={shown}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={shown && active !== -1 ? `${listId}-${active}` : undefined}
         placeholder="Google에서 검색"
         aria-label="검색"
         autoComplete="off"
@@ -73,10 +158,36 @@ export function SearchBox({ focusOnMount = false }: { focusOnMount?: boolean }) 
           if (event.altKey && event.key === 'Enter') {
             event.preventDefault();
             openDashboard();
+            return;
           }
+          if (event.key === 'Escape' && shown) {
+            event.preventDefault();
+            // The text stays as shown; a reopened list then suggests for it.
+            setTyped(text);
+            closeList();
+            return;
+          }
+          moveThroughList(event);
         }}
       />
       <button type="submit" aria-label="Google 검색">↗</button>
+      <div className="search-suggestions" id={listId} role="listbox" aria-label="추천 검색어" hidden={!shown}>
+        {shown && list.map((suggestion, index) => (
+          // biome-ignore lint/a11y/useKeyWithClickEvents: the combobox input drives the list from the keyboard
+          <div
+            key={suggestion}
+            id={`${listId}-${index}`}
+            role="option"
+            tabIndex={-1}
+            aria-selected={index === active}
+            // Keep focus in the input so the blur does not close the list before the click.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => search(suggestion)}
+          >
+            {suggestion}
+          </div>
+        ))}
+      </div>
     </form>
     {expansion !== null && (
       <div

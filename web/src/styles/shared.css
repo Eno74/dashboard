@@ -86,6 +86,32 @@ body:has(.dashboard.portal-diving) .app-space-deep::before { opacity: .75; }
   color: #e2e8f2;
 }
 .search button:hover { background: #ffffff15; }
+/* Opaque enough to read without its own blur: a backdrop-filter inside .search would not apply. */
+.search-suggestions {
+  position: absolute;
+  top: calc(100% + .4rem);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin: 0;
+  padding: .4rem 0;
+  list-style: none;
+  text-align: left;
+  border-radius: 1.1rem;
+  background: #1a2233ee;
+  border: 1px solid #e4ecff30;
+  box-shadow: 0 12px 32px #00000040;
+  color: #e8edf7;
+}
+.search-suggestions [role='option'] {
+  padding: .5rem 1.35rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.search-suggestions [role='option']:hover,
+.search-suggestions [role='option'][aria-selected='true'] { background: #ffffff1a; }
 
 .link-icon {
   display: inline-flex;

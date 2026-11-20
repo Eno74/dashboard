@@ -736,6 +736,24 @@ export async function getEconomyIndicators(): Promise<EconomyIndicator[]> {
   return body.map(({ category, name, value, unit, period }) => ({ category, name, value, unit, period }));
 }
 
+// ---- search ----
+
+/**
+ * GET /api/search/suggest?q=: Google autocomplete for the search box. Unlike `request`, a
+ * signed-out or offline start screen just gets no suggestions: 401 never triggers sign-in.
+ */
+export async function getSearchSuggestions(query: string, signal: AbortSignal): Promise<string[]> {
+  const response = await fetch(`/api/search/suggest?q=${encodeURIComponent(query)}`, {
+    headers: JSON_HEADERS,
+    credentials: 'same-origin',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
+  });
+  if (!response.ok) throw new ServerError(response.status);
+  const body = await readJson(response);
+  if (!Array.isArray(body) || !body.every((s) => typeof s === 'string')) throw new Error(BAD_SHAPE);
+  return body;
+}
+
 // ---- hackathons ----
 
 export function isHackathonSource(value: unknown): value is HackathonSource {

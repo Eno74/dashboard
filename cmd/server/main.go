@@ -223,6 +223,7 @@ func (s *server) routes() http.Handler {
 	// public market data (any signed-in account)
 	mux.HandleFunc("GET /api/crypto/tickers", s.authed(getCryptoTickers))
 	mux.HandleFunc("GET /api/economy/indicators", s.authed(getEconomyIndicators))
+	mux.HandleFunc("GET /api/search/suggest", s.authed(getSearchSuggestions))
 	mux.HandleFunc("GET /api/hackathons", s.authed(s.getHackathons))
 	mux.HandleFunc("GET /api/contest-marks", s.authed(s.listContestMarks))
 	mux.HandleFunc("PUT /api/contest-marks", s.authed(s.putContestMark))

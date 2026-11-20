@@ -108,6 +108,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | DELETE | `/api/stocks/manual-trades/{id}` | 없음 | 204. 남은 매도가 보유를 넘게 되면 409, 없음 404 |
 | GET | `/api/crypto/tickers?markets=KRW-BTC,KRW-ETH` | 1~20개, `^(KRW\|BTC\|USDT)-[A-Z0-9]{1,15}$`, 중복 없음 | 200 `CryptoTicker[]` 요청 순서대로. 서버가 목록별로 3초(실패 10초) 캐시한다. 형식 오류 400, 업비트에 없는 마켓이 하나라도 있으면 404, 상위 실패 502 |
 | GET | `/api/economy/indicators` | 없음 | 200 `EconomyIndicator[]` ECOS 100대 통계지표 순서대로. 서버가 1시간(실패 2분) 캐시한다. `ECOS_API_KEY` 미설정 503, 상위 실패(잘못된 키·한도 초과 포함) 502 |
+| GET | `/api/search/suggest?q=` | `q` 0~200자(앞뒤 공백 제거) | 200 `string[]` Google 자동완성 추천 검색어 최대 8개, 빈 `q`는 Google에 묻지 않고 `[]`. 캐시하지 않고(`Cache-Control: no-store`) 검색어를 저장·기록하지 않는다. 200자 초과 400, 세션 없음 401, 상위 실패 502 |
 | GET | `/api/hackathons` | 세션 쿠키 | 200 `HackathonList`, 모든 출처 항목을 합쳐 같은 공모전은 한 항목으로 묶고 `end`가 이른 순(끝난 항목 제외). 출처별로 1시간(실패 5분) 캐시하며 출처마다 8초 안에 받지 못하면 실패로 본다. 실패한 출처는 이전 목록을 쓰고 `failed`에 넣는다. 모든 출처가 실패했고 이전 목록도 없으면 502, 세션 없음 401 |
 | GET | `/api/contest-marks` | 세션 쿠키 | 200 `ContestMark[]`, `updatedAt` 내림차순. 세션 없음 401 |
 | PUT | `/api/contest-marks` | `{ "id": string, "status": "interested" \| "applied" \| "hidden" \| null }`, 본문 4KiB | 204. `status`가 `null`이거나 없으면 삭제이며 없는 표시를 지워도 204. JSON 아님·뒤에 남는 데이터, 본문 4KiB 초과, `id`가 `^[a-z]{2,20}:.+$`에 안 맞거나 600바이트 초과, 알 수 없는 `status`, 계정당 2000개 초과(`too many marks`)는 400. 저장할 때 1년 지난 이 계정의 표시를 지운다. 세션 없음 401 |
@@ -162,6 +163,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | `DORM_MEAL_BASE_URL` | 생활관 사이트 주소 재정의(테스트용). 비어 있으면 `https://housing.seoultech.ac.kr` |
 | `ECOS_API_KEY` | 선택. 한국은행 ECOS Open API 인증키(ecos.bok.or.kr에서 무료 발급). 비우면 `/api/economy/indicators`는 503. 키는 요청 경로에 들어가므로 URL과 요청 오류를 로그에 남기지 않고 ECOS `RESULT.CODE`만 남긴다. 바꾸면 다음 요청에서 새 키로 다시 받는다 |
 | `UPBIT_BASE_URL`, `ECOS_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://api.upbit.com`, `https://ecos.bok.or.kr` |
+| `GOOGLE_SUGGEST_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://suggestqueries.google.com/complete/search` |
 | `DEVEVENT_BASE_URL`, `DEVPOST_BASE_URL`, `DEVFOLIO_BASE_URL`, `UNSTOP_BASE_URL`, `MLH_BASE_URL`, `CONTESTKOREA_BASE_URL`, `LINKAREER_BASE_URL`, `THINKGOOD_BASE_URL`, `ALLCON_BASE_URL`, `WEVITY_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://raw.githubusercontent.com`(`/brave-people/Dev-Event/master/README.md`), `https://devpost.com`, `https://api.devfolio.co`, `https://unstop.com`, `https://www.mlh.com`, `https://www.contestkorea.com`, `https://api.linkareer.com`(GraphQL), `https://www.thinkcontest.com`, `https://www.all-con.co.kr`, `https://www.wevity.com` |
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_REDIRECT_URL` | 선택. Microsoft Entra 앱 등록(개인·조직 계정 모두) 자격 증명과 redirect URI(HTTPS, 경로 `/api/mail/microsoft/callback`, 예 `https://dash.eno74.party/api/mail/microsoft/callback`). 셋 중 하나라도 없거나 redirect가 틀리면 Microsoft 메일만 꺼지고(503) 변수 이름만 로그에 남긴다. refresh token은 `DASHBOARD_TOKEN_KEY`로 암호화 |
 | `GOOGLE_GMAIL_BASE_URL`, `MICROSOFT_AUTH_BASE_URL`, `MICROSOFT_GRAPH_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://gmail.googleapis.com/gmail/v1`, `https://login.microsoftonline.com`, `https://graph.microsoft.com` |
