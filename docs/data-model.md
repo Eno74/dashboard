@@ -162,7 +162,7 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `MailAccount` | `id: string`, `provider: MailProvider`, `label: string`, `host: string`, `username: string` | 이 기기에 등록한 메일 계정. `id`는 브라우저 UUID. `label`은 사용자가 입력하지 않는 표시용 메일 주소(앞뒤 공백을 뺀 1~40자, 넘으면 자름): `gmail`은 그 Gmail 주소, `naver`·`imap`은 `username`에 `@`가 있으면 그대로, 없으면 `username@<host에서 앞의 imap.·mail.을 뺀 도메인>`(예 `someone@naver.com`)이며 저장값을 읽을 때마다 다시 계산한다. `microsoft`는 주소를 받지 않으므로 `Microsoft`. `host`는 IMAP만 쓰고(`naver`는 `imap.naver.com` 고정) 그 밖은 `''`. `username`은 IMAP 로그인 이름, `gmail`은 `GmailAccount.id`, `microsoft`는 `''`. |
 | `GmailAccount` | `id: string`, `email: string` | 3절 `gmail_tokens`의 API 모양. `id`는 Google 계정 id(`sub`, `^[0-9]{1,64}$`), `email`은 그 Gmail 주소. |
 | `MailMessage` | `id: string`, `from: string`, `fromAddress: string`, `subject: string`, `preview: string`, `date: string \| null`, `unread: boolean`, `url: string` | 받은편지함 메시지 한 건의 요약. 본문 전체는 보내지 않는다. `from`은 보낸 사람 이름(없으면 주소), `fromAddress`는 보낸 사람 주소(모르면 `''`), 제목이 없으면 `''`, `preview`는 본문 앞부분의 평문 한 줄(공백·줄바꿈을 한 칸으로, HTML 제거, 200자 이하, 없거나 받을 수 없으면 `''`), `date`는 RFC 3339(해석 불가 시 `null`), `url`은 웹메일에서 그 메시지를 여는 https 주소(IMAP은 `''`). 제목·이름의 MIME encoded-word는 서버가 풀어서 준다. 예전 캐시에 `fromAddress`·`preview`가 없으면 `''`로 읽는다. |
-| `MailBox` | `unread: number \| null`, `messages: MailMessage[]` | 받은편지함의 안 읽은 수(모르면 `null`)와 새것부터 최대 20개. 위젯은 모든 메일 계정을 합쳐 `date` 내림차순 2개를 보이고, `#/mail` 화면은 계정별로 모두 보인다. |
+| `MailBox` | `unread: number \| null`, `messages: MailMessage[]` | 받은편지함의 안 읽은 수(모르면 `null`)와 새것부터 최대 20개. 위젯은 고른 계정(기본 모든 계정 합침)을 `date` 내림차순으로, 위젯 높이에 온전히 들어가는 줄 수만큼 보이고, `#/mail` 화면은 계정별로 모두 보인다. |
 | `ImapMailRequest` | `host: string`, `username: string`, `password: string` | `POST /api/mail/imap` 본문. 포트는 993 고정. |
 
 시계·검색·블랙홀 모션에는 영속 엔티티가 필요 없다.

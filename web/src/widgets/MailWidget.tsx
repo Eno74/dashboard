@@ -1,4 +1,4 @@
-import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { type Cached, getMailCache } from '../lib/cache.ts';
 import { mailAccountsStoreFor, MAIL_PROVIDER_NAMES, sortedRecentMail } from '../lib/mailAccounts.ts';
@@ -37,8 +37,10 @@ export function useMailCaches(accounts: readonly MailAccount[]): ReadonlyMap<str
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 
-/** Messages the widget shows: the newest of the chosen folder. */
-const WIDGET_MESSAGES = 2;
+/** Rows shown before the list has been measured; afterwards as many whole rows as fit. */
+const INITIAL_ROWS = 2;
+/** Upper bound of merged messages considered (every mailbox sends at most 20). */
+const MAX_ROWS = 50;
 /** One color per account, by list position, like the account dots of phone mail widgets. */
 const ACCOUNT_COLORS = ['#5b8cff', '#8bc34a', '#3fd8c4', '#e8a0a0', '#f2b84b', '#b38cff'];
 
@@ -112,7 +114,31 @@ function MailSummary({ accountId, folder, onFolder, onOpen }: MailSummaryProps) 
   const selectedIndex = accounts.findIndex((mail) => mail.id === folder);
   const shown = useMemo(() => (selectedIndex < 0 ? accounts : [accounts[selectedIndex] as MailAccount]), [accounts, selectedIndex]);
   const boxes = useMemo(() => new Map(shown.map((mail) => [mail.id, caches.get(mail.id)?.data ?? null])), [shown, caches]);
-  const recent = useMemo(() => sortedRecentMail(shown, boxes, WIDGET_MESSAGES), [shown, boxes]);
+  const sorted = useMemo(() => sortedRecentMail(shown, boxes, MAX_ROWS), [shown, boxes]);
+
+  // Show only whole rows: list height divided by the tallest rendered row. Rows without a
+  // preview are shorter, so the tallest one keeps the last row from being cut.
+  const [fit, setFit] = useState(INITIAL_ROWS);
+  const measureRef = useRef<(() => void) | null>(null);
+  const listRef = useCallback((list: HTMLUListElement | null) => {
+    measureRef.current = null;
+    if (list === null) return;
+    const measure = () => {
+      const rows = Array.from(list.children, (row) => (row as HTMLElement).offsetHeight);
+      const row = Math.max(0, ...rows);
+      if (row > 0) setFit(Math.max(1, Math.floor(list.clientHeight / row)));
+    };
+    measureRef.current = measure;
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  // New mail can change the row heights without resizing the list. Not on `fit` changes:
+  // a taller row entering would shrink `fit` and could flip back and forth.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the rows change
+  useLayoutEffect(() => measureRef.current?.(), [sorted]);
+  const recent = sorted.slice(0, fit);
 
   if (accounts.length === 0) {
     return (
@@ -169,7 +195,7 @@ function MailSummary({ accountId, folder, onFolder, onOpen }: MailSummaryProps) 
       )}
       {untouched && <p className="mail-widget-note">아직 자료를 가져오지 않았습니다.</p>}
       {!untouched && fetched.length > 0 && recent.length === 0 && <p className="mail-widget-note">받은 메일이 없습니다.</p>}
-      <ul className="mail-widget-list">
+      <ul className="mail-widget-list" ref={listRef}>
         {recent.map(({ account: mail, message }) => {
           const subject = message.subject === '' ? '(제목 없음)' : message.subject;
           const color = ACCOUNT_COLORS[accounts.indexOf(mail) % ACCOUNT_COLORS.length];
