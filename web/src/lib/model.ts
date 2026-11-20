@@ -477,14 +477,18 @@ export interface GmailAccount {
   email: string;
 }
 
-/** One inbox message summary. The body is never fetched. */
+/** One inbox message summary with a one-line plain-text preview of the body; the full body is never sent. */
 export interface MailMessage {
   /** Provider message id (IMAP: UID), unique within its mailbox. */
   id: string;
   /** Sender display name, or the address when there is no name. */
   from: string;
+  /** Sender address; '' when unknown. */
+  fromAddress: string;
   /** '' when the message has no subject. */
   subject: string;
+  /** Start of the body as plain text on one line (whitespace collapsed, HTML stripped), at most 200 characters; '' when none. */
+  preview: string;
   /** RFC 3339 receive time; null when the provider gave none that parses. */
   date: string | null;
   unread: boolean;

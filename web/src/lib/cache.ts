@@ -168,11 +168,23 @@ export function getMealsCache(dorm: Dorm): CacheItem<DormMenu> {
   return item;
 }
 
+/** Upgrade only absent fields on the freshly deserialized JSON; reject malformed values as usual. */
+function parseMailCache(raw: unknown): Cached<MailBox> | undefined {
+  if (isRecord(raw) && isRecord(raw.data) && Array.isArray(raw.data.messages)) {
+    for (const message of raw.data.messages) {
+      if (!isRecord(message)) continue;
+      if (!('fromAddress' in message)) message.fromAddress = '';
+      if (!('preview' in message)) message.preview = '';
+    }
+  }
+  return parseCached(raw, isMailBox);
+}
+
 /** Inbox summary of one mail account (MailAccount.id); an account cache, cleared on logout and account switch. */
 export function getMailCache(mailAccountId: string): CacheItem<MailBox> {
   let item = mailCaches.get(mailAccountId);
   if (item === undefined) {
-    item = defineCache<MailBox>(`mail:${mailAccountId}`, isMailBox);
+    item = defineStore<Cached<MailBox>>(`${MAIL_CACHE_PREFIX}${mailAccountId}`, EMPTY, parseMailCache);
     mailCaches.set(mailAccountId, item);
   }
   return item;

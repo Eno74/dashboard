@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net"
@@ -14,8 +15,12 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -199,11 +204,15 @@ func TestImapRouteRequiresSession(t *testing.T) {
 	}
 }
 
-// fakeImap is a scripted IMAP server over TLS with three INBOX messages.
+// fakeImap is a scripted IMAP server over TLS with five INBOX messages and their text parts.
 type fakeImap struct {
 	password string
-	mu       sync.Mutex
-	commands []string
+	// failPreviews answers the BODYSTRUCTURE fetch with NO.
+	failPreviews atomic.Bool
+	mu           sync.Mutex
+	commands     []string
+	// served lists the "uid part" body sections the fake sent.
+	served []string
 }
 
 func (f *fakeImap) record(cmd string) {
@@ -216,6 +225,65 @@ func (f *fakeImap) recorded() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.commands...)
+}
+
+func (f *fakeImap) markServed(uid uint32, part string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.served = append(f.served, strconv.FormatUint(uint64(uid), 10)+" "+part)
+}
+
+func (f *fakeImap) servedParts() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.served...)
+}
+
+// fakeImapStructures is the BODYSTRUCTURE of messages 1..5 (UID 11..15).
+var fakeImapStructures = []string{
+	// quoted-printable UTF-8 text/plain
+	`("text" "plain" ("charset" "utf-8") NIL NIL "quoted-printable" 60 2 NIL NIL NIL NIL)`,
+	// base64 EUC-KR text/plain
+	`("text" "plain" ("charset" "euc-kr") NIL NIL "base64" 24 3 NIL NIL NIL NIL)`,
+	// HTML only
+	`("text" "html" ("charset" "utf-8") NIL NIL "7bit" 220 1 NIL NIL NIL NIL)`,
+	// multipart/alternative: the text/plain part 1 wins over the HTML part 2
+	`(("text" "plain" ("charset" "us-ascii") NIL NIL "7bit" 17 1 NIL NIL NIL NIL)("text" "html" ("charset" "us-ascii") NIL NIL "7bit" 17 1 NIL NIL NIL NIL) "alternative" ("boundary" "b1") NIL NIL NIL)`,
+	// attachments only, one of them text/plain
+	`(("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 15 1 NIL ("attachment" ("filename" "notes.txt")) NIL NIL)("application" "pdf" ("name" "a.pdf") NIL NIL "base64" 100 NIL ("attachment" ("filename" "a.pdf")) NIL NIL) "mixed" ("boundary" "b2") NIL NIL NIL)`,
+}
+
+// fakeImapParts maps "uid part" to the raw (transfer-encoded) body part.
+var fakeImapParts = map[string]string{
+	"11 1": "Caf=C3=A9 menu =E2=80=94 soup & bread =\r\ntoday\r\n",
+	// "안녕 메일" in EUC-KR, then a final quantum cut off by the partial fetch
+	"12 1": "vsiz5yC4\r\n3sDP\r\nuN7",
+	"13 1": `<html><head><title>Hidden title</title><style>p{color:red}</style></head><body><script>alert("x")</script><p>Hello&nbsp;<b>wor</b>ld</p><div>Line&amp;two</div><!-- hidden --></body></html>`,
+	"14 1": "Plain part wins\r\n",
+	"14 2": "<p>HTML loses</p>",
+	"15 1": "attached notes",
+}
+
+var fakePeekPattern = regexp.MustCompile(`BODY\.PEEK\[([0-9.]+)\]<0\.4096>`)
+
+// fakeUIDs expands an IMAP UID set such as "11:13,15".
+func fakeUIDs(set string) []uint32 {
+	var uids []uint32
+	for _, r := range strings.Split(set, ",") {
+		lo, hi, isRange := strings.Cut(r, ":")
+		if !isRange {
+			hi = lo
+		}
+		a, errA := strconv.ParseUint(lo, 10, 32)
+		b, errB := strconv.ParseUint(hi, 10, 32)
+		if errA != nil || errB != nil {
+			return nil
+		}
+		for u := min(a, b); u <= max(a, b); u++ {
+			uids = append(uids, uint32(u))
+		}
+	}
+	return uids
 }
 
 // startFakeImap serves the fake on loopback with httptest's certificate (valid for example.com)
@@ -287,14 +355,43 @@ func (f *fakeImap) serve(conn net.Conn) {
 		case "STATUS":
 			write("* STATUS INBOX (UNSEEN 2)", tag+" OK status done")
 		case "EXAMINE":
-			write("* 3 EXISTS", "* 0 RECENT", `* FLAGS (\Seen \Answered)`, "* OK [UIDVALIDITY 7] ok", tag+" OK [READ-ONLY] examined")
+			write("* 5 EXISTS", "* 0 RECENT", `* FLAGS (\Seen \Answered)`, "* OK [UIDVALIDITY 7] ok", tag+" OK [READ-ONLY] examined")
 		case "FETCH":
 			write(
 				`* 1 FETCH (UID 11 FLAGS (\Seen) ENVELOPE ("Mon, 02 Nov 2026 09:00:00 +0900" "Oldest" (("Alice" NIL "alice" "example.com")) NIL NIL NIL NIL NIL NIL NIL))`,
 				`* 2 FETCH (UID 12 FLAGS () ENVELOPE ("Tue, 03 Nov 2026 10:30:00 +0000" "`+subject+`" ((NIL NIL "bob" "example.org")) NIL NIL NIL NIL NIL NIL NIL))`,
 				`* 3 FETCH (UID 13 FLAGS (\Recent) ENVELOPE (NIL "=?ks_c_5601-1987?B?uN7Azw==?=" (("=?UTF-8?Q?Caf=C3=A9?=" NIL "cafe" "example.net")) NIL NIL NIL NIL NIL NIL NIL))`,
+				`* 4 FETCH (UID 14 FLAGS (\Seen) ENVELOPE (NIL "Alternative" NIL NIL NIL NIL NIL NIL NIL NIL))`,
+				`* 5 FETCH (UID 15 FLAGS (\Seen) ENVELOPE (NIL "Attached" NIL NIL NIL NIL NIL NIL NIL NIL))`,
 				tag+" OK fetch done",
 			)
+		case "UID":
+			action, rest, _ := strings.Cut(strings.ToUpper(args), " ")
+			set, items, _ := strings.Cut(rest, " ")
+			if strings.Contains(strings.ToUpper(args), "BODYSTRUCTURE") {
+				if f.failPreviews.Load() {
+					write(tag + " NO no previews")
+					continue
+				}
+				for i, structure := range fakeImapStructures {
+					write(fmt.Sprintf("* %d FETCH (UID %d BODYSTRUCTURE %s)", i+1, i+11, structure))
+				}
+				write(tag + " OK structure done")
+				continue
+			}
+			match := fakePeekPattern.FindStringSubmatch(items)
+			if action != "FETCH" || match == nil {
+				write(tag + " BAD expected partial peek")
+				continue
+			}
+			part := match[1]
+			for _, uid := range fakeUIDs(set) {
+				if raw, ok := fakeImapParts[fmt.Sprintf("%d %s", uid, part)]; ok {
+					f.markServed(uid, part)
+					write(fmt.Sprintf("* %d FETCH (UID %d BODY[%s]<0> {%d}\r\n%s)", uid-10, uid, part, len(raw), raw))
+				}
+			}
+			write(tag + " OK preview done")
 		case "LOGOUT":
 			write("* BYE bye", tag+" OK logged out")
 			return
@@ -318,33 +415,42 @@ func TestImapInboxReadOnlySummary(t *testing.T) {
 	}
 	date := func(s string) *string { return &s }
 	want := []MailMessage{
-		{ID: "13", From: "Café", Subject: "메일", Date: nil, Unread: true},
-		{ID: "12", From: "bob@example.org", Subject: "안녕 메일", Date: date("2026-11-03T10:30:00Z"), Unread: true},
-		{ID: "11", From: "Alice", Subject: "Oldest", Date: date("2026-11-02T09:00:00+09:00"), Unread: false},
+		{ID: "15", Subject: "Attached"},
+		{ID: "14", Subject: "Alternative", Preview: "Plain part wins"},
+		{ID: "13", From: "Café", FromAddress: "cafe@example.net", Subject: "메일", Preview: "Hello world Line&two", Unread: true},
+		{ID: "12", From: "bob@example.org", FromAddress: "bob@example.org", Subject: "안녕 메일", Preview: "안녕 메일", Date: date("2026-11-03T10:30:00Z"), Unread: true},
+		{ID: "11", From: "Alice", FromAddress: "alice@example.com", Subject: "Oldest", Preview: "Café menu — soup & bread today", Date: date("2026-11-02T09:00:00+09:00")},
 	}
 	if len(box.Messages) != len(want) {
 		t.Fatalf("messages = %+v", box.Messages)
 	}
 	for i, got := range box.Messages {
 		w := want[i]
-		if got.ID != w.ID || got.From != w.From || got.Subject != w.Subject || got.Unread != w.Unread || got.URL != "" ||
+		if got.ID != w.ID || got.From != w.From || got.FromAddress != w.FromAddress || got.Subject != w.Subject || got.Preview != w.Preview || got.Unread != w.Unread || got.URL != "" ||
 			(got.Date == nil) != (w.Date == nil) || (got.Date != nil && *got.Date != *w.Date) {
 			t.Errorf("message %d = %+v (date %v), want %+v (date %v)", i, got, got.Date, w, w.Date)
 		}
 	}
 
-	var examined, fetched bool
+	var examined, fetched, structure, peek bool
 	for _, cmd := range fake.recorded() {
 		upper := strings.ToUpper(cmd)
 		switch {
-		case strings.HasPrefix(upper, "SELECT"), strings.Contains(upper, "STORE"):
+		case strings.HasPrefix(upper, "SELECT"), strings.Contains(upper, "STORE"), strings.Contains(upper, "BODY["), strings.Contains(upper, "RFC822"):
 			t.Errorf("state-changing command sent: %q", cmd)
 		case strings.HasPrefix(upper, "EXAMINE INBOX"):
 			examined = true
+		case strings.HasPrefix(upper, "UID FETCH 11:15 ") && strings.Contains(upper, "BODYSTRUCTURE"):
+			structure = true
+		case strings.HasPrefix(upper, "UID FETCH "):
+			peek = true
+			if !strings.Contains(upper, "BODY.PEEK[1]<0.4096>") {
+				t.Errorf("unexpected preview fetch: %q", cmd)
+			}
 		case strings.HasPrefix(upper, "FETCH"):
 			fetched = true
-			if !strings.HasPrefix(upper, "FETCH 1:3 ") || strings.Contains(upper, "BODY") || strings.Contains(upper, "RFC822") {
-				t.Errorf("fetch = %q, want 1:3 with UID/FLAGS/ENVELOPE only", cmd)
+			if !strings.HasPrefix(upper, "FETCH 1:5 ") || strings.Contains(upper, "BODY") {
+				t.Errorf("unexpected envelope fetch: %q", cmd)
 			}
 			for _, item := range []string{"UID", "FLAGS", "ENVELOPE"} {
 				if !strings.Contains(upper, item) {
@@ -353,8 +459,50 @@ func TestImapInboxReadOnlySummary(t *testing.T) {
 			}
 		}
 	}
-	if !examined || !fetched {
-		t.Fatalf("commands = %q, want EXAMINE INBOX and FETCH", fake.recorded())
+	if !examined || !fetched || !structure || !peek {
+		t.Fatalf("expected EXAMINE, envelope/structure FETCH and partial UID FETCH: %q", fake.recorded())
+	}
+	if got := fake.servedParts(); !slices.Equal(got, []string{"11 1", "12 1", "13 1", "14 1"}) {
+		t.Errorf("served %v; expected only the selected non-attachment parts", got)
+	}
+}
+
+func TestImapPreviewFailureKeepsEnvelope(t *testing.T) {
+	fake := startFakeImap(t, "right-pass")
+	fake.failPreviews.Store(true)
+	rec := postImap("application/json", imapBody(t, "example.com", "user@example.com", "right-pass"))
+	expect(t, rec, http.StatusOK)
+	var box MailBox
+	if err := json.Unmarshal(rec.Body.Bytes(), &box); err != nil {
+		t.Fatal(err)
+	}
+	if len(box.Messages) != 5 || box.Messages[0].Subject != "Attached" || len(fake.servedParts()) != 0 {
+		t.Fatal("optional preview failure changed the inbox")
+	}
+	for _, msg := range box.Messages {
+		if msg.Preview != "" {
+			t.Errorf("unexpected preview: %q", msg.Preview)
+		}
+	}
+}
+
+func TestHTMLToText(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"<HEAD>title</HEAD><!-- hidden --><p>One<br/>two &amp; th<b>ree</b></p>", "One two & three"},
+		{"<script>private\nscript</script><div>four</div><style>truncated", "four"},
+		{"five &lt; six<!-- truncated", "five < six"},
+		{`<div title="quoted > value">7 < 8</div><img alt="unfinished`, "7 < 8"},
+	} {
+		if got := mailPreview(htmlToText(tc.input)); got != tc.want {
+			t.Errorf("visible text = %q, want %q", got, tc.want)
+		}
+	}
+}
+
+func TestImapUnknownCharset(t *testing.T) {
+	got := imapPartText([]byte("한\xff글"), imapTextPart{charset: "unknown-charset"})
+	if got != "한글" {
+		t.Errorf("invalid UTF-8 was not dropped: %q", got)
 	}
 }
 
@@ -377,4 +525,19 @@ func TestImapCertificateMustMatchHost(t *testing.T) {
 	// httptest's certificate is for example.com, not this host.
 	rec := postImap("application/json", imapBody(t, "imap.example.net", "user@example.com", "right-pass"))
 	expect(t, rec, http.StatusBadGateway)
+}
+
+func TestMailTextDropsFormatCharacters(t *testing.T) {
+	if got := mailPreview("pay\u202Egpj.exe\u2066 now\u200b!"); got != "paygpj.exe now!" {
+		t.Errorf("preview = %q", got)
+	}
+	rec := httptest.NewRecorder()
+	writeMailBox(rec, MailBox{Messages: []MailMessage{{From: "Bank\u202E", FromAddress: "a\u2067@b.example", Subject: "\u200eHi"}}})
+	var box MailBox
+	if err := json.Unmarshal(rec.Body.Bytes(), &box); err != nil {
+		t.Fatal(err)
+	}
+	if m := box.Messages[0]; m.From != "Bank" || m.FromAddress != "a@b.example" || m.Subject != "Hi" {
+		t.Errorf("message = %+v", m)
+	}
 }

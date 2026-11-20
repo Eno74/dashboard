@@ -4,7 +4,10 @@ import { getMailCache } from './cache.ts';
 import {
   addMailAccount,
   consumeMailConnectResult,
+  groupMailByDate,
+  listMailTime,
   mailAccountsStoreFor,
+  mailDateGroup,
   NAVER_IMAP_HOST,
   readMailPassword,
   removeMailAccount,
@@ -23,7 +26,7 @@ const naver: MailAccount = {
 };
 
 function message(id: string, date: string | null): MailMessage {
-  return { id, from: 'Sender', subject: `subject ${id}`, date, unread: true, url: '' };
+  return { id, from: 'Sender', fromAddress: 'sender@example.com', subject: `subject ${id}`, preview: '', date, unread: true, url: '' };
 }
 
 beforeEach(() => {
@@ -207,6 +210,48 @@ describe('sortedRecentMail', () => {
       ['unlisted', { unread: 1, messages: [message('u1', '2026-11-20T00:00:00Z')] }],
     ]);
     expect(sortedRecentMail([gmail, naver], boxes, 2)).toEqual([]);
+  });
+});
+
+describe('mail date groups', () => {
+  // Wednesday 2026-11-18 10:00 local time; that week starts on Monday 11-16.
+  const now = new Date(2026, 10, 18, 10, 0);
+  const local = (year: number, month: number, day: number, hour = 0, minute = 0) =>
+    new Date(year, month, day, hour, minute).toISOString();
+
+  it('names local days, the Monday week, older mail and missing dates', () => {
+    expect(mailDateGroup(local(2026, 10, 18), now)).toBe('오늘');
+    expect(mailDateGroup(local(2026, 10, 18, 23), now)).toBe('오늘');
+    expect(mailDateGroup(local(2026, 10, 17, 23, 59), now)).toBe('어제');
+    expect(mailDateGroup(local(2026, 10, 17), now)).toBe('어제');
+    expect(mailDateGroup(local(2026, 10, 16), now)).toBe('이번 주');
+    expect(mailDateGroup(local(2026, 10, 15, 23, 59), now)).toBe('이전');
+    expect(mailDateGroup(null, now)).toBe('날짜 없음');
+    expect(mailDateGroup('not a date', now)).toBe('날짜 없음');
+  });
+
+  it('puts Sunday under yesterday on a Monday', () => {
+    const monday = new Date(2026, 10, 16, 9, 0);
+    expect(mailDateGroup(local(2026, 10, 15, 12), monday)).toBe('어제');
+    expect(mailDateGroup(local(2026, 10, 14, 12), monday)).toBe('이전');
+  });
+
+  it('groups runs of newest-first entries in order', () => {
+    const entries = [
+      message('a', local(2026, 10, 18, 9)), message('b', local(2026, 10, 18, 8)), message('c', local(2026, 10, 16, 8)),
+      message('d', local(2025, 0, 1)), message('e', null),
+    ].map((m) => ({ account: gmail, message: m }));
+    expect(groupMailByDate(entries, now).map(({ group, entries: run }) => [group, run.map(({ message: m }) => m.id)]))
+      .toEqual([['오늘', ['a', 'b']], ['이번 주', ['c']], ['이전', ['d']], ['날짜 없음', ['e']]]);
+    expect(groupMailByDate([], now)).toEqual([]);
+  });
+
+  it('shows the time today, month and day this year and the full date before', () => {
+    expect(listMailTime(local(2026, 10, 18, 9, 5), now)).toBe('09:05');
+    expect(listMailTime(local(2026, 10, 17, 21), now)).toBe('11/17');
+    expect(listMailTime(local(2025, 2, 4, 12), now)).toBe('2025.3.4');
+    expect(listMailTime(null, now)).toBe('');
+    expect(listMailTime('not a date', now)).toBe('');
   });
 });
 

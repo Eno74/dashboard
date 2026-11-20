@@ -166,7 +166,7 @@ func TestMicrosoftConnectPKCEAndCookie(t *testing.T) {
 	}
 	for key, want := range map[string]string{
 		"client_id": "ms-cid", "redirect_uri": "https://dash.test/api/mail/microsoft/callback", "response_type": "code",
-		"response_mode": "query", "scope": microsoftMailScope, "prompt": "select_account",
+		"response_mode": "query", "scope": "offline_access https://graph.microsoft.com/Mail.Read", "prompt": "select_account",
 	} {
 		if q.Get(key) != want {
 			t.Fatalf("%s = %q, want %q", key, q.Get(key), want)
@@ -277,12 +277,12 @@ func TestMicrosoftMailBoxMappingAndRotation(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(`{"unreadItemCount":3}`))
 		case "/v1.0/me/mailFolders/inbox/messages":
-			if q.Get("$top") != "20" || q.Get("$orderby") != "receivedDateTime desc" || q.Get("$select") != "id,subject,from,receivedDateTime,isRead,webLink" {
+			if q.Get("$top") != "20" || q.Get("$orderby") != "receivedDateTime desc" || q.Get("$select") != "id,subject,from,receivedDateTime,isRead,webLink,bodyPreview" {
 				http.Error(w, "bad query", 400)
 				return
 			}
 			_, _ = w.Write([]byte(`{"value":[
-				{"id":"m1","subject":"Hello","from":{"emailAddress":{"name":"Alice","address":"alice@example.com"}},"receivedDateTime":"2026-11-20T01:02:03Z","isRead":false,"webLink":"https://outlook.live.com/owa/?ItemID=m1"},
+				{"id":"m1","subject":"Hello","from":{"emailAddress":{"name":"Alice","address":"alice@example.com"}},"receivedDateTime":"2026-11-20T01:02:03Z","isRead":false,"webLink":"https://outlook.live.com/owa/?ItemID=m1","bodyPreview":"Hi team,\r\n\r\nSee   the\tnotes."},
 				{"id":"m2","subject":null,"from":{"emailAddress":{"name":"","address":"bob@example.com"}},"receivedDateTime":"not a date","isRead":true,"webLink":"javascript:alert(1)"}
 			]}`))
 		default:
@@ -304,13 +304,13 @@ func TestMicrosoftMailBoxMappingAndRotation(t *testing.T) {
 			t.Fatalf("box = %+v", box)
 		}
 		a, b := box.Messages[0], box.Messages[1]
-		if a.ID != "m1" || a.From != "Alice" || a.Subject != "Hello" || !a.Unread || a.URL != "https://outlook.live.com/owa/?ItemID=m1" || a.Date == nil {
+		if a.ID != "m1" || a.From != "Alice" || a.FromAddress != "alice@example.com" || a.Subject != "Hello" || a.Preview != "Hi team, See the notes." || !a.Unread || a.URL != "https://outlook.live.com/owa/?ItemID=m1" || a.Date == nil {
 			t.Fatalf("first message = %+v", a)
 		}
 		if when, err := time.Parse(time.RFC3339, *a.Date); err != nil || !when.Equal(time.Date(2026, 11, 20, 1, 2, 3, 0, time.UTC)) {
 			t.Fatal("wrong date")
 		}
-		if b.ID != "m2" || b.From != "bob@example.com" || b.Subject != "" || b.Unread || b.URL != "" || b.Date != nil {
+		if b.ID != "m2" || b.From != "bob@example.com" || b.FromAddress != "bob@example.com" || b.Subject != "" || b.Preview != "" || b.Unread || b.URL != "" || b.Date != nil {
 			t.Fatalf("second message = %+v", b)
 		}
 	}

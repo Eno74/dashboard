@@ -6,6 +6,7 @@ import {
   caches,
   clearAccountCaches,
   DEFAULT_HACKATHON_FILTER,
+  getMailCache,
   getMealsCache,
   getTimetableCache,
   deviceLayoutStore,
@@ -507,6 +508,44 @@ describe('hackathons cache', () => {
       [{ ...hackathon, places: gangnam, targets: ['kid'] }], [{ ...hackathon, places: gangnam, others: [{ id: 'x', source: 'meetup', url: 'https://x' }] }]]) {
       localStorage.setItem(caches.hackathons.key, JSON.stringify({ data: { items, failed: [] }, fetchedAt: 1, error: null }));
       expect(caches.hackathons.get()).toEqual({ data: null, fetchedAt: null, error: null });
+    }
+  });
+});
+
+describe('mail cache', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', memoryStorage());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const current = {
+    id: '1', from: 'Sender', fromAddress: 'sender@example.com', subject: 'hi', preview: 'Hello there',
+    date: '2026-11-20T00:00:00Z', unread: true, url: 'https://mail.google.com/x',
+  };
+
+  it('keeps a stored inbox in the current shape', () => {
+    const item = getMailCache('4f1c2a9e-0000-4000-8000-0000000000a1');
+    const stored = { data: { unread: 1, messages: [current] }, fetchedAt: 1, error: null };
+    localStorage.setItem(item.key, JSON.stringify(stored));
+    expect(item.get()).toEqual(stored);
+  });
+
+  it('reads an inbox cached before the sender address and preview as empty fields', () => {
+    const item = getMailCache('4f1c2a9e-0000-4000-8000-0000000000a2');
+    const { fromAddress: _address, preview: _preview, ...old } = current;
+    const error = { message: 'offline', at: 2 };
+    localStorage.setItem(item.key, JSON.stringify({ data: { unread: 1, messages: [old] }, fetchedAt: 1, error }));
+    expect(item.get()).toEqual({ data: { unread: 1, messages: [{ ...current, fromAddress: '', preview: '' }] }, fetchedAt: 1, error });
+  });
+
+  it('treats a stored inbox of another shape as uncollected', () => {
+    const item = getMailCache('4f1c2a9e-0000-4000-8000-0000000000a3');
+    for (const message of [{ ...current, preview: 3 }, { ...current, fromAddress: null }, { ...current, subject: undefined }, 'mail']) {
+      localStorage.setItem(item.key, JSON.stringify({ data: { unread: 1, messages: [message] }, fetchedAt: 1, error: null }));
+      expect(item.get()).toEqual({ data: null, fetchedAt: null, error: null });
     }
   });
 });

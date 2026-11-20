@@ -1,17 +1,23 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"log"
 	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,7 +30,8 @@ import (
 
 // Read-only IMAP inbox summaries (Naver and any other IMAP server). The browser sends the
 // app password with every request; it lives only in memory while the request is handled.
-// Nothing here may log the host, username, password, envelope data or server responses.
+// Of a body only the first imapPreviewBytes of one text part are read, for the preview.
+// Nothing here may log the host, username, password, envelope data, bodies or server responses.
 
 const maxImapRequestBody = 8 << 10
 
@@ -241,7 +248,8 @@ func validImapCredential(v string, maxBytes int) bool {
 }
 
 // readImapInbox logs in and reads the newest INBOX summaries without changing anything:
-// STATUS before EXAMINE (read-only select), and FETCH of UID, FLAGS and ENVELOPE only,
+// STATUS before EXAMINE (read-only select), FETCH of UID, FLAGS and ENVELOPE, then
+// BODYSTRUCTURE and a BODY.PEEK partial of one text part per message for the preview,
 // so no \Seen flag is ever set.
 func readImapInbox(conn net.Conn, username, password string) (MailBox, error) {
 	// go-message/charset (golang.org/x/text) decodes EUC-KR, ks_c_5601-1987 and other
@@ -281,15 +289,189 @@ func readImapInbox(conn net.Conn, username, password string) (MailBox, error) {
 			return MailBox{}, err
 		}
 		sort.Slice(fetched, func(i, j int) bool { return fetched[i].SeqNum > fetched[j].SeqNum })
+		var uids imap.UIDSet
+		for _, msg := range fetched {
+			if msg.UID != 0 {
+				uids.AddNum(msg.UID)
+			}
+		}
+		previews := imapPreviews(c, uids)
 		for _, msg := range fetched {
 			if msg.UID == 0 || len(box.Messages) == mailMessageLimit {
 				continue
 			}
-			box.Messages = append(box.Messages, imapMessage(msg))
+			m := imapMessage(msg)
+			m.Preview = previews[msg.UID]
+			box.Messages = append(box.Messages, m)
 		}
 	}
 	_ = c.Logout().Wait()
 	return box, nil
+}
+
+// imapPreviewBytes is how much of one body part a preview reads (BODY.PEEK partial fetch).
+const imapPreviewBytes = 4096
+
+// imapTextPart is the body part a message preview is read from.
+type imapTextPart struct {
+	path     []int
+	html     bool
+	encoding string
+	charset  string
+}
+
+// imapPreviews reads the start of each message's text part, keyed by UID. It never fails the
+// request: any FETCH or decode failure only leaves those previews empty. Bodies are read with
+// BODY.PEEK only, so no \Seen flag is set.
+func imapPreviews(c *imapclient.Client, uids imap.UIDSet) map[imap.UID]string {
+	if len(uids) == 0 {
+		return nil
+	}
+	// Keep envelope results even if BODYSTRUCTURE is malformed, and use stable UIDs
+	// so an EXPUNGE between commands cannot switch the messages being previewed.
+	structures, err := c.Fetch(uids, &imap.FetchOptions{BodyStructure: &imap.FetchItemBodyStructure{Extended: true}}).Collect()
+	if err != nil {
+		return nil
+	}
+	parts := make(map[imap.UID]imapTextPart, len(structures))
+	// Messages whose text part has the same path share one UID FETCH.
+	type group struct {
+		path []int
+		uids imap.UIDSet
+	}
+	var groups []group
+	for _, msg := range structures {
+		if msg.UID == 0 || msg.BodyStructure == nil {
+			continue
+		}
+		part, ok := imapPreviewPart(msg.BodyStructure)
+		if !ok {
+			continue
+		}
+		parts[msg.UID] = part
+		i := slices.IndexFunc(groups, func(g group) bool { return slices.Equal(g.path, part.path) })
+		if i < 0 {
+			i = len(groups)
+			groups = append(groups, group{path: part.path})
+		}
+		groups[i].uids.AddNum(msg.UID)
+	}
+	previews := make(map[imap.UID]string, len(parts))
+	for _, g := range groups {
+		section := &imap.FetchItemBodySection{Part: g.path, Peek: true, Partial: &imap.SectionPartial{Size: imapPreviewBytes}}
+		cmd := c.Fetch(g.uids, &imap.FetchOptions{BodySection: []*imap.FetchItemBodySection{section}})
+		for msg := cmd.Next(); msg != nil; msg = cmd.Next() {
+			var uid imap.UID
+			var raw []byte
+			for item := msg.Next(); item != nil; item = msg.Next() {
+				switch item := item.(type) {
+				case imapclient.FetchItemDataUID:
+					uid = item.UID
+				case imapclient.FetchItemDataBodySection:
+					if item.Literal != nil && item.Literal.Size() <= imapPreviewBytes && item.MatchCommand(section) {
+						raw = make([]byte, item.Literal.Size())
+						if _, err := io.ReadFull(item.Literal, raw); err != nil {
+							raw = nil
+						}
+					}
+				}
+			}
+			if part, ok := parts[uid]; ok && raw != nil {
+				previews[uid] = mailPreview(imapPartText(raw, part))
+			}
+		}
+		if err := cmd.Close(); err != nil {
+			for uid := range parts {
+				if g.uids.Contains(uid) {
+					delete(previews, uid)
+				}
+			}
+		}
+	}
+	return previews
+}
+
+// imapPreviewPart picks the first text/plain leaf, else the first text/html leaf, skipping attachments.
+func imapPreviewPart(bs imap.BodyStructure) (imapTextPart, bool) {
+	var selected imapTextPart
+	bs.Walk(func(path []int, part imap.BodyStructure) bool {
+		if selected.path != nil && !selected.html {
+			return false
+		}
+		if d := part.Disposition(); d != nil && strings.EqualFold(d.Value, "attachment") {
+			return false
+		}
+		single, ok := part.(*imap.BodyStructureSinglePart)
+		if !ok {
+			return true
+		}
+		if !strings.EqualFold(single.Type, "text") {
+			return false
+		}
+		isHTML := strings.EqualFold(single.Subtype, "html")
+		if !(isHTML && selected.path == nil) && !strings.EqualFold(single.Subtype, "plain") {
+			return false
+		}
+		selected = imapTextPart{path: slices.Clone(path), html: isHTML, encoding: strings.ToLower(single.Encoding), charset: single.Params["charset"]}
+		return true
+	})
+	return selected, selected.path != nil
+}
+
+// imapPartText decodes the (possibly cut-off) start of a body part into plain text.
+func imapPartText(raw []byte, part imapTextPart) string {
+	body := raw
+	switch part.encoding {
+	case "base64":
+		// Decode returns the bytes from complete quanta even if the last one is cut off.
+		body = make([]byte, base64.StdEncoding.DecodedLen(len(raw)))
+		n, _ := base64.StdEncoding.Decode(body, raw)
+		body = body[:n]
+	case "quoted-printable":
+		// A cut-off or malformed escape ends decoding; what was decoded is kept.
+		body, _ = io.ReadAll(quotedprintable.NewReader(bytes.NewReader(raw)))
+	case "", "7bit", "8bit", "binary":
+	default:
+		return ""
+	}
+	text := charsetText(body, part.charset)
+	if part.html {
+		text = htmlToText(text)
+	}
+	return text
+}
+
+// charsetText converts body from its MIME charset; an unknown charset is read as UTF-8.
+// Invalid UTF-8 (including a character cut off at the end) is dropped.
+func charsetText(body []byte, label string) string {
+	switch label = strings.ToLower(strings.TrimSpace(label)); label {
+	case "", "utf-8", "utf8", "us-ascii":
+	default:
+		if r, err := charset.Reader(label, bytes.NewReader(body)); err == nil {
+			// A cut-off final character ends decoding; what was decoded is kept.
+			body, _ = io.ReadAll(r)
+		}
+	}
+	return strings.ToValidUTF8(string(body), "")
+}
+
+// A '>' within a quoted attribute does not close its tag. Drop unfinished attributes, too.
+const htmlTagEnd = `(?:[^"'<>]|"[^"]*(?:"|\z)|'[^']*(?:'|\z))*(?:>|\z)`
+
+var (
+	// htmlHidden matches content that is never shown: comments, script, style and head,
+	// including one left unterminated by the partial fetch.
+	htmlHidden = regexp.MustCompile(`(?is)<!--.*?(?:-->|\z)|<script\b.*?(?:</script\s*>|\z)|<style\b.*?(?:</style\s*>|\z)|<head\b.*?(?:</head\s*>|\z)`)
+	htmlBreak  = regexp.MustCompile(`(?i)</?(?:address|article|aside|blockquote|br|caption|center|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tbody|td|th|thead|tr|ul)\b` + htmlTagEnd)
+	htmlTag    = regexp.MustCompile(`(?i)(?:</?[a-z][a-z0-9:-]*|<!)` + htmlTagEnd)
+)
+
+// htmlToText reduces an HTML fragment to its visible text for a preview.
+func htmlToText(s string) string {
+	s = htmlHidden.ReplaceAllString(s, " ")
+	s = htmlBreak.ReplaceAllString(s, " ")
+	s = htmlTag.ReplaceAllString(s, "")
+	return html.UnescapeString(s)
 }
 
 func imapMessage(msg *imapclient.FetchMessageBuffer) MailMessage {
@@ -304,8 +486,9 @@ func imapMessage(msg *imapclient.FetchMessageBuffer) MailMessage {
 		m.Date = mailDate(env.Date)
 		if len(env.From) > 0 {
 			from := env.From[0]
+			m.FromAddress = from.Addr()
 			if m.From = strings.TrimSpace(from.Name); m.From == "" {
-				m.From = from.Addr()
+				m.From = m.FromAddress
 			}
 		}
 	}

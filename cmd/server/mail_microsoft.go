@@ -19,11 +19,12 @@ import (
 	"time"
 )
 
-// Microsoft (Outlook/M365) inbox summaries through Microsoft Graph, read-only (Mail.ReadBasic: no bodies or attachments).
+// Microsoft (Outlook/M365) inbox summaries through Microsoft Graph, read-only (Mail.Read). Only
+// summary fields and Graph's short bodyPreview are selected; the body itself is never requested.
 
 const (
 	microsoftOAuthCookieName     = "__Host-dashboard_ms_oauth"
-	microsoftMailScope           = "offline_access https://graph.microsoft.com/Mail.ReadBasic"
+	microsoftMailScope           = "offline_access https://graph.microsoft.com/Mail.Read"
 	microsoftMailNotConfigured   = "microsoft mail not configured"
 	microsoftMailUpstreamError   = "mail upstream error"
 	microsoftCallbackPath        = "/api/mail/microsoft/callback"
@@ -311,6 +312,7 @@ type graphMessage struct {
 	ReceivedDateTime string `json:"receivedDateTime"`
 	IsRead           bool   `json:"isRead"`
 	WebLink          string `json:"webLink"`
+	BodyPreview      string `json:"bodyPreview"`
 }
 
 func (m graphMessage) mail() MailMessage {
@@ -322,7 +324,10 @@ func (m graphMessage) mail() MailMessage {
 	if err != nil {
 		received = time.Time{}
 	}
-	return MailMessage{ID: m.ID, From: from, Subject: m.Subject, Date: mailDate(received), Unread: !m.IsRead, URL: httpsOrEmpty(m.WebLink)}
+	return MailMessage{
+		ID: m.ID, From: from, FromAddress: m.From.EmailAddress.Address, Subject: m.Subject, Preview: mailPreview(m.BodyPreview),
+		Date: mailDate(received), Unread: !m.IsRead, URL: httpsOrEmpty(m.WebLink),
+	}
 }
 
 func (s *server) getMicrosoftMailBox(w http.ResponseWriter, r *http.Request, uid int64) {
@@ -351,7 +356,7 @@ func (s *server) getMicrosoftMailBox(w http.ResponseWriter, r *http.Request, uid
 	}
 	if err := s.microsoftGraphGet(r.Context(), uid, token, "/v1.0/me/mailFolders/inbox/messages", url.Values{
 		"$top":     {strconv.Itoa(mailMessageLimit)},
-		"$select":  {"id,subject,from,receivedDateTime,isRead,webLink"},
+		"$select":  {"id,subject,from,receivedDateTime,isRead,webLink,bodyPreview"},
 		"$orderby": {"receivedDateTime desc"},
 	}, &list); err != nil {
 		http.Error(w, microsoftMailUpstreamError, http.StatusBadGateway)

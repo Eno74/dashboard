@@ -327,7 +327,10 @@ describe('refreshMail', () => {
   };
   const box = {
     unread: 1,
-    messages: [{ id: 'm1', from: 'Sender', subject: 'hi', date: '2026-11-20T00:00:00Z', unread: true, url: 'https://mail.google.com/x' }],
+    messages: [{
+      id: 'm1', from: 'Sender', fromAddress: 'sender@example.com', subject: 'hi', preview: 'Hello there',
+      date: '2026-11-20T00:00:00Z', unread: true, url: 'https://mail.google.com/x',
+    }],
   };
 
   it('refreshes each mail account on its own and fails an account without a stored password', async () => {

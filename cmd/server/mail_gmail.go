@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"log"
 	"mime"
@@ -22,11 +23,13 @@ import (
 	"time"
 )
 
-// Gmail inbox summaries through a mail-only Google grant (gmail.metadata: headers and labels, no bodies).
+// Gmail inbox summaries through a read-only Google grant (gmail.readonly). Only headers, labels
+// and Gmail's short snippet are requested (format=metadata); the body itself is never fetched.
+// Grants made earlier with gmail.metadata keep working; Gmail sends no snippet then.
 // Any Google account may be connected, independent of the login account and DASHBOARD_ALLOWED_EMAILS.
 
 const (
-	gmailMailScope       = "https://www.googleapis.com/auth/gmail.metadata"
+	gmailReadonlyScope   = "https://www.googleapis.com/auth/gmail.readonly"
 	gmailOAuthCookieName = "__Host-dashboard_gmail_oauth"
 	gmailCallbackPath    = "/api/mail/gmail/callback"
 	defaultGmailBaseURL  = "https://gmail.googleapis.com/gmail/v1"
@@ -165,7 +168,7 @@ func (s *server) connectGmailMail(w http.ResponseWriter, r *http.Request, _ int6
 	q := u.Query()
 	for key, value := range map[string]string{
 		"client_id": s.auth.clientID, "redirect_uri": redirectURI,
-		"response_type": "code", "scope": "openid email " + gmailMailScope,
+		"response_type": "code", "scope": "openid email " + gmailReadonlyScope,
 		"access_type": "offline", "prompt": "select_account consent", "state": state,
 		"code_challenge": base64.RawURLEncoding.EncodeToString(challenge[:]), "code_challenge_method": "S256",
 	} {
@@ -223,7 +226,7 @@ func (s *server) gmailMailCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	granted := false
 	for _, scope := range strings.Fields(tok.Scope) {
-		if scope == gmailMailScope {
+		if scope == gmailReadonlyScope {
 			granted = true
 			break
 		}
@@ -376,6 +379,7 @@ type gmailMessage struct {
 	ID           string   `json:"id"`
 	LabelIDs     []string `json:"labelIds"`
 	InternalDate string   `json:"internalDate"`
+	Snippet      string   `json:"snippet"`
 	Payload      struct {
 		Headers []struct {
 			Name  string `json:"name"`
@@ -526,12 +530,12 @@ func (s *server) gmailGet(ctx context.Context, k gmailKey, token, endpoint strin
 }
 
 func gmailToMail(id, email string, m gmailMessage) MailMessage {
-	var from, subject string
+	var from, fromAddress, subject string
 	for _, h := range m.Payload.Headers {
 		switch strings.ToLower(h.Name) {
 		case "from":
 			if from == "" {
-				from = gmailSender(h.Value)
+				from, fromAddress = gmailSender(h.Value)
 			}
 		case "subject":
 			if subject == "" {
@@ -550,25 +554,29 @@ func gmailToMail(id, email string, m gmailMessage) MailMessage {
 			break
 		}
 	}
+	// Gmail's snippet is HTML-escaped plain text; a gmail.metadata grant sends none.
 	return MailMessage{
-		ID:      id,
-		From:    from,
-		Subject: subject,
-		Date:    mailDate(received),
-		Unread:  unread,
-		URL:     httpsOrEmpty("https://mail.google.com/mail/?authuser=" + url.QueryEscape(email) + "#all/" + id),
+		ID:          id,
+		From:        from,
+		FromAddress: fromAddress,
+		Subject:     subject,
+		Preview:     mailPreview(html.UnescapeString(m.Snippet)),
+		Date:        mailDate(received),
+		Unread:      unread,
+		URL:         httpsOrEmpty("https://mail.google.com/mail/?authuser=" + url.QueryEscape(email) + "#all/" + id),
 	}
 }
 
-// gmailSender returns the display name of a From header, else its address, else the raw value.
-func gmailSender(raw string) string {
+// gmailSender returns the display name of a From header (else its address, else the raw
+// value) and the parsed address ("" when the header does not parse).
+func gmailSender(raw string) (string, string) {
 	if addr, err := mail.ParseAddress(raw); err == nil {
 		if addr.Name != "" {
-			return addr.Name
+			return addr.Name, addr.Address
 		}
-		return addr.Address
+		return addr.Address, addr.Address
 	}
-	return strings.TrimSpace(gmailDecode(raw))
+	return strings.TrimSpace(gmailDecode(raw)), ""
 }
 
 func gmailDecode(raw string) string {

@@ -60,7 +60,7 @@ func (f *fakeGoogle) token(w http.ResponseWriter, r *http.Request) {
 func gmailTestServer(t *testing.T, f *fakeGoogle) (*server, http.Handler, int64) {
 	t.Helper()
 	if f.codeScope == "" {
-		f.codeScope = "openid email " + gmailMailScope
+		f.codeScope = "openid email " + gmailReadonlyScope
 	}
 	if f.userinfo.Load() == nil {
 		f.userinfo.Store(`{"sub":"1234567890","email":"school@example.edu","email_verified":true}`)
@@ -187,7 +187,7 @@ func TestGmailConnectPKCEAndCookie(t *testing.T) {
 	}
 	for key, want := range map[string]string{
 		"client_id": "cid", "redirect_uri": gmailTestRedirect, "response_type": "code",
-		"scope": "openid email " + gmailMailScope, "access_type": "offline", "prompt": "select_account consent",
+		"scope": "openid email https://www.googleapis.com/auth/gmail.readonly", "access_type": "offline", "prompt": "select_account consent",
 	} {
 		if q.Get(key) != want {
 			t.Fatalf("%s = %q, want %q", key, q.Get(key), want)
@@ -249,6 +249,8 @@ func TestGmailCallbackFailures(t *testing.T) {
 func TestGmailCallbackRejectsBadGrants(t *testing.T) {
 	for name, f := range map[string]*fakeGoogle{
 		"missing gmail scope": {codeScope: "openid email " + calendarScope},
+		// The old metadata-only scope is no longer enough for a new connection.
+		"metadata scope only": {codeScope: "openid email https://www.googleapis.com/auth/gmail.metadata"},
 		"unverified email":    {},
 		"non-numeric sub":     {},
 	} {
@@ -340,7 +342,7 @@ func TestGmailInboxSuccess(t *testing.T) {
 				http.Error(w, "metadata query mismatch", 400)
 				return
 			}
-			_, _ = w.Write([]byte(`{"id":"aaa1","labelIds":["INBOX","UNREAD"],"internalDate":"1700000000000","payload":{"headers":[{"name":"From","value":"Kim <kim@example.com>"},{"name":"Subject","value":"Hello"}]}}`))
+			_, _ = w.Write([]byte(`{"id":"aaa1","labelIds":["INBOX","UNREAD"],"internalDate":"1700000000000","snippet":"Tom &amp; Jerry&#39;s   \n plan &lt;b&gt;","payload":{"headers":[{"name":"From","value":"Kim <kim@example.com>"},{"name":"Subject","value":"Hello"}]}}`))
 		case "/users/me/messages/bbb2":
 			_, _ = w.Write([]byte(`{"id":"bbb2","labelIds":["INBOX"],"payload":{"headers":[{"name":"From","value":"lee@example.com"},{"name":"Subject","value":"=?UTF-8?B?7JWI64WV?="}]}}`))
 		default:
@@ -359,13 +361,14 @@ func TestGmailInboxSuccess(t *testing.T) {
 		t.Fatalf("box = %+v", box)
 	}
 	a, b := box.Messages[0], box.Messages[1]
-	if a.ID != "aaa1" || a.From != "Kim" || a.Subject != "Hello" || !a.Unread || a.Date == nil || *a.Date != "2023-11-14T22:13:20Z" {
+	if a.ID != "aaa1" || a.From != "Kim" || a.FromAddress != "kim@example.com" || a.Subject != "Hello" || a.Preview != "Tom & Jerry's plan <b>" || !a.Unread || a.Date == nil || *a.Date != "2023-11-14T22:13:20Z" {
 		t.Fatalf("first = %+v", a)
 	}
 	if a.URL != "https://mail.google.com/mail/?authuser=a%2Bb%40example.com#all/aaa1" {
 		t.Fatalf("url = %q", a.URL)
 	}
-	if b.ID != "bbb2" || b.From != "lee@example.com" || b.Subject != "안녕" || b.Unread || b.Date != nil {
+	// No snippet (a gmail.metadata grant) reads as an empty preview.
+	if b.ID != "bbb2" || b.From != "lee@example.com" || b.FromAddress != "lee@example.com" || b.Subject != "안녕" || b.Preview != "" || b.Unread || b.Date != nil {
 		t.Fatalf("second = %+v", b)
 	}
 	expect(t, do(h, http.MethodGet, "/api/mail/gmail/42/inbox", ""), http.StatusOK)

@@ -415,6 +415,49 @@ export function sortedRecentMail(
   return merged.slice(0, Math.max(0, limit)).map(({ account, message }) => ({ account, message }));
 }
 
+export type MailDateGroup = '오늘' | '어제' | '이번 주' | '이전' | '날짜 없음';
+
+/** Local midnight `days` days after the day of `at`. */
+function localDayStart(at: Date, days = 0): number {
+  return new Date(at.getFullYear(), at.getMonth(), at.getDate() + days).getTime();
+}
+
+/** Inbox heading of a receive time in browser local time. Weeks start on Monday; a time after now counts as today. */
+export function mailDateGroup(date: string | null, now: Date): MailDateGroup {
+  const at = date === null ? Number.NaN : Date.parse(date);
+  if (Number.isNaN(at)) return '날짜 없음';
+  if (at >= localDayStart(now)) return '오늘';
+  if (at >= localDayStart(now, -1)) return '어제';
+  if (at >= localDayStart(now, -((now.getDay() + 6) % 7))) return '이번 주';
+  return '이전';
+}
+
+/** Runs of entries under one heading; `entries` come newest first, as from sortedRecentMail. */
+export function groupMailByDate<T extends { message: MailMessage }>(
+  entries: readonly T[],
+  now: Date,
+): { group: MailDateGroup; entries: T[] }[] {
+  const groups: { group: MailDateGroup; entries: T[] }[] = [];
+  for (const entry of entries) {
+    const group = mailDateGroup(entry.message.date, now);
+    const last = groups.at(-1);
+    if (last?.group === group) last.entries.push(entry);
+    else groups.push({ group, entries: [entry] });
+  }
+  return groups;
+}
+
+/** Message list time: HH:MM today, M/D this year, yyyy.M.D before; '' without a date. */
+export function listMailTime(date: string | null, now: Date): string {
+  const at = date === null ? null : new Date(date);
+  if (at === null || Number.isNaN(at.getTime())) return '';
+  if (mailDateGroup(date, now) === '오늘') {
+    return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  }
+  const day = `${at.getMonth() + 1}/${at.getDate()}`;
+  return at.getFullYear() === now.getFullYear() ? day : `${at.getFullYear()}.${at.getMonth() + 1}.${at.getDate()}`;
+}
+
 export interface MailConnectResult {
   result: 'ok' | 'denied' | 'failed';
   provider: 'gmail' | 'microsoft';

@@ -851,11 +851,12 @@ export const GMAIL_CONNECT_URL = '/api/mail/gmail/connect';
 export const GMAIL_ID_PATTERN = /^[0-9]{1,64}$/;
 
 function isMailMessage(v: unknown): v is MailMessage {
-  return isRecord(v) && typeof v.id === 'string' && typeof v.from === 'string' && typeof v.subject === 'string' &&
-    (v.date === null || typeof v.date === 'string') && typeof v.unread === 'boolean' && typeof v.url === 'string';
+  return isRecord(v) && typeof v.id === 'string' && typeof v.from === 'string' && typeof v.fromAddress === 'string' &&
+    typeof v.subject === 'string' && typeof v.preview === 'string' && (v.date === null || typeof v.date === 'string') &&
+    typeof v.unread === 'boolean' && typeof v.url === 'string' && (v.url === '' || v.url.startsWith('https://'));
 }
 
-/** Also guards the stored mail caches. */
+/** Also guards the stored mail caches, after `getMailCache` fills fields older caches lack. */
 export function isMailBox(v: unknown): v is MailBox {
   return isRecord(v) &&
     (v.unread === null || (typeof v.unread === 'number' && Number.isInteger(v.unread) && v.unread >= 0)) &&
@@ -866,8 +867,8 @@ export function isMailBox(v: unknown): v is MailBox {
 function toMailBox({ unread, messages }: MailBox): MailBox {
   return {
     unread,
-    messages: messages.map(({ id, from, subject, date, unread: isUnread, url }) =>
-      ({ id, from, subject, date, unread: isUnread, url: url.startsWith('https://') ? url : '' })),
+    messages: messages.map(({ id, from, fromAddress, subject, preview, date, unread: isUnread, url }) =>
+      ({ id, from, fromAddress, subject, preview, date, unread: isUnread, url: url.startsWith('https://') ? url : '' })),
   };
 }
 

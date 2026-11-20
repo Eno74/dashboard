@@ -1,7 +1,7 @@
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { type Cached, getMailCache } from '../lib/cache.ts';
-import { mailAccountsStoreFor, sortedRecentMail } from '../lib/mailAccounts.ts';
+import { mailAccountsStoreFor, MAIL_PROVIDER_NAMES, sortedRecentMail } from '../lib/mailAccounts.ts';
 import type { MailAccount, MailBox } from '../lib/model.ts';
 import { diveIntoWidget } from '../lib/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
@@ -37,18 +37,23 @@ export function useMailCaches(accounts: readonly MailAccount[]): ReadonlyMap<str
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 
-/** Time of day for today's mail, month and day before that. */
+/** Messages the widget shows: the newest of the chosen folder. */
+const WIDGET_MESSAGES = 2;
+/** One color per account, by list position, like the account dots of phone mail widgets. */
+const ACCOUNT_COLORS = ['#5b8cff', '#8bc34a', '#3fd8c4', '#e8a0a0', '#f2b84b', '#b38cff'];
+
+/** '오후 8:03' for today's mail, month and day before that. */
 function shortMailTime(date: string | null, now: Date): string {
   if (date === null) return '';
   const at = new Date(date);
   if (Number.isNaN(at.getTime())) return '';
   if (at.toDateString() === now.toDateString()) {
-    return at.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+    return at.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
   }
   return at.toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' });
 }
 
-export function MailWidget({ headerActionsTarget }: WidgetProps) {
+export function MailWidget({ instance, onConfigChange, headerActionsTarget }: WidgetProps) {
   const { account } = useActiveAccount();
   const diving = useRef<AbortController | null>(null);
   useEffect(() => () => diving.current?.abort(), []);
@@ -79,12 +84,21 @@ export function MailWidget({ headerActionsTarget }: WidgetProps) {
       {headerActionsTarget ? createPortal(openButton, headerActionsTarget) : openButton}
       {account === null
         ? <p className="mail-widget-note">로그인하면 이 브라우저에 추가한 메일 계정을 볼 수 있습니다.</p>
-        : <MailSummary accountId={account.id} onOpen={(event) => open(event, true)} />}
+        : <MailSummary accountId={account.id} folder={typeof instance.config.folder === 'string' ? instance.config.folder : 'all'}
+          onFolder={(folder) => onConfigChange({ ...instance.config, folder })} onOpen={(event) => open(event, true)} />}
     </div>
   );
 }
 
-function MailSummary({ accountId, onOpen }: { accountId: number; onOpen: (event: MouseEvent<HTMLElement>) => void }) {
+interface MailSummaryProps {
+  accountId: number;
+  /** 'all' or a mail account id (`instance.config.folder`, kept per widget on this device). */
+  folder: string;
+  onFolder: (folder: string) => void;
+  onOpen: (event: MouseEvent<HTMLElement>) => void;
+}
+
+function MailSummary({ accountId, folder, onFolder, onOpen }: MailSummaryProps) {
   const accounts = useStore(mailAccountsStoreFor(accountId));
   const caches = useMailCaches(accounts);
 
@@ -94,8 +108,11 @@ function MailSummary({ accountId, onOpen }: { accountId: number; onOpen: (event:
     return stop;
   }, []);
 
-  const boxes = useMemo(() => new Map(accounts.map((mail) => [mail.id, caches.get(mail.id)?.data ?? null])), [accounts, caches]);
-  const recent = useMemo(() => sortedRecentMail(accounts, boxes, 2), [accounts, boxes]);
+  // A deleted account falls back to all accounts.
+  const selectedIndex = accounts.findIndex((mail) => mail.id === folder);
+  const shown = useMemo(() => (selectedIndex < 0 ? accounts : [accounts[selectedIndex] as MailAccount]), [accounts, selectedIndex]);
+  const boxes = useMemo(() => new Map(shown.map((mail) => [mail.id, caches.get(mail.id)?.data ?? null])), [shown, caches]);
+  const recent = useMemo(() => sortedRecentMail(shown, boxes, WIDGET_MESSAGES), [shown, boxes]);
 
   if (accounts.length === 0) {
     return (
@@ -106,12 +123,20 @@ function MailSummary({ accountId, onOpen }: { accountId: number; onOpen: (event:
     );
   }
 
-  const fetched = accounts.filter((mail) => boxes.get(mail.id) != null);
+  // Arrows step through 모든 계정 → each account → 모든 계정.
+  function step(by: number) {
+    const next = (selectedIndex + 1 + by + accounts.length + 1) % (accounts.length + 1) - 1;
+    onFolder(next < 0 ? 'all' : (accounts[next] as MailAccount).id);
+  }
+
+  const selected = selectedIndex < 0 ? null : (accounts[selectedIndex] as MailAccount);
+  const folderName = selected === null ? '모든 계정' : selected.label;
+  const fetched = shown.filter((mail) => boxes.get(mail.id) != null);
   const unread = fetched.reduce((sum, mail) => sum + (boxes.get(mail.id)?.unread ?? 0), 0);
   const reportsUnread = fetched.some((mail) => boxes.get(mail.id)?.unread != null);
-  const failed = accounts.find((mail) => caches.get(mail.id)?.error != null);
+  const failed = shown.find((mail) => caches.get(mail.id)?.error != null);
   const failedError = failed === undefined ? null : caches.get(failed.id)?.error ?? null;
-  const untouched = accounts.every((mail) => {
+  const untouched = shown.every((mail) => {
     const cached = caches.get(mail.id);
     return cached === undefined || (cached.data === null && cached.error === null);
   });
@@ -119,37 +144,52 @@ function MailSummary({ accountId, onOpen }: { accountId: number; onOpen: (event:
 
   return (
     <>
-      {reportsUnread && (
-        <p className="mail-widget-unread">
-          <span className="mail-widget-unread-count">{unread}</span> 안 읽은 메일
-        </p>
-      )}
+      <div className="mail-widget-bar">
+        <button type="button" className="mail-widget-step" aria-label="이전 계정" onClick={() => step(-1)}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+        </button>
+        <span className="mail-widget-folder" title={selected === null ? undefined : `${MAIL_PROVIDER_NAMES[selected.provider]} · ${selected.label}`}>
+          {folderName}
+        </span>
+        <button type="button" className="mail-widget-step" aria-label="다음 계정" onClick={() => step(1)}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+        </button>
+        {reportsUnread && unread > 0 && (
+          <span className="mail-widget-unread-count" title="안 읽은 메일"><span className="sr-only">안 읽은 메일 </span>{unread}</span>
+        )}
+        <button type="button" className="mail-widget-step mail-widget-refresh" aria-label="새로 고침"
+          onClick={() => void requestRefresh('mail', selected === null ? {} : { mailAccountId: selected.id })}>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" />
+          </svg>
+        </button>
+      </div>
       {failed !== undefined && failedError !== null && (
-        <p className="cache-error" role="status">
-          일부 계정을 가져오지 못했습니다. {failed.label}: {failedError.message}
-        </p>
+        <p className="cache-error" role="status">{failed.label}: {failedError.message}</p>
       )}
-      {untouched && <p>아직 자료를 가져오지 않았습니다.</p>}
+      {untouched && <p className="mail-widget-note">아직 자료를 가져오지 않았습니다.</p>}
       {!untouched && fetched.length > 0 && recent.length === 0 && <p className="mail-widget-note">받은 메일이 없습니다.</p>}
       <ul className="mail-widget-list">
         {recent.map(({ account: mail, message }) => {
           const subject = message.subject === '' ? '(제목 없음)' : message.subject;
+          const color = ACCOUNT_COLORS[accounts.indexOf(mail) % ACCOUNT_COLORS.length];
           const content = (
             <>
-              <span className={`mail-widget-dot${message.unread ? ' mail-widget-dot-unread' : ''}`}>
-                {message.unread && <span className="sr-only">안 읽음</span>}
+              <span className="mail-widget-dot" style={{ background: color }} title={mail.label}>
+                <span className="sr-only">{mail.label}</span>
               </span>
               <span className="mail-widget-from">{message.from}</span>
               <span className="mail-widget-time">{shortMailTime(message.date, now)}</span>
-              <span className="mail-widget-subject">{subject}</span>
-              <span className="mail-widget-account">{mail.label}</span>
+              <span className="mail-widget-subject">{message.unread && <span className="sr-only">안 읽음 </span>}{subject}</span>
+              {message.preview !== '' && <span className="mail-widget-preview">{message.preview}</span>}
             </>
           );
+          const className = `mail-widget-row${message.unread ? ' mail-widget-row-unread' : ''}`;
           return (
             <li key={`${mail.id}:${message.id}`}>
               {message.url !== ''
-                ? <a className="mail-widget-row" href={message.url} target="_blank" rel="noopener noreferrer" title={subject}>{content}</a>
-                : <div className="mail-widget-row" title={subject}>{content}</div>}
+                ? <a className={className} href={message.url} target="_blank" rel="noopener noreferrer" title={subject}>{content}</a>
+                : <div className={className} title={subject}>{content}</div>}
             </li>
           );
         })}
