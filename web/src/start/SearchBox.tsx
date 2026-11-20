@@ -1,4 +1,4 @@
-import { type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { type CSSProperties, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { searchUrl } from '../lib/search.ts';
 import { DASHBOARD_HASH } from '../lib/route.ts';
 import { getSearchSuggestions } from '../lib/api.ts';
@@ -45,6 +45,28 @@ export function SearchBox({ focusOnMount = false }: { focusOnMount?: boolean }) 
   // Answers for an older query are not shown once the text has changed.
   const list = suggestions.query === typed && typed.trim() !== '' ? suggestions.list : [];
   const shown = open && list.length > 0 && expansion === null && !returning;
+  const listRef = useRef<HTMLDivElement>(null);
+
+  // The start screen clips overflow, so the list keeps to the room left under the bar.
+  useLayoutEffect(() => {
+    const panel = listRef.current;
+    const bar = form.current;
+    if (!shown || !panel || !bar) return;
+    // Measured from the bar: the panel itself is mid entrance animation. 8px gap, 16px margin.
+    const room = window.innerHeight - bar.getBoundingClientRect().bottom - 8 - 16;
+    panel.style.maxHeight = `${Math.max(room, 120)}px`;
+  }, [shown]);
+  useLayoutEffect(() => {
+    // scrollIntoView would also scroll the overflow-clipped start screen, so only the list moves.
+    const panel = listRef.current;
+    const option = panel?.children[active];
+    if (!panel || !(option instanceof HTMLElement)) return;
+    // offsetTop and scrollTop share the panel's padding edge; 8px keeps its inner padding in view.
+    const top = option.offsetTop - 8;
+    const bottom = option.offsetTop + option.offsetHeight + 8;
+    if (top < panel.scrollTop) panel.scrollTop = Math.max(0, top);
+    else if (bottom > panel.scrollTop + panel.clientHeight) panel.scrollTop = bottom - panel.clientHeight;
+  }, [active]);
 
   function highlight(index: number) {
     setActive(index);
@@ -171,7 +193,7 @@ export function SearchBox({ focusOnMount = false }: { focusOnMount?: boolean }) 
         }}
       />
       <button type="submit" aria-label="Google 검색">↗</button>
-      <div className="search-suggestions" id={listId} role="listbox" aria-label="추천 검색어" hidden={!shown}>
+      <div ref={listRef} className="search-suggestions" id={listId} role="listbox" aria-label="추천 검색어" hidden={!shown}>
         {shown && list.map((suggestion, index) => (
           // biome-ignore lint/a11y/useKeyWithClickEvents: the combobox input drives the list from the keyboard
           <div
@@ -184,7 +206,11 @@ export function SearchBox({ focusOnMount = false }: { focusOnMount?: boolean }) 
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => search(suggestion)}
           >
-            {suggestion}
+            <svg className="search-suggestion-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.5" />
+              <path d="m10.5 10.5 3 3" />
+            </svg>
+            <SuggestionText suggestion={suggestion} typed={typed.trim()} />
           </div>
         ))}
       </div>
@@ -197,5 +223,16 @@ export function SearchBox({ focusOnMount = false }: { focusOnMount?: boolean }) 
       />
     )}
     </>
+  );
+}
+
+/** Like Google: the typed part stays quiet and the completion stands out. */
+function SuggestionText({ suggestion, typed }: { suggestion: string; typed: string }) {
+  const typedPart = suggestion.toLocaleLowerCase().startsWith(typed.toLocaleLowerCase()) ? typed.length : 0;
+  return (
+    <span className="search-suggestion-text">
+      {typedPart > 0 && <span className="search-suggestion-typed">{suggestion.slice(0, typedPart)}</span>}
+      {suggestion.slice(typedPart)}
+    </span>
   );
 }
