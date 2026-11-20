@@ -144,10 +144,23 @@ CREATE TABLE IF NOT EXISTS contest_seen (
   end_changed_at INTEGER
 ) STRICT;
 
--- Microsoft Graph (Mail.Read) grant of an account, for the mail widget.
+-- Microsoft Graph (Mail.ReadBasic) grant of an account, for the mail widget.
 -- refresh_token: AES-256-GCM nonce(12) || ciphertext, AAD 'microsoft_tokens:<user_id>'. Replaced whenever Microsoft rotates it.
 CREATE TABLE IF NOT EXISTS microsoft_tokens (
   user_id       INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
   refresh_token BLOB    NOT NULL,
   updated_at    INTEGER NOT NULL
+) STRICT;
+
+-- Gmail mailboxes (gmail.metadata grant) an account connected for the mail widget; any Google account,
+-- not only the login one. google_sub: that Google account's id. At most 5 per user.
+-- refresh_token: AES-256-GCM nonce(12) || ciphertext, AAD 'gmail_tokens:<user_id>:<google_sub>'.
+CREATE TABLE IF NOT EXISTS gmail_tokens (
+  user_id       INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  google_sub    TEXT    NOT NULL,
+  email         TEXT    NOT NULL,
+  refresh_token BLOB    NOT NULL,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL,
+  PRIMARY KEY (user_id, google_sub)
 ) STRICT;

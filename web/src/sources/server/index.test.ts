@@ -319,7 +319,9 @@ describe('refreshContestMarks', () => {
 });
 
 describe('refreshMail', () => {
-  const gmail: MailAccount = { id: '11111111-1111-4111-8111-111111111111', provider: 'gmail', label: 'Gmail', host: '', username: '' };
+  const gmail: MailAccount = {
+    id: '11111111-1111-4111-8111-111111111111', provider: 'gmail', label: 'Gmail', host: '', username: '1234567890',
+  };
   const imap: MailAccount = {
     id: '22222222-2222-4222-8222-222222222222', provider: 'imap', label: 'work', host: 'imap.example.com', username: 'me',
   };
@@ -337,7 +339,7 @@ describe('refreshMail', () => {
 
     expect(getMailCache(gmail.id).get().data).toEqual(box);
     expect(getMailCache(imap.id).get().error?.message).toBe(MAIL_PASSWORD_MISSING);
-    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual(['/api/mail/gmail']);
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual(['/api/mail/gmail/1234567890/inbox']);
   });
 
   it('refreshes only the requested mail account', async () => {
@@ -351,9 +353,9 @@ describe('refreshMail', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
-  it('maps a 403 to the reconnect message', async () => {
+  it.each([403, 404])('maps a %i to the reconnect message', async (status) => {
     mailAccountsStoreFor(1).set([gmail]);
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('upstream detail', { status: 403 })));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('upstream detail', { status })));
 
     expect(await refreshMail()).toBe(false);
 

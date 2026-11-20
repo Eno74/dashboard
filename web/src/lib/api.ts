@@ -21,6 +21,7 @@ import type {
   HackathonList,
   HackathonPlace,
   HackathonSource,
+  GmailAccount,
   ImapMailRequest,
   Link,
   MailBox,
@@ -842,8 +843,12 @@ export const MICROSOFT_MAIL_NOT_CONFIGURED = '서버에 Microsoft 메일 연동�
 const MAIL_REQUEST_INVALID = '메일 서버 주소나 계정 정보가 올바르지 않습니다.';
 const MAIL_TOO_MANY_REQUESTS = '메일 조회 요청이 너무 많습니다. 잠시 후 다시 시도하세요.';
 
-/** Starts the Microsoft consent; the server redirects back to `/?mail=...#/mail`. */
+/** Starts the Microsoft consent; the server redirects back to `/?mail=...&provider=microsoft#/mail`. */
 export const MICROSOFT_MAIL_CONNECT_URL = '/api/mail/microsoft/connect';
+/** Starts the Gmail-only Google consent; the server redirects back to `/?mail=...&provider=gmail#/mail`. */
+export const GMAIL_CONNECT_URL = '/api/mail/gmail/connect';
+/** `GmailAccount.id`: the Google account id (`sub`). */
+export const GMAIL_ID_PATTERN = /^[0-9]{1,64}$/;
 
 function isMailMessage(v: unknown): v is MailMessage {
   return isRecord(v) && typeof v.id === 'string' && typeof v.from === 'string' && typeof v.subject === 'string' &&
@@ -881,9 +886,28 @@ async function readMailBox(path: string, init: RequestInit, errors: Readonly<Rec
   return toMailBox(body);
 }
 
-/** GET /api/mail/gmail: the login Google account's inbox. 403 when Gmail access was not granted. */
-export function getGmailBox(): Promise<MailBox> {
-  return readMailBox('/api/mail/gmail', { headers: JSON_HEADERS }, { 403: MAIL_NOT_CONNECTED });
+function isGmailAccount(v: unknown): v is GmailAccount {
+  return isRecord(v) && typeof v.id === 'string' && GMAIL_ID_PATTERN.test(v.id) && typeof v.email === 'string';
+}
+
+/** GET /api/mail/gmail: the Gmail accounts connected to this dashboard account, in connection order. */
+export async function getGmailAccounts(): Promise<GmailAccount[]> {
+  const response = await request('/api/mail/gmail', { headers: JSON_HEADERS });
+  const body = await readJson(response);
+  if (!Array.isArray(body) || !body.every(isGmailAccount)) throw new Error(BAD_SHAPE);
+  return body.map(({ id, email }) => ({ id, email }));
+}
+
+/** GET /api/mail/gmail/{id}/inbox: 403 when the consent is gone, 404 when the server no longer has this Gmail. */
+export function getGmailInbox(id: string): Promise<MailBox> {
+  return readMailBox(`/api/mail/gmail/${encodeURIComponent(id)}/inbox`, { headers: JSON_HEADERS },
+    { 403: MAIL_NOT_CONNECTED, 404: MAIL_NOT_CONNECTED });
+}
+
+/** DELETE /api/mail/gmail/{id} removes that Gmail token. Resolves only on a 204. */
+export async function disconnectGmail(id: string): Promise<void> {
+  const response = await request(`/api/mail/gmail/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (response.status !== 204) throw new Error(BAD_SHAPE);
 }
 
 /** GET /api/mail/microsoft: 403 when no Microsoft account is connected, 503 when the server lacks the app. */

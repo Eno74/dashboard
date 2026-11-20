@@ -78,7 +78,7 @@ func TestLoginPKCEAndCookie(t *testing.T) {
 	assertAuthCookie(t, cookie, 600)
 	for key, want := range map[string]string{
 		"client_id": "cid", "redirect_uri": "https://dash.test/api/auth/callback", "response_type": "code",
-		"scope": "openid email " + calendarScope + " " + gmailScope, "access_type": "offline", "prompt": "select_account consent", "code_challenge_method": "S256",
+		"scope": "openid email " + calendarScope, "access_type": "offline", "prompt": "select_account consent", "code_challenge_method": "S256",
 	} {
 		if q.Get(key) != want {
 			t.Errorf("login parameter %s mismatch", key)

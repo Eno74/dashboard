@@ -1,10 +1,13 @@
 import { type FormEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
-import { disconnectMicrosoftMail, LOGIN_PATH, MAIL_LOGIN_FAILED, MAIL_NOT_CONNECTED, MICROSOFT_MAIL_CONNECT_URL } from '../lib/api.ts';
+import {
+  disconnectGmail, disconnectMicrosoftMail, GMAIL_CONNECT_URL, getGmailAccounts, MAIL_LOGIN_FAILED, MAIL_NOT_CONNECTED,
+  MICROSOFT_MAIL_CONNECT_URL,
+} from '../lib/api.ts';
 import { getMailCache } from '../lib/cache.ts';
 import {
   addMailAccount, consumeMailConnectResult, MAIL_PASSWORD_MISSING, MAIL_PROVIDER_NAMES, MAIL_WEBMAIL_URLS,
-  type MailAccountDraft, mailAccountsStoreFor, NAVER_IMAP_HOST, removeMailAccount, updateMailPassword,
+  type MailAccountDraft, mailAccountsStoreFor, NAVER_IMAP_HOST, removeMailAccount, syncGmailAccounts, updateMailPassword,
 } from '../lib/mailAccounts.ts';
 import type { MailAccount, MailMessage, MailProvider } from '../lib/model.ts';
 import { surfaceToDashboard, useDiveArrival } from '../lib/portalTransition.ts';
@@ -16,10 +19,18 @@ import { errorMessage } from '../widgets/SaveStatus.tsx';
 
 const PANELS = '.mail-page-panel';
 const PROVIDERS: readonly MailProvider[] = ['gmail', 'microsoft', 'naver', 'imap'];
+const GMAIL_ACCOUNT_MAX = 5;
 const CONNECT_MESSAGES = {
-  ok: 'Microsoft 계정을 연결했습니다.',
-  denied: '연결을 취소했습니다.',
-  failed: 'Microsoft 연결에 실패했습니다.',
+  gmail: {
+    ok: 'Gmail 계정을 연결했습니다.',
+    denied: '연결을 취소했습니다.',
+    failed: `Gmail 연결에 실패했습니다. (최대 ${GMAIL_ACCOUNT_MAX}개)`,
+  },
+  microsoft: {
+    ok: 'Microsoft 계정을 연결했습니다.',
+    denied: '연결을 취소했습니다.',
+    failed: 'Microsoft 연결에 실패했습니다.',
+  },
 } as const;
 
 export function MailPage() {
@@ -78,12 +89,27 @@ function MailAccounts({ accountId }: { accountId: number }) {
     return stop;
   }, []);
 
-  // The Microsoft sign-in returns here with ?mail=ok|denied|failed; the account entry is made on success.
+  // Every Gmail connected on the server gets an entry here; entries the server lost stay to show the reconnect state.
   useEffect(() => {
-    const result = consumeMailConnectResult();
-    if (result === null) return;
-    setNotice(CONNECT_MESSAGES[result]);
-    if (result !== 'ok') return;
+    void (async () => {
+      let added: MailAccount[];
+      try {
+        added = syncGmailAccounts(accountId, await getGmailAccounts());
+      } catch (err) {
+        setNotice(`연결된 Gmail 목록을 읽지 못했습니다. ${errorMessage(err)}`);
+        return;
+      }
+      if (added.length > 0) void requestRefresh('mail');
+    })();
+  }, [accountId]);
+
+  // The Gmail and Microsoft consents return here with ?mail=ok|denied|failed&provider=...; a Gmail entry comes from
+  // the sync above, a Microsoft entry is made here on success.
+  useEffect(() => {
+    const connect = consumeMailConnectResult();
+    if (connect === null) return;
+    setNotice(CONNECT_MESSAGES[connect.provider][connect.result]);
+    if (connect.provider !== 'microsoft' || connect.result !== 'ok') return;
     void (async () => {
       if (!mailAccountsStoreFor(accountId).get().some((mail) => mail.provider === 'microsoft')) {
         try {
@@ -161,6 +187,7 @@ function MailAccountSection({ accountId, mail }: { accountId: number; mail: Mail
     setRemoveError(null);
     try {
       // Drop the server-held token first, so a failure leaves the entry to retry from.
+      if (mail.provider === 'gmail') await disconnectGmail(mail.username);
       if (mail.provider === 'microsoft') await disconnectMicrosoftMail();
       await removeMailAccount(accountId, mail.id);
     } catch (err) {
@@ -188,6 +215,7 @@ function MailAccountSection({ accountId, mail }: { accountId: number; mail: Mail
           <legend className="sr-only">계정 삭제 확인</legend>
           <span>
             이 브라우저에서 '{mail.label}' 계정을 지울까요?
+            {mail.provider === 'gmail' && ' 서버에 저장된 이 Gmail 연결도 끊습니다.'}
             {mail.provider === 'microsoft' && ' 서버에 저장된 Microsoft 연결도 끊습니다.'}
             {usesPassword && ' 저장된 앱 비밀번호도 지웁니다.'}
           </span>
@@ -201,7 +229,8 @@ function MailAccountSection({ accountId, mail }: { accountId: number; mail: Mail
       <CacheStatus cached={cached} label={mail.label} />
       {mail.provider === 'gmail' && error === MAIL_NOT_CONNECTED && (
         <p className="mail-page-fix">
-          Google 로그인에서 Gmail 읽기 권한을 허용해야 합니다. <a className="pill pill-primary" href={LOGIN_PATH}>Gmail 권한 허용</a>
+          Google 화면에서 '{mail.label}' 계정을 다시 고르세요.{' '}
+          <button type="button" className="pill pill-primary" onClick={() => location.assign(GMAIL_CONNECT_URL)}>Gmail 다시 연결</button>
         </p>
       )}
       {mail.provider === 'microsoft' && error === MAIL_NOT_CONNECTED && (
@@ -280,6 +309,15 @@ function MailAddForm({ accountId, accounts, onClose }: { accountId: number; acco
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFailure(null);
+    if (provider === 'gmail') {
+      if (accounts.filter((mail) => mail.provider === 'gmail').length >= GMAIL_ACCOUNT_MAX) {
+        setFailure(`Gmail 계정은 ${GMAIL_ACCOUNT_MAX}개까지 추가할 수 있습니다. 쓰지 않는 Gmail을 먼저 삭제하세요.`);
+        return;
+      }
+      // The entry is added from GET /api/mail/gmail when the consent comes back with ?mail=ok.
+      location.assign(GMAIL_CONNECT_URL);
+      return;
+    }
     if (provider === 'microsoft') {
       if (accounts.some((mail) => mail.provider === 'microsoft')) {
         setFailure('Microsoft 계정은 하나만 추가할 수 있습니다. 연결이 끊겼으면 그 계정의 \'Microsoft 다시 연결\'을 누르세요.');
@@ -289,9 +327,9 @@ function MailAddForm({ accountId, accounts, onClose }: { accountId: number; acco
       location.assign(MICROSOFT_MAIL_CONNECT_URL);
       return;
     }
-    const draft: MailAccountDraft =
-      provider === 'gmail' ? { provider, label }
-        : { provider, label, host: provider === 'naver' ? NAVER_IMAP_HOST : host.trim(), username: username.trim(), password };
+    const draft: MailAccountDraft = {
+      provider, label, host: provider === 'naver' ? NAVER_IMAP_HOST : host.trim(), username: username.trim(), password,
+    };
     setPassword('');
     setBusy(true);
     let created: MailAccount;
@@ -318,7 +356,7 @@ function MailAddForm({ accountId, accounts, onClose }: { accountId: number; acco
           </label>
         ))}
       </fieldset>
-      {provider !== 'microsoft' && (
+      {(provider === 'naver' || provider === 'imap') && (
         <label>
           표시 이름
           <input type="text" value={label} maxLength={40} required
@@ -326,7 +364,7 @@ function MailAddForm({ accountId, accounts, onClose }: { accountId: number; acco
         </label>
       )}
       {provider === 'gmail' && (
-        <p className="mail-page-sub">로그인한 Google 계정의 Gmail을 읽습니다. 권한이 없으면 'Gmail 권한 허용'이 나타납니다.</p>
+        <p className="mail-page-sub">로그인한 계정과 다른 Google 계정도 연결할 수 있습니다. Google 화면에서 연결할 계정을 고르세요.</p>
       )}
       {provider === 'microsoft' && (
         <p className="mail-page-sub">Microsoft 로그인 화면으로 이동합니다. 연결이 끝나면 이 화면으로 돌아옵니다.</p>
@@ -364,7 +402,7 @@ function MailAddForm({ accountId, accounts, onClose }: { accountId: number; acco
       {failure !== null && <p className="cache-error" role="status">{failure}</p>}
       <div className="actions">
         <button type="submit" className="pill pill-primary" disabled={busy}>
-          {busy ? '추가하는 중…' : provider === 'microsoft' ? 'Microsoft로 연결' : '추가'}
+          {busy ? '추가하는 중…' : provider === 'gmail' ? 'Google로 연결' : provider === 'microsoft' ? 'Microsoft로 연결' : '추가'}
         </button>
         <button type="button" className="pill pill-quiet" disabled={busy} onClick={onClose}>취소</button>
       </div>

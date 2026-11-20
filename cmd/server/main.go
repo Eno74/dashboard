@@ -27,6 +27,8 @@ type server struct {
 
 	microsoft *microsoftConfig // nil: Microsoft mail not configured
 	msTokens  accessTokens
+
+	gmailTokens gmailTokens
 }
 
 // openDB opens the SQLite file at path and applies the embedded schema.
@@ -194,8 +196,12 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/calendar/events", s.authed(s.createCalendarEvent))
 	mux.HandleFunc("PATCH /api/calendar/events/{id}", s.authed(s.updateCalendarEvent))
 	mux.HandleFunc("DELETE /api/calendar/events/{id}", s.authed(s.deleteCalendarEvent))
-	// Gmail inbox summary (read-only)
-	mux.HandleFunc("GET /api/mail/gmail", s.authed(s.getGmailBox))
+	// Gmail inbox summaries (read-only) of any connected Google account; the callback redirects, so it resolves the session itself
+	mux.HandleFunc("GET /api/mail/gmail", s.authed(s.listGmailAccounts))
+	mux.HandleFunc("GET /api/mail/gmail/connect", s.authed(s.connectGmailMail))
+	mux.HandleFunc("GET /api/mail/gmail/callback", limited(authLimit, s.gmailMailCallback))
+	mux.HandleFunc("GET /api/mail/gmail/{id}/inbox", s.authed(s.getGmailInbox))
+	mux.HandleFunc("DELETE /api/mail/gmail/{id}", s.authed(s.disconnectGmailMail))
 	// Microsoft (Outlook/M365) inbox summary (read-only); the callback redirects, so it resolves the session itself
 	mux.HandleFunc("GET /api/mail/microsoft", s.authed(s.getMicrosoftMailBox))
 	mux.HandleFunc("DELETE /api/mail/microsoft", s.authed(s.disconnectMicrosoftMail))

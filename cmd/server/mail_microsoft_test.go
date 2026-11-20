@@ -90,14 +90,20 @@ func microsoftCallback(h http.Handler, cookie *http.Cookie, query url.Values) *h
 
 func assertMailResult(t *testing.T, rec *httptest.ResponseRecorder, result string) {
 	t.Helper()
+	assertProviderMailResult(t, rec, "microsoft", microsoftOAuthCookieName, result)
+}
+
+// assertProviderMailResult checks an OAuth mail callback answer: redirect, no-store and cleared OAuth cookie.
+func assertProviderMailResult(t *testing.T, rec *httptest.ResponseRecorder, provider, cookieName, result string) {
+	t.Helper()
 	expect(t, rec, 303)
-	if rec.Header().Get("Location") != "/?mail="+result+"#/mail" {
-		t.Fatalf("redirect = %q, want mail=%s", rec.Header().Get("Location"), result)
+	if want := "/?mail=" + result + "&provider=" + provider + "#/mail"; rec.Header().Get("Location") != want {
+		t.Fatalf("redirect = %q, want %q", rec.Header().Get("Location"), want)
 	}
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("callback must not be cached")
 	}
-	assertAuthCookie(t, responseCookie(t, rec, microsoftOAuthCookieName), -1)
+	assertAuthCookie(t, responseCookie(t, rec, cookieName), -1)
 }
 
 func TestLoadMicrosoftConfig(t *testing.T) {

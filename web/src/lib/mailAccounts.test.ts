@@ -9,12 +9,15 @@ import {
   readMailPassword,
   removeMailAccount,
   sortedRecentMail,
+  syncGmailAccounts,
   updateMailPassword,
 } from './mailAccounts.ts';
 import type { MailAccount, MailBox, MailMessage } from './model.ts';
 
 const ACCOUNT_ID = 3;
-const gmail: MailAccount = { id: '11111111-1111-4111-8111-111111111111', provider: 'gmail', label: 'Gmail', host: '', username: '' };
+const gmail: MailAccount = {
+  id: '11111111-1111-4111-8111-111111111111', provider: 'gmail', label: 'Gmail', host: '', username: '1234567890',
+};
 const naver: MailAccount = {
   id: '22222222-2222-4222-8222-222222222222', provider: 'naver', label: '네이버', host: NAVER_IMAP_HOST, username: 'someone',
 };
@@ -34,16 +37,28 @@ afterEach(() => {
 });
 
 describe('addMailAccount validation', () => {
-  it('stores a trimmed gmail account without host, username or password', async () => {
-    const added = await addMailAccount(ACCOUNT_ID, { provider: 'gmail', label: '  학교 메일  ', password: 'ignored' });
-    expect(added).toMatchObject({ provider: 'gmail', label: '학교 메일', host: '', username: '' });
+  it('stores a trimmed gmail account with its Google id and no host or password', async () => {
+    const added = await addMailAccount(ACCOUNT_ID, {
+      provider: 'gmail', label: '  school@example.com  ', username: '1234567890', password: 'ignored',
+    });
+    expect(added).toMatchObject({ provider: 'gmail', label: 'school@example.com', host: '', username: '1234567890' });
     expect(added.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(mailAccountsStoreFor(ACCOUNT_ID).get()).toEqual([added]);
     expect(localStorage.getItem(`dashboard:mailAccounts:${ACCOUNT_ID}`)).not.toContain('ignored');
   });
 
+  it('cuts a long gmail address label to 40 characters', async () => {
+    const added = await addMailAccount(ACCOUNT_ID, { provider: 'gmail', label: `${'a'.repeat(45)}@example.com`, username: '1' });
+    expect(added.label).toBe('a'.repeat(40));
+  });
+
+  it.each([undefined, '', 'abc', '12 34', '1'.repeat(65)])('rejects the gmail id %j', async (username) => {
+    await expect(addMailAccount(ACCOUNT_ID, { provider: 'gmail', label: 'x', username }))
+      .rejects.toThrow('Gmail 계정 정보가 올바르지 않습니다.');
+  });
+
   it.each(['', '   ', 'a'.repeat(41)])('rejects the label %j', async (label) => {
-    await expect(addMailAccount(ACCOUNT_ID, { provider: 'gmail', label })).rejects.toThrow('이름은 1~40자로 입력하세요.');
+    await expect(addMailAccount(ACCOUNT_ID, { provider: 'microsoft', label })).rejects.toThrow('이름은 1~40자로 입력하세요.');
   });
 
   it('accepts a 40-character label counted by characters', async () => {
@@ -52,10 +67,12 @@ describe('addMailAccount validation', () => {
     });
   });
 
-  it('rejects a second gmail account', async () => {
-    await addMailAccount(ACCOUNT_ID, { provider: 'gmail', label: 'one' });
-    await expect(addMailAccount(ACCOUNT_ID, { provider: 'gmail', label: 'two' })).rejects.toThrow('Gmail 계정은 하나만');
-    expect(mailAccountsStoreFor(ACCOUNT_ID).get()).toHaveLength(1);
+  it('takes several gmail accounts but rejects a repeated one and a sixth', async () => {
+    for (const username of ['1', '2', '3', '4', '5']) await addMailAccount(ACCOUNT_ID, { provider: 'gmail', label: username, username });
+    await expect(addMailAccount(ACCOUNT_ID, { provider: 'gmail', label: 'again', username: '3' }))
+      .rejects.toThrow('이미 목록에 있습니다');
+    await expect(addMailAccount(ACCOUNT_ID, { provider: 'gmail', label: 'six', username: '6' })).rejects.toThrow('5개까지');
+    expect(mailAccountsStoreFor(ACCOUNT_ID).get().map((mail) => mail.username)).toEqual(['1', '2', '3', '4', '5']);
   });
 
   it.each(['localhost', '192.168.0.10', '[::1]', 'imap.example.com:993', 'imap_mail.example.com', 'imap.-bad.com', ''])(
@@ -102,6 +119,7 @@ describe('stored mail account list', () => {
       { ...gmail, label: '' },
       imap,
       naver,
+      { ...gmail, id: '66666666-6666-4666-8666-666666666666', username: '' },
       'junk',
     ]));
     expect(mailAccountsStoreFor(ACCOUNT_ID).get()).toEqual([naver, gmail, imap]);
@@ -110,6 +128,14 @@ describe('stored mail account list', () => {
   it('falls back to an empty list when the stored value is not a list', () => {
     localStorage.setItem(`dashboard:mailAccounts:${ACCOUNT_ID}`, JSON.stringify({ accounts: [gmail] }));
     expect(mailAccountsStoreFor(ACCOUNT_ID).get()).toEqual([]);
+  });
+
+  it('keeps at most five gmail accounts', () => {
+    const stored = ['1', '2', '3', '4', '5', '6'].map((username, index) => ({
+      ...gmail, id: `0000000${index}-0000-4000-8000-000000000000`, username,
+    }));
+    localStorage.setItem(`dashboard:mailAccounts:${ACCOUNT_ID}`, JSON.stringify(stored));
+    expect(mailAccountsStoreFor(ACCOUNT_ID).get()).toEqual(stored.slice(0, 5));
   });
 
   it('removes an account together with its cached summary', async () => {
@@ -125,6 +151,27 @@ describe('stored mail account list', () => {
 
   it('reads no password when this browser has no IndexedDB', async () => {
     await expect(readMailPassword(naver.id)).resolves.toBeNull();
+  });
+});
+
+describe('syncGmailAccounts', () => {
+  it('adds only the connected Gmail the list lacks, labelled by address, and keeps the rest', () => {
+    const stale: MailAccount = { ...gmail, id: '77777777-7777-4777-8777-777777777777', username: '999' };
+    mailAccountsStoreFor(ACCOUNT_ID).set([gmail, naver, stale]);
+
+    const added = syncGmailAccounts(ACCOUNT_ID, [
+      { id: gmail.username, email: 'old@example.com' },
+      { id: '42', email: ' new@example.com ' },
+    ]);
+
+    expect(added).toEqual([expect.objectContaining({ provider: 'gmail', label: 'new@example.com', host: '', username: '42' })]);
+    expect(mailAccountsStoreFor(ACCOUNT_ID).get()).toEqual([gmail, naver, stale, ...added]);
+    expect(syncGmailAccounts(ACCOUNT_ID, [{ id: '42', email: 'new@example.com' }])).toEqual([]);
+  });
+
+  it('stops at five gmail accounts', () => {
+    const connected = ['1', '2', '3', '4', '5', '6'].map((id) => ({ id, email: `${id}@example.com` }));
+    expect(syncGmailAccounts(ACCOUNT_ID, connected).map((mail) => mail.username)).toEqual(['1', '2', '3', '4', '5']);
   });
 });
 
@@ -152,14 +199,20 @@ describe('sortedRecentMail', () => {
 });
 
 describe('consumeMailConnectResult', () => {
-  it.each(['ok', 'denied', 'failed'] as const)('returns %s once and keeps the rest of the URL', (result) => {
-    vi.stubGlobal('location', { pathname: '/', search: `?mail=${result}&keep=1`, hash: '#/mail' });
-    expect(consumeMailConnectResult()).toBe(result);
+  it.each(['ok', 'denied', 'failed'] as const)('returns %s with its provider once and keeps the rest of the URL', (result) => {
+    vi.stubGlobal('location', { pathname: '/', search: `?mail=${result}&provider=gmail&keep=1`, hash: '#/mail' });
+    expect(consumeMailConnectResult()).toEqual({ result, provider: 'gmail' });
     expect(history.replaceState).toHaveBeenCalledWith({ page: 1 }, '', '/?keep=1#/mail');
   });
 
-  it('strips an unknown value and returns null', () => {
-    vi.stubGlobal('location', { pathname: '/', search: '?mail=weird', hash: '#/mail' });
+  it('reads a Microsoft result', () => {
+    vi.stubGlobal('location', { pathname: '/', search: '?mail=ok&provider=microsoft', hash: '#/mail' });
+    expect(consumeMailConnectResult()).toEqual({ result: 'ok', provider: 'microsoft' });
+    expect(history.replaceState).toHaveBeenCalledWith({ page: 1 }, '', '/#/mail');
+  });
+
+  it.each(['?mail=weird&provider=gmail', '?mail=ok', '?mail=ok&provider=yahoo'])('strips %s and returns null', (search) => {
+    vi.stubGlobal('location', { pathname: '/', search, hash: '#/mail' });
     expect(consumeMailConnectResult()).toBeNull();
     expect(history.replaceState).toHaveBeenCalledWith({ page: 1 }, '', '/#/mail');
   });

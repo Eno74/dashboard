@@ -130,7 +130,9 @@ func (s *server) sessionUser(r *http.Request) (int64, bool) {
 func (s *server) microsoftMailCallback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	authCookie(w, microsoftOAuthCookieName, "", -1)
-	redirect := func(result string) { http.Redirect(w, r, "/?mail="+result+"#/mail", http.StatusSeeOther) }
+	redirect := func(result string) {
+		http.Redirect(w, r, "/?mail="+result+"&provider=microsoft#/mail", http.StatusSeeOther)
+	}
 	q := r.URL.Query()
 	if reason := q.Get("error"); reason != "" {
 		if reason == "access_denied" {

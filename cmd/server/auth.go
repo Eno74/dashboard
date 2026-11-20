@@ -33,7 +33,6 @@ const (
 	calendarScope = "https://www.googleapis.com/auth/calendar.events"
 	// Grants given before calendar writes existed; they still read the calendar.
 	calendarReadonlyScope    = "https://www.googleapis.com/auth/calendar.events.readonly"
-	gmailScope               = "https://www.googleapis.com/auth/gmail.metadata"
 	defaultGoogleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"
 	defaultGoogleUserinfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
 )
@@ -103,7 +102,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	q := u.Query()
 	for key, value := range map[string]string{
 		"client_id": s.auth.clientID, "redirect_uri": s.auth.redirectURL,
-		"response_type": "code", "scope": "openid email " + calendarScope + " " + gmailScope,
+		"response_type": "code", "scope": "openid email " + calendarScope,
 		"access_type": "offline", "prompt": "select_account consent", "state": state,
 		"code_challenge": base64.RawURLEncoding.EncodeToString(challenge[:]), "code_challenge_method": "S256",
 	} {
@@ -256,15 +255,14 @@ func (s *server) signIn(ctx context.Context, sub, email string, tok googleTokenR
 		return "", err
 	}
 	// Unowned legacy data must not be assigned by whoever signs in first.
-	// The refresh token serves both calendar and Gmail; keep it while any of them is granted.
-	hasGrant := false
+	hasCalendar := false
 	for _, scope := range strings.Fields(tok.Scope) {
-		if scope == calendarScope || scope == calendarReadonlyScope || scope == gmailScope {
-			hasGrant = true
+		if scope == calendarScope || scope == calendarReadonlyScope {
+			hasCalendar = true
 			break
 		}
 	}
-	if !hasGrant {
+	if !hasCalendar {
 		_, err = tx.ExecContext(ctx, `DELETE FROM google_tokens WHERE user_id = ?`, uid)
 	} else if tok.RefreshToken != "" {
 		_, err = tx.ExecContext(ctx, `INSERT INTO google_tokens (user_id, refresh_token, updated_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET refresh_token = excluded.refresh_token, updated_at = excluded.updated_at`, uid, s.auth.seal(uid, tok.RefreshToken), now)

@@ -450,7 +450,7 @@ export interface HackathonList {
   failed: HackathonSource[];
 }
 
-/** Gmail and Microsoft connect through OAuth on the server; naver and imap use an app password kept in this browser. */
+/** Gmail and Microsoft connect through their own OAuth on the server; naver and imap use an app password kept in this browser. */
 export type MailProvider = 'gmail' | 'microsoft' | 'naver' | 'imap';
 
 /**
@@ -465,8 +465,16 @@ export interface MailAccount {
   label: string;
   /** IMAP host (`imap.naver.com` for naver); '' for gmail and microsoft. */
   host: string;
-  /** IMAP login name; '' for gmail and microsoft. */
+  /** IMAP login name; for gmail the connected `GmailAccount.id`; '' for microsoft. */
   username: string;
+}
+
+/** GET /api/mail/gmail: a Gmail mailbox connected to this dashboard account, independent of the login Google account. */
+export interface GmailAccount {
+  /** Google account id (`sub`), digits only. */
+  id: string;
+  /** Gmail address, shown as the default label. */
+  email: string;
 }
 
 /** One inbox message summary. The body is never fetched. */

@@ -6,7 +6,7 @@ import {
   getContestMarks,
   getCryptoTickers,
   getEconomyIndicators,
-  getGmailBox,
+  getGmailInbox,
   getHackathons,
   getLinks,
   getMeals,
@@ -127,7 +127,7 @@ export function refreshContestMarks(): Promise<boolean> {
 }
 
 function fetchMailBox(account: MailAccount): Promise<MailBox> {
-  if (account.provider === 'gmail') return getGmailBox();
+  if (account.provider === 'gmail') return getGmailInbox(account.username);
   if (account.provider === 'microsoft') return getMicrosoftMailBox();
   return readMailPassword(account.id).then((password) => {
     if (password === null) throw new Error(MAIL_PASSWORD_MISSING);

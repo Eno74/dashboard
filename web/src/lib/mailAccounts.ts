@@ -4,9 +4,10 @@
 // non-extractable AES-GCM key and kept in IndexedDB `dashboard-mail`; the
 // plaintext exists only right before `POST /api/mail/imap`. Neither the list
 // nor the passwords are removed on logout (docs/data-model.md).
+import { GMAIL_ID_PATTERN } from './api.ts';
 import { removeMailCache } from './cache.ts';
 import { isRecord } from './guards.ts';
-import type { MailAccount, MailBox, MailMessage, MailProvider } from './model.ts';
+import type { GmailAccount, MailAccount, MailBox, MailMessage, MailProvider } from './model.ts';
 import { defineStore, type Store } from './store.ts';
 
 export const MAIL_PROVIDER_NAMES: Record<MailProvider, string> = {
@@ -29,8 +30,10 @@ export const MAIL_PASSWORD_MISSING = '저장된 앱 비밀번호를 읽을 수 �
 
 const MAIL_PROVIDERS: readonly unknown[] = ['gmail', 'microsoft', 'naver', 'imap'] satisfies MailProvider[];
 const LABEL_MAX = 40;
-/** naver and imap together; gmail and microsoft are one each (one server token per account). */
+/** naver and imap together; microsoft is one (one server token per account). */
 const IMAP_ACCOUNT_MAX = 10;
+/** One entry per connected Gmail; the server keeps at most this many too. */
+const GMAIL_ACCOUNT_MAX = 5;
 const USERNAME_MAX_BYTES = 320;
 const PASSWORD_MAX_BYTES = 1024;
 /** Lowercase DNS name with at least two labels; the last label starts with a letter, so IP literals never match. */
@@ -39,6 +42,9 @@ const CONTROL_PATTERN = /[\r\n\0]/;
 
 const LABEL_INVALID = `이름은 1~${LABEL_MAX}자로 입력하세요.`;
 const IMAP_LIMIT = `네이버·IMAP 메일 계정은 합쳐서 ${IMAP_ACCOUNT_MAX}개까지 추가할 수 있습니다.`;
+const GMAIL_LIMIT = `Gmail 계정은 ${GMAIL_ACCOUNT_MAX}개까지 추가할 수 있습니다.`;
+const GMAIL_DUPLICATE = '이 Gmail 계정은 이미 목록에 있습니다.';
+const GMAIL_ID_INVALID = 'Gmail 계정 정보가 올바르지 않습니다.';
 const HOST_INVALID = 'IMAP 서버 주소는 imap.example.com 같은 도메인 이름으로 입력하세요.';
 const USERNAME_INVALID = '아이디를 입력하세요. 줄바꿈이나 NUL 문자는 넣을 수 없습니다.';
 const PASSWORD_INVALID = '앱 비밀번호를 입력하세요. 줄바꿈이나 NUL 문자는 넣을 수 없습니다.';
@@ -71,16 +77,18 @@ function isMailAccount(value: unknown): value is MailAccount {
   const { id, provider, label, host, username } = value;
   if (typeof id !== 'string' || id === '' || !isMailProvider(provider) || typeof label !== 'string' || !isLabel(label) ||
     typeof host !== 'string' || typeof username !== 'string') return false;
-  if (provider === 'gmail' || provider === 'microsoft') return host === '' && username === '';
+  if (provider === 'gmail') return host === '' && GMAIL_ID_PATTERN.test(username);
+  if (provider === 'microsoft') return host === '' && username === '';
   if (provider === 'naver' && host !== NAVER_IMAP_HOST) return false;
   return HOST_PATTERN.test(host) && isUsername(username);
 }
 
-/** Keeps the valid entries in order; repeated ids and a second gmail or microsoft are dropped. */
+/** Keeps the valid entries in order; repeated ids, a repeated or sixth gmail and a second microsoft are dropped. */
 function parseMailAccounts(raw: unknown): MailAccount[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const ids = new Set<string>();
-  const providers = new Set<MailProvider>();
+  const gmailIds = new Set<string>();
+  let hasMicrosoft = false;
   let imapCount = 0;
   const accounts: MailAccount[] = [];
   for (const value of raw) {
@@ -88,9 +96,12 @@ function parseMailAccounts(raw: unknown): MailAccount[] | undefined {
     if (isImapProvider(value.provider)) {
       if (imapCount >= IMAP_ACCOUNT_MAX) continue;
       imapCount += 1;
+    } else if (value.provider === 'gmail') {
+      if (gmailIds.size >= GMAIL_ACCOUNT_MAX || gmailIds.has(value.username)) continue;
+      gmailIds.add(value.username);
     } else {
-      if (providers.has(value.provider)) continue;
-      providers.add(value.provider);
+      if (hasMicrosoft) continue;
+      hasMicrosoft = true;
     }
     ids.add(value.id);
     const { id, provider, label, host, username } = value;
@@ -113,8 +124,10 @@ export function mailAccountsStoreFor(accountId: number): Store<MailAccount[]> {
 
 export interface MailAccountDraft {
   provider: MailProvider;
+  /** For gmail the address is fine as is: it is trimmed and cut to 40 characters. */
   label: string;
   host?: string;
+  /** IMAP login name; for gmail the connected `GmailAccount.id`. */
   username?: string;
   password?: string;
 }
@@ -124,13 +137,22 @@ function checkPassword(password: string): void {
   if (new TextEncoder().encode(password).length > PASSWORD_MAX_BYTES) throw new Error(PASSWORD_TOO_LONG);
 }
 
-/** Throws the Korean reason when the list cannot take one more account of this provider. */
-function checkRoom(accounts: readonly MailAccount[], provider: MailProvider): void {
+/** Throws the Korean reason when the list cannot take this account. */
+function checkRoom(accounts: readonly MailAccount[], provider: MailProvider, username: string): void {
   if (isImapProvider(provider)) {
     if (accounts.filter((account) => isImapProvider(account.provider)).length >= IMAP_ACCOUNT_MAX) throw new Error(IMAP_LIMIT);
+  } else if (provider === 'gmail') {
+    const gmail = accounts.filter((account) => account.provider === 'gmail');
+    if (gmail.some((account) => account.username === username)) throw new Error(GMAIL_DUPLICATE);
+    if (gmail.length >= GMAIL_ACCOUNT_MAX) throw new Error(GMAIL_LIMIT);
   } else if (accounts.some((account) => account.provider === provider)) {
     throw new Error(`${MAIL_PROVIDER_NAMES[provider]} 계정은 하나만 추가할 수 있습니다.`);
   }
+}
+
+/** A label from a Gmail address: trimmed and cut to the label limit. */
+function gmailLabel(email: string): string {
+  return [...email.trim()].slice(0, LABEL_MAX).join('').trim();
 }
 
 function newId(): string {
@@ -148,7 +170,7 @@ function newId(): string {
 export async function addMailAccount(accountId: number, draft: MailAccountDraft): Promise<MailAccount> {
   const { provider } = draft;
   if (!isMailProvider(provider)) throw new Error(PROVIDER_INVALID);
-  const label = draft.label.trim();
+  const label = provider === 'gmail' ? gmailLabel(draft.label) : draft.label.trim();
   if (!isLabel(label)) throw new Error(LABEL_INVALID);
   let host = '';
   let username = '';
@@ -160,14 +182,18 @@ export async function addMailAccount(accountId: number, draft: MailAccountDraft)
     if (!isUsername(username)) throw new Error(USERNAME_INVALID);
     checkPassword(password);
   }
+  if (provider === 'gmail') {
+    username = draft.username ?? '';
+    if (!GMAIL_ID_PATTERN.test(username)) throw new Error(GMAIL_ID_INVALID);
+  }
   const store = mailAccountsStoreFor(accountId);
-  checkRoom(store.get(), provider);
+  checkRoom(store.get(), provider, username);
   const account: MailAccount = { id: newId(), provider, label, host, username };
   if (isImapProvider(provider)) await savePassword(account.id, password);
   // Another add may have finished while the password was being stored.
   const accounts = store.get();
   try {
-    checkRoom(accounts, provider);
+    checkRoom(accounts, provider, username);
     if (!store.set([...accounts, account])) {
       store.set(accounts);
       throw new Error(LIST_NOT_SAVED);
@@ -191,6 +217,30 @@ export async function removeMailAccount(accountId: number, id: string): Promise<
   store.set(store.get().filter((account) => account.id !== id));
   removeMailCache(id);
   await deleteSecret(id);
+}
+
+/**
+ * Appends a gmail entry (label = its address) for every connected Gmail the list lacks and returns the added ones.
+ * Entries the server no longer has stay, so their section shows the reconnect state.
+ */
+export function syncGmailAccounts(accountId: number, connected: readonly GmailAccount[]): MailAccount[] {
+  const store = mailAccountsStoreFor(accountId);
+  const accounts = store.get();
+  const gmailIds = new Set(accounts.filter((account) => account.provider === 'gmail').map((account) => account.username));
+  const added: MailAccount[] = [];
+  for (const { id, email } of connected) {
+    if (gmailIds.size >= GMAIL_ACCOUNT_MAX) break;
+    if (!GMAIL_ID_PATTERN.test(id) || gmailIds.has(id)) continue;
+    const label = gmailLabel(email);
+    gmailIds.add(id);
+    added.push({ id: newId(), provider: 'gmail', label: isLabel(label) ? label : MAIL_PROVIDER_NAMES.gmail, host: '', username: id });
+  }
+  if (added.length === 0) return added;
+  if (!store.set([...accounts, ...added])) {
+    store.set(accounts);
+    throw new Error(LIST_NOT_SAVED);
+  }
+  return added;
 }
 
 /** The decrypted app password; null when none is stored, the key is gone or decryption fails. */
@@ -349,13 +399,21 @@ export function sortedRecentMail(
   return merged.slice(0, Math.max(0, limit)).map(({ account, message }) => ({ account, message }));
 }
 
-/** Reads and strips the `mail` query parameter the Microsoft callback adds. */
-export function consumeMailConnectResult(): 'ok' | 'denied' | 'failed' | null {
+export interface MailConnectResult {
+  result: 'ok' | 'denied' | 'failed';
+  provider: 'gmail' | 'microsoft';
+}
+
+/** Reads and strips the `mail` and `provider` query parameters the Gmail and Microsoft callbacks add. */
+export function consumeMailConnectResult(): MailConnectResult | null {
   const params = new URLSearchParams(location.search);
   const result = params.get('mail');
   if (result === null) return null;
+  const provider = params.get('provider');
   params.delete('mail');
+  params.delete('provider');
   const search = params.toString();
   history.replaceState(history.state, '', location.pathname + (search ? `?${search}` : '') + location.hash);
-  return result === 'ok' || result === 'denied' || result === 'failed' ? result : null;
+  if (result !== 'ok' && result !== 'denied' && result !== 'failed') return null;
+  return provider === 'gmail' || provider === 'microsoft' ? { result, provider } : null;
 }
