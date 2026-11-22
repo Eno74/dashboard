@@ -428,6 +428,68 @@ export interface StockConsensus {
   changes: ConsensusChange[];
 }
 
+/** Seven-step grade: +3 very favorable to -3 very unfavorable. */
+export type StockGradeValue = -3 | -2 | -1 | 0 | 1 | 2 | 3;
+
+/** Grade factors in display order; equal weights. */
+export type GradeFactorId = 'momentum' | 'revision' | 'value' | 'quality' | 'flow' | 'chart';
+
+/** `peers`: ranked among the account's tracked symbols; `history`: against the symbol's own past year. */
+export type GradeBasis = 'peers' | 'history';
+
+/** Inputs behind a factor, as fractions (0.12 = 12%); `eps12m` is in the stock's currency. */
+export type GradeMetric = 'return12m1m' | 'ma60Gap' | 'high52Gap' | 'earningsYield' | 'eps12m' | 'epsRevision' | 'targetRevision';
+
+/**
+ * One factor of a grade. `ok` has a percentile (1 = most favorable) and its basis; `no-data`: this
+ * symbol lacks it that day; `no-source`: the server has no feed for it yet (quality #19, flow #18).
+ */
+export interface GradeFactor {
+  id: GradeFactorId;
+  status: 'ok' | 'no-data' | 'no-source';
+  percentile: number | null;
+  basis: GradeBasis | null;
+  metrics: Partial<Record<GradeMetric, number>>;
+}
+
+/** The grade of one trading day. */
+export interface GradePoint {
+  date: string;
+  grade: StockGradeValue;
+}
+
+/**
+ * Newest stored grade of one tracked symbol. `score` (0..1, 1 best) is the rank of the factor mean;
+ * `rank` (1 best) and `count` are among the peers, or `count` own past days for basis `history`.
+ * `nextUp` is the score that reaches the next grade, `fallBelow` the score under which this one
+ * drops (null at the ends). `direction` compares with `monthAgo`, the grade 30 days earlier.
+ */
+export interface StockGrade {
+  symbol: string;
+  date: string;
+  grade: StockGradeValue;
+  score: number;
+  basis: GradeBasis;
+  rank: number | null;
+  count: number;
+  nextUp: number | null;
+  fallBelow: number | null;
+  monthAgo: GradePoint | null;
+  direction: 'up' | 'down' | 'same' | null;
+  factors: GradeFactor[];
+}
+
+/** Newest grades of the account's tracked symbols, best first. */
+export interface StockGradeList {
+  grades: StockGrade[];
+}
+
+/** Stored grades of one symbol over the last six months, oldest first. */
+export interface StockGradeHistory {
+  symbol: string;
+  points: GradePoint[];
+}
+
 /** Manually maintained brokerage account owned by the signed-in user. */
 export interface ManualAccount {
   id: number;

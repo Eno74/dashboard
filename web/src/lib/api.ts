@@ -56,6 +56,14 @@ import type {
   StockSearchResult,
   StockTrade,
   StockTradeList,
+  GradeFactor,
+  GradeFactorId,
+  GradeMetric,
+  GradePoint,
+  StockGrade,
+  StockGradeHistory,
+  StockGradeList,
+  StockGradeValue,
   TimetableSettings,
   Todo,
 } from './model.ts';
@@ -800,6 +808,78 @@ export async function getStockConsensus(symbol: string): Promise<StockConsensus>
     epsHistory: epsHistory.filter((p) => p !== null),
     changes: changes.filter((c) => c !== null),
   };
+}
+
+const GRADE_FACTORS: readonly GradeFactorId[] = ['momentum', 'revision', 'value', 'quality', 'flow', 'chart'];
+const GRADE_METRICS: readonly GradeMetric[] = [
+  'return12m1m', 'ma60Gap', 'high52Gap', 'earningsYield', 'eps12m', 'epsRevision', 'targetRevision',
+];
+
+function isGradeValue(v: unknown): v is StockGradeValue {
+  return Number.isInteger(v) && (v as number) >= -3 && (v as number) <= 3;
+}
+
+function isGradeBasis(v: unknown): v is 'peers' | 'history' {
+  return v === 'peers' || v === 'history';
+}
+
+function toGradePoint(v: unknown): GradePoint | null {
+  return isRecord(v) && typeof v.date === 'string' && isGradeValue(v.grade) ? { date: v.date, grade: v.grade } : null;
+}
+
+function toGradeFactor(v: unknown, id: GradeFactorId): GradeFactor | null {
+  if (!isRecord(v) || v.id !== id || (v.status !== 'ok' && v.status !== 'no-data' && v.status !== 'no-source') ||
+    !isNumOrNull(v.percentile) || !(v.basis === null || isGradeBasis(v.basis)) || !isRecord(v.metrics) ||
+    (v.status === 'ok') !== (v.percentile !== null && v.basis !== null)) return null;
+  const metrics: GradeFactor['metrics'] = {};
+  for (const [name, value] of Object.entries(v.metrics)) {
+    if (!GRADE_METRICS.includes(name as GradeMetric) || !isNum(value)) return null;
+    metrics[name as GradeMetric] = value;
+  }
+  return { id, status: v.status, percentile: v.percentile, basis: v.basis, metrics };
+}
+
+function toStockGrade(v: unknown): StockGrade | null {
+  if (!isRecord(v) || typeof v.symbol !== 'string' || typeof v.date !== 'string' || !isGradeValue(v.grade) ||
+    !isNum(v.score) || !isGradeBasis(v.basis) || !isNumOrNull(v.rank) || !isNum(v.count) ||
+    !isNumOrNull(v.nextUp) || !isNumOrNull(v.fallBelow) ||
+    !(v.direction === null || v.direction === 'up' || v.direction === 'down' || v.direction === 'same') ||
+    !Array.isArray(v.factors) || v.factors.length !== GRADE_FACTORS.length) return null;
+  const monthAgo = v.monthAgo === null ? null : toGradePoint(v.monthAgo);
+  const factors = GRADE_FACTORS.map((id, i) => toGradeFactor((v.factors as unknown[])[i], id));
+  if ((v.monthAgo !== null && monthAgo === null) || factors.includes(null)) return null;
+  return {
+    symbol: v.symbol, date: v.date, grade: v.grade, score: v.score, basis: v.basis, rank: v.rank, count: v.count,
+    nextUp: v.nextUp, fallBelow: v.fallBelow, monthAgo, direction: v.direction,
+    factors: factors.filter((f) => f !== null),
+  };
+}
+
+/** Normalized grade list, or null for any other shape. */
+function toStockGradeList(v: unknown): StockGradeList | null {
+  if (!isRecord(v) || !Array.isArray(v.grades)) return null;
+  const grades = v.grades.map(toStockGrade);
+  return grades.includes(null) ? null : { grades: grades.filter((g) => g !== null) };
+}
+
+export function isStockGradeList(v: unknown): v is StockGradeList {
+  return toStockGradeList(v) !== null;
+}
+
+/** GET /api/stocks/grades: newest stored grade of each tracked symbol; the server grades once a day. */
+export async function getStockGrades(): Promise<StockGradeList> {
+  const list = toStockGradeList(await readStocks('/grades'));
+  if (list === null) throw new Error(BAD_SHAPE);
+  return list;
+}
+
+/** GET /api/stocks/grades/history: one symbol's stored grades over six months, oldest first. */
+export async function getStockGradeHistory(symbol: string): Promise<StockGradeHistory> {
+  const body = await readStocks(`/grades/history?symbol=${encodeURIComponent(symbol)}`);
+  if (!isRecord(body) || typeof body.symbol !== 'string' || !Array.isArray(body.points)) throw new Error(BAD_SHAPE);
+  const points = body.points.map(toGradePoint);
+  if (points.includes(null)) throw new Error(BAD_SHAPE);
+  return { symbol: body.symbol, points: points.filter((p) => p !== null) };
 }
 
 export async function getStockAccounts(): Promise<ManualAccount[]> {

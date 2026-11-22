@@ -215,6 +215,24 @@ CREATE TABLE IF NOT EXISTS stock_consensus_changes (
   FOREIGN KEY (symbol, date) REFERENCES stock_consensus (symbol, date) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
 
+-- Daily grade of one account's tracked stock (stock_grades.go), written after each candle collection for the
+-- symbol's trading days not stored yet and never rewritten. Per account: the peers are that account's own
+-- watchlist and manual positions. date: the symbol's market-local trading day. grade: +3 very favorable .. -3.
+-- score: 0..1 rank of the factor mean, 1 best. basis 'peers': ranked among count tracked symbols (rank 1 best);
+-- 'history': against count days of the symbol's own past year (rank NULL). factors: JSON GradeFactor[].
+CREATE TABLE IF NOT EXISTS stock_grades (
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  symbol  TEXT    NOT NULL,
+  date    TEXT    NOT NULL,
+  grade   INTEGER NOT NULL CHECK (grade BETWEEN -3 AND 3),
+  score   REAL    NOT NULL CHECK (score BETWEEN 0 AND 1),
+  basis   TEXT    NOT NULL CHECK (basis IN ('peers', 'history')),
+  rank    INTEGER,
+  count   INTEGER NOT NULL,
+  factors TEXT    NOT NULL,
+  PRIMARY KEY (user_id, symbol, date)
+) STRICT, WITHOUT ROWID;
+
 -- Marks an account puts on contests of GET /api/hackathons. contest_id: '<source>:<upstream id>'.
 CREATE TABLE IF NOT EXISTS contest_marks (
   user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
