@@ -5,7 +5,7 @@
 ## 목표
 eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 일정을 확인한다.
 
-- 사용자: 본인. 새 계정은 `DASHBOARD_ALLOWED_EMAILS`에 있는 Google 계정만 만들 수 있다. 접속은 `https://dash.eno74.party` 또는 tailnet 기기(galaxypc, eno74)
+- 사용자: 본인과 부모님(3명). 새 계정은 `DASHBOARD_ALLOWED_EMAILS`에 있는 Google 계정만 만들 수 있고, 주식 기능은 `DASHBOARD_STOCKS_EMAIL`(본인)·`DASHBOARD_STOCKS_MEMBERS` 계정만 쓴다(시세는 함께, 계좌·관심 종목은 계정별). 접속은 `https://dash.eno74.party` 또는 tailnet 기기(galaxypc, eno74)
 - 학교: 서울과학기술대 (eclass = ILOS, 학사 = FOR-S)
 
 ## 핵심 기능

@@ -269,20 +269,49 @@ export interface StockHolding {
   profitRate: number | null;
 }
 
-/** Brokerage or manual account with its holdings and fetch status. */
+/** Brokerage or manual account with its holdings and fetch status. `pending`: the link is saved but this broker is not read yet. */
 export interface PortfolioAccount {
   id: string;
   broker: StockBroker;
   name: string;
   holdings: StockHolding[];
-  error: 'upstream' | null;
+  error: 'upstream' | 'pending' | null;
 }
 
-/** All accounts, configured brokers and the current USD-to-KRW rate. */
+/** The session account's accounts, the brokers it has linked and the current USD-to-KRW rate. */
 export interface Portfolio {
   brokers: { toss: boolean; kis: boolean };
   usdKrw: number | null;
   accounts: PortfolioAccount[];
+}
+
+/** Broker of a link. Only `toss` can be saved now; the server answers 501 for `kis` until a KIS reader exists. */
+export type StockLinkBroker = 'toss' | 'kis';
+
+/**
+ * One broker link of the session account. `server`: the server's own keys read the stocks owner's accounts;
+ * `user`: a key this account saved. Keys never come back from the server.
+ */
+export interface StockLink {
+  broker: StockLinkBroker;
+  source: 'server' | 'user';
+  /** Last four digits of the KIS account; null for Toss. */
+  accountHint: string | null;
+  /** When a `user` link was saved (RFC 3339); null for `server`. */
+  updatedAt: string | null;
+}
+
+/** Links of the session account; `storable` is false when the server has no key to encrypt credentials. */
+export interface StockLinkList {
+  storable: boolean;
+  links: StockLink[];
+}
+
+/** Body of PUT /api/stocks/links/toss; `account` is always empty (a Toss key covers all of its owner's accounts). */
+export interface StockLinkInput {
+  appKey: string;
+  appSecret: string;
+  account: string;
 }
 
 /** Read-only broker execution or manually entered trade. */
