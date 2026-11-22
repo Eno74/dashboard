@@ -16,6 +16,7 @@ import type { TimetableSettings } from '../lib/model.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus } from './CacheStatus.tsx';
+import { CardState } from './Card.tsx';
 import { EclassCourseLinks } from './EclassCourseLinks.tsx';
 import { SavedTimetablePicker } from './SavedTimetablePicker.tsx';
 import { errorMessage, Toast } from './SaveStatus.tsx';
@@ -186,9 +187,9 @@ export function TimetableWidget({ instance, onConfigChange, headerActionsTarget 
       ) : semester === null ? (
         <p>제목 오른쪽 연필을 눌러 수강신청확인서를 가져오세요.</p>
       ) : data === null ? (
-        <p>이 학기의 시간표를 아직 가져오지 못했습니다.</p>
+        <CardState kind="empty">이 학기의 시간표를 아직 가져오지 못했습니다.</CardState>
       ) : data.entries.length === 0 ? (
-        <p>저장된 과목이 없습니다. 연필을 눌러 과목을 추가하거나 HTML을 가져오세요.</p>
+        <CardState kind="empty">저장된 과목이 없습니다. 연필을 눌러 과목을 추가하거나 HTML을 가져오세요.</CardState>
       ) : (
         <>
           <TimetableGrid entries={data.entries} courseIds={courseIds} onOpenCourse={openCourse} />

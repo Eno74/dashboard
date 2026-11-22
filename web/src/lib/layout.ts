@@ -35,11 +35,20 @@ export function isDashboardLayout(value: unknown): value is DashboardLayout {
   return Object.values(layouts).every((items) => Array.isArray(items) && items.every(isGridItem));
 }
 
+// Grid numbers shared by the dashboard grid and the page grid; styles/layout.css
+// repeats GRID_GAP (--grid-gap) and the lg/md widths in its media and container queries.
+
 /** Grid columns per screen-width range. Keys are the breakpoint names used in DashboardLayout.layouts. */
 export const COLS = { lg: 12, md: 8, sm: 4 } as const;
 
 /** Minimum container width in pixels of each range. */
 export const BREAKPOINTS = { lg: 1000, md: 640, sm: 0 } as const;
+
+/** Height in pixels of one dashboard grid row; widget heights count these rows. */
+export const GRID_ROW_HEIGHT = 48;
+
+/** Pixels between grid cells, horizontally and vertically. */
+export const GRID_GAP = 12;
 
 export interface Size {
   w: number;
@@ -54,10 +63,6 @@ const BREAKPOINT_NAMES = Object.keys(COLS) as (keyof typeof COLS)[];
 export function breakpointFor(width: number): keyof typeof COLS {
   if (width >= BREAKPOINTS.lg) return 'lg';
   return width >= BREAKPOINTS.md ? 'md' : 'sm';
-}
-
-export function emptyLayout(): DashboardLayout {
-  return { version: 1, widgets: [], layouts: {} };
 }
 
 function clamp(item: GridItem, cols: number): GridItem {

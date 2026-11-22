@@ -8,6 +8,7 @@ import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { MAIL_HASH } from '../lib/route.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useStore } from '../lib/useCached.ts';
+import { CardState } from './Card.tsx';
 import type { WidgetProps } from './types.ts';
 
 const INTERACTIVE = 'button, a, input, select, textarea, label';
@@ -85,7 +86,7 @@ export function MailWidget({ instance, onConfigChange, headerActionsTarget }: Wi
     <div className="mail-widget" onDoubleClick={(event) => open(event)}>
       {headerActionsTarget ? createPortal(openButton, headerActionsTarget) : openButton}
       {account === null
-        ? <p className="mail-widget-note">로그인하면 이 브라우저에 추가한 메일 계정을 볼 수 있습니다.</p>
+        ? <CardState kind="empty">로그인하면 이 브라우저에 추가한 메일 계정을 볼 수 있습니다.</CardState>
         : <MailSummary accountId={account.id} folder={typeof instance.config.folder === 'string' ? instance.config.folder : 'all'}
           onFolder={(folder) => onConfigChange({ ...instance.config, folder })} onOpen={(event) => open(event, true)} />}
     </div>
@@ -143,7 +144,7 @@ function MailSummary({ accountId, folder, onFolder, onOpen }: MailSummaryProps) 
   if (accounts.length === 0) {
     return (
       <div className="mail-widget-empty">
-        <p className="mail-widget-note">메일 화면에서 계정을 추가하세요.</p>
+        <CardState kind="empty">메일 화면에서 계정을 추가하세요.</CardState>
         <button type="button" className="pill pill-quiet" onClick={onOpen}>메일 화면 열기</button>
       </div>
     );
@@ -193,8 +194,8 @@ function MailSummary({ accountId, folder, onFolder, onOpen }: MailSummaryProps) 
       {failed !== undefined && failedError !== null && (
         <p className="cache-error" role="status">{failed.label}: {failedError.message}</p>
       )}
-      {untouched && <p className="mail-widget-note">아직 자료를 가져오지 않았습니다.</p>}
-      {!untouched && fetched.length > 0 && recent.length === 0 && <p className="mail-widget-note">받은 메일이 없습니다.</p>}
+      {untouched && <CardState kind="empty">아직 자료를 가져오지 않았습니다.</CardState>}
+      {!untouched && fetched.length > 0 && recent.length === 0 && <CardState kind="empty">받은 메일이 없습니다.</CardState>}
       <ul className="mail-widget-list" ref={listRef}>
         {recent.map(({ account: mail, message }) => {
           const subject = message.subject === '' ? '(제목 없음)' : message.subject;

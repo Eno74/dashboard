@@ -8,6 +8,7 @@ import { STOCKS_HASH } from '../lib/route.ts';
 import { formatIndex, formatPrice, formatRate, portfolioTotals } from '../lib/stocks.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus } from './CacheStatus.tsx';
+import { CardState } from './Card.tsx';
 import { StockChange } from './StockChange.tsx';
 import type { WidgetProps } from './types.ts';
 
@@ -101,10 +102,10 @@ export function StocksWidget({ headerActionsTarget }: WidgetProps) {
       {watchlist.error !== null && quotes.data === null && <CacheStatus cached={watchlist} label="관심 종목" />}
       <CacheStatus cached={quotes} label="주식 시세" />
       {symbols === null && quotes.data === null && quotes.error === null && watchlist.error === null && (
-        <p>아직 자료를 가져오지 않았습니다.</p>
+        <CardState kind="empty">아직 자료를 가져오지 않았습니다.</CardState>
       )}
       {symbols !== null && symbols.length === 0 && (
-        <p className="stocks-widget-empty">관심 종목이 없습니다. 위젯을 더블클릭해 주식 화면에서 추가하세요.</p>
+        <CardState kind="empty">관심 종목이 없습니다. 위젯을 더블클릭해 주식 화면에서 추가하세요.</CardState>
       )}
       {symbols !== null && symbols.length > 0 && (
         <ul className="stocks-widget-list">

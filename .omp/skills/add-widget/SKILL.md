@@ -11,7 +11,7 @@ description: dashboard에 새 위젯을 추가하거나 기존 위젯을 크게 
 
 | 경우 | 할 일 |
 |---|---|
-| 기존 캐시만 읽음 (`caches.links`·`memo`·`timetable`·`weather`·`calendar`·`meals`) | 위젯 파일 + `registry.ts` 한 줄 |
+| 기존 캐시만 읽음 (`caches.links`·`memo`·`timetable`·`weather`·`calendar`·`meals`) | 위젯 파일 + `registry.ts` 한 줄 + `lib/layoutConfig.ts` 자리 한 줄 |
 | 새 서버 리소스 | 계약 먼저: `docs/data-model.md`, `docs/architecture.md` API 표, `cmd/server/schema.sql`, `web/src/lib/model.ts`. 그다음 `cmd/server/<resource>.go`+테스트, `lib/api.ts` 함수, `lib/cache.ts`의 `caches`, `lib/refresh.ts`의 `REFRESH_TARGETS`, `sources/server/index.ts` 갱신기 |
 | 외부 조회 (서버 거치지 않음) | `sources/<연동>/`에 격리. README 기술 스택에 없으면 사용자에게 먼저 묻는다 |
 
@@ -25,6 +25,7 @@ import { caches } from '../lib/cache.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus, LastUpdated } from './CacheStatus.tsx';
+import { CardState } from './Card.tsx';
 import type { WidgetProps } from './types.ts';
 
 export function ExampleWidget({ instance }: WidgetProps) {
@@ -38,7 +39,7 @@ export function ExampleWidget({ instance }: WidgetProps) {
   return (
     <div className="example-widget">
       <CacheStatus cached={cached} label="예시" />
-      {cached.data === null && cached.error === null && <p>아직 자료를 가져오지 않았습니다.</p>}
+      {cached.data === null && cached.error === null && <CardState kind="empty">아직 자료를 가져오지 않았습니다.</CardState>}
       {/* render cached.data */}
       <LastUpdated cached={cached} />
     </div>
@@ -47,16 +48,21 @@ export function ExampleWidget({ instance }: WidgetProps) {
 ```
 
 - `requestRefresh`는 실패해도 throw하지 않고 `false`를 돌려준다. 캐시의 기존 자료·성공 시각은 유지된다.
-- 미수집(`data === null && error === null`)과 빈 결과(`data: []`)를 구분해 표시한다. 가짜 자료를 채우지 않는다.
+- 미수집(`data === null && error === null`)과 빈 결과(`data: []`)를 구분해 표시한다. 둘 다 `CardState kind="empty"`, 불러오는 중은 `kind="loading"`, 실패는 `CacheStatus`(갱신 실패)나 `kind="error"`. 가짜 자료를 채우지 않는다.
+- 제목·여백·본문 스크롤은 `WidgetFrame`(공통 `Card` 뼈대, `card-fill`)이 맡는다. 위젯은 본문만 그리고 자체 패널 배경·테두리를 두지 않는다.
 
-## 3. 등록 (`web/src/widgets/registry.ts`)
+## 3. 등록 (`web/src/widgets/registry.ts`, `web/src/lib/layoutConfig.ts`)
 
 ```ts
-{ type: 'example', title: '예시', component: ExampleWidget, defaultSize: { w: 4, h: 6 }, minSize: { w: 3, h: 4 } },
+// registry.ts
+{ type: 'example', title: '예시', component: ExampleWidget, minSize: { w: 3, h: 4 } },
+// layoutConfig.ts, DASHBOARD_LAYOUT.slots: 기본 배치에서의 순서와 크기
+{ widget: 'example', w: 4, h: 6 },
 ```
 
 - `type`은 저장된 배치 문서의 키다. 배포 후 이름을 바꾸지 않는다.
-- 크기는 12열 기준. 좁은 화면(8열·4열)에서는 열 수에 맞춰 잘린다.
+- 크기는 12열·48px 줄 기준. 좁은 화면(8열·4열)에서는 열 수에 맞춰 잘린다. 자리를 정하지 않은 종류는 추가할 때 4×4로 놓인다.
+- 저장된 배치가 있는 기기는 그대로라서, 새 위젯은 기본 배치를 쓰는 기기에만 저절로 보인다. `#/layout`에서 자리를 확인한다.
 - `WidgetFrame`이 `WidgetBoundary`로 감싸므로 렌더 예외는 그 위젯 자리만 오류로 바뀐다.
 
 ## 4. 서버에 저장하는 위젯
@@ -100,10 +106,10 @@ async function commit(next: T): Promise<boolean> {
 
 ## 6. 스타일
 
-- 위젯 본문 클래스는 `<type>-widget`, 하위는 `<type>-widget-*` (예: `links-widget-row`). 위젯 내부 규칙은 `web/src/widgets/widgets.css`, 대시보드 프레임·공통 버튼은 `web/src/dashboard/dashboard.css`다.
-- 강조색: `dashboard.css`에 `.widget-frame[data-type='<type>'] { --widget-accent: #...; }` 한 줄. 없으면 기본 `#9fb4dc`.
+- 위젯 본문 클래스는 `<type>-widget`, 하위는 `<type>-widget-*` (예: `links-widget-row`). 위젯 내부 규칙은 `web/src/widgets/widgets.css`, 카드 뼈대·간격 단계는 `web/src/styles/layout.css`, 대시보드 격자 항목·공통 버튼은 `web/src/dashboard/dashboard.css`다.
+- 강조색: `dashboard.css`에 `.widget-frame[data-type='<type>'] { --widget-accent: #...; }` 한 줄. 없으면 기본 `#9fb4dc`(`layout.css`).
 - 버튼은 기본 모양이 없다. 일반 버튼에는 `pill`을 명시하고(제출 `pill pill-primary`, `.actions`의 보조 `pill pill-quiet`), 독자 모양이 필요한 버튼은 클래스 없이 위젯 CSS로 꾸민다. 제외 선택자를 늘리지 않는다.
-- 위젯 프레임에 `backdrop-filter`를 쓰지 않는다(사진 배경 위에서 프레임마다 GPU 비용, `firefox-profile` 분석 결과). 배경은 `#0a0f1c80`.
+- 카드에 `backdrop-filter`를 쓰지 않는다(사진 배경 위에서 카드마다 GPU 비용, `firefox-profile` 분석 결과). 배경은 반투명 `--card-bg`(`layout.css`).
 - 애니메이션은 `transform`·`opacity`만. `filter`·색 전환은 컴포지터 밖이라 매 프레임 다시 그린다.
 
 ## 7. 확인

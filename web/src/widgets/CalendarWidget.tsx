@@ -4,6 +4,7 @@ import type { CalendarEvent } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CalendarStatus } from './CalendarStatus.tsx';
+import { CardState } from './Card.tsx';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
@@ -57,8 +58,8 @@ export function CalendarWidget() {
   return (
     <div className="calendar-widget">
       <CalendarStatus cached={cached} />
-      {cached.data === null && cached.error === null && <p>아직 일정을 가져오지 않았습니다.</p>}
-      {cached.data !== null && events.length === 0 && <p>다가오는 일정이 없습니다.</p>}
+      {cached.data === null && cached.error === null && <CardState kind="empty">아직 일정을 가져오지 않았습니다.</CardState>}
+      {cached.data !== null && events.length === 0 && <CardState kind="empty">다가오는 일정이 없습니다.</CardState>}
       {groupByDay(events).map((group) => (
         <section key={group.key}>
           <h3>{dayHeading(group.key)}</h3>

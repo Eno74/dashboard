@@ -5,6 +5,7 @@ import { economyNamesOf, formatEconomyPeriod, formatEconomyValue } from '../lib/
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus } from './CacheStatus.tsx';
+import { CardState } from './Card.tsx';
 import type { WidgetProps } from './types.ts';
 
 /** Picked Bank of Korea ECOS key statistics (rates, exchange rates, prices). */
@@ -38,7 +39,7 @@ export function EconomyWidget({ instance, onConfigChange, headerActionsTarget }:
     <div className="economy-widget">
       {headerActionsTarget ? createPortal(editButton, headerActionsTarget) : editButton}
       <CacheStatus cached={cached} label="경제 지표" />
-      {cached.data === null && cached.error === null && <p>아직 자료를 가져오지 않았습니다.</p>}
+      {cached.data === null && cached.error === null && <CardState kind="empty">아직 자료를 가져오지 않았습니다.</CardState>}
       {editing ? (
         <div className="economy-widget-picker">
           {categories.map((category) => (
@@ -55,7 +56,7 @@ export function EconomyWidget({ instance, onConfigChange, headerActionsTarget }:
       ) : (
         cached.data !== null && (
           names.length === 0 ? (
-            <p className="economy-widget-empty">고른 지표가 없습니다. 편집에서 지표를 고르세요.</p>
+            <CardState kind="empty">고른 지표가 없습니다. 편집에서 지표를 고르세요.</CardState>
           ) : (
             <ul className="economy-widget-list">
               {names.map((name) => {

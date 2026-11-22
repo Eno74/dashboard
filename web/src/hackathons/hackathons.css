@@ -1,45 +1,9 @@
-/* Contests page: the same surfaces as dashboard widgets, without backdrop filtering. */
+/* Contests page (#/hackathons). The page shell and cards are in styles/layout.css. */
 .hackathons {
   --widget-accent: #f2b37a;
-  position: relative;
-  isolation: isolate;
-  min-height: 100svh;
-  box-sizing: border-box;
-  max-width: 96rem;
-  margin: 0 auto;
-  padding: 1rem 1.25rem 2.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   font-variant-numeric: tabular-nums;
 }
-.hackathons-panel {
-  position: relative;
-  box-sizing: border-box;
-  border-radius: var(--card-radius);
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  box-shadow: var(--card-shadow);
-  padding: 1rem 1.25rem;
-  min-width: 0;
-}
-.hackathons-panel::before {
-  content: '';
-  position: absolute;
-  inset: 0 28px auto;
-  height: 1px;
-  background: var(--card-highlight);
-  pointer-events: none;
-}
-.hackathons-panel:hover { border-color: var(--card-border-hover); }
-@supports (corner-shape: squircle) {
-  .hackathons-panel { corner-shape: squircle; border-radius: 38px; }
-}
-.hackathons-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; user-select: none; }
-.hackathons-bar h1 { margin: 0; font-size: 1.1rem; }
-.hackathons-bar-exit.pill { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; margin-inline-start: auto; }
 .hackathons-sub { color: #a7b4cc; font-size: .8rem; }
-.hackathons-filters { display: flex; flex-direction: column; gap: .8rem; }
 .hackathons-filters fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .hackathons-filters legend { padding: 0; margin-bottom: .3rem; color: var(--card-title-color); font-size: .75rem; letter-spacing: .08em; }
 .hackathons-chips { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -81,8 +45,6 @@
   padding: .45rem .7rem;
   font: inherit;
 }
-.hackathons-status { display: flex; flex-direction: column; gap: .6rem; }
-.hackathons-status p { margin: 0; }
 .hackathons-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
 .hackathons-status-row .pill { margin-left: auto; }
 .hackathons-notice { color: #ffd27a; font-size: .85rem; }
@@ -111,12 +73,7 @@
 .hackathons-view { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; }
 .hackathons-sort { display: flex; align-items: center; gap: .4rem; color: #a7b4cc; font-size: .8rem; }
 .hackathons-sort select { padding: 4px 8px; border: 1px solid #dbe8ff26; border-radius: 8px; background: #0a0f1c80; color: #e6ecf5; font: inherit; }
-.hackathons-login { background: none; border: 0; box-shadow: none; padding: 0; }
-.hackathons-login::before { content: none; }
 @media (max-width: 640px) {
-  .hackathons { padding: .75rem .75rem 2rem; gap: 10px; }
-  .hackathons-bar { padding: 8px 10px; }
-  .hackathons-panel:not(.hackathons-bar, .hackathons-login) { padding: 14px 16px; }
   .hackathons-search { flex: 1 1 100%; margin-left: 0; }
   .hackathons-search input { flex: 1; }
 }

@@ -70,7 +70,7 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `WidgetInstance` | `id: string`, `type: string`, `config: Record<string, unknown>` | `id`는 문서 내 유일한 UUID, `type`은 등록 키. `config`에는 표시 옵션·리소스 참조만 두며 비밀값은 넣지 않는다. |
 | `GridItem` | `i: string`, `x: number`, `y: number`, `w: number`, `h: number` | `i = WidgetInstance.id`. 좌표는 0 이상 정수, 크기는 양의 정수. 화면 너비 구간별 같은 `i`는 한 번만 등장한다. |
 
-`layouts`의 키는 `lg`, `md`, `sm` 같은 화면 너비 구간이다. 구간별 격자 열 수·최소 크기는 웹 위젯 레지스트리가 정한다. 알 수 없는 위젯 종류는 문서에서 삭제하지 않고 해당 자리만 비활성 표시한다.
+`layouts`의 키는 `lg`, `md`, `sm` 같은 화면 너비 구간이다. 구간별 격자 열 수는 `web/src/lib/layout.ts`(`COLS`), 최소 크기는 웹 위젯 레지스트리가, 저장된 배치가 없을 때의 기본 배치(순서·크기)는 `web/src/lib/layoutConfig.ts`(`DASHBOARD_LAYOUT`)가 정한다. 알 수 없는 위젯 종류는 문서에서 삭제하지 않고 해당 자리만 비활성 표시한다.
 
 ## 4. 브라우저의 로컬 설정과 캐시
 

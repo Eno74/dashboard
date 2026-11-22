@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react';
 import type { CalendarEvent, CalendarEventInput } from '../lib/model.ts';
 import { type EventForm, eventToForm, formToInput, newEventForm, timeLabel } from './calendarMonth.ts';
+import { CardState } from './Card.tsx';
 
 interface Editing {
   /** null while adding a new event. */
@@ -134,7 +135,7 @@ export function CalendarDayEvents({
 
   return (
     <>
-      {loaded && events.length === 0 && <p>이 날은 일정이 없습니다.</p>}
+      {loaded && events.length === 0 && <CardState kind="empty">이 날은 일정이 없습니다.</CardState>}
       <ul className="calendar-list">
         {events.map((event) => (
           <li key={event.id}>

@@ -29,6 +29,7 @@ import {
   shiftMonth,
   WEEKDAYS,
 } from './calendarMonth.ts';
+import { CardState } from './Card.tsx';
 import { errorMessage, SaveMessage, type SaveState, Toast } from './SaveStatus.tsx';
 import type { WidgetProps } from './types.ts';
 
@@ -460,7 +461,7 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
       {mode === 'agenda' && (
         <div ref={detailRef} className="calendar-month-detail">
           <h3>{dayHeading(selected)}</h3>
-          {cached.data === null && cached.error === null && <p>아직 일정을 가져오지 않았습니다.</p>}
+          {cached.data === null && cached.error === null && <CardState kind="empty">아직 일정을 가져오지 않았습니다.</CardState>}
           <CalendarDayEvents key={selected} dayKey={selected} events={selectedEvents} {...dayEventsProps} />
         </div>
       )}

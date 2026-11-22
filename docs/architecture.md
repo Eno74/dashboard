@@ -235,8 +235,8 @@ Google 인증 환경변수 4개가 없거나 형식이 잘못되면 DB를 열기
 
 ## 7. 새 위젯 추가 절차 — 현재 구현 계약
 
-1. `widgets/<type>`에 표시 컴포넌트를 둔다. 기존 캐시를 사용하면 source나 API를 추가하지 않는다.
-2. `widgets/registry.ts`에 `{ type, title, component, defaultSize, minSize }`를 등록한다. 시계처럼 데이터 수집이 없는 위젯은 표시 파일과 등록만으로 추가한다.
+1. `widgets/<type>`에 표시 컴포넌트를 둔다. 기존 캐시를 사용하면 source나 API를 추가하지 않는다. 제목·여백·스크롤은 대시보드의 `WidgetFrame`(공통 `Card` 뼈대)이 맡고, 위젯은 본문만 그린다. 미수집·빈 자료는 `CardState`로 표시한다.
+2. `widgets/registry.ts`에 `{ type, title, component, minSize }`를 등록하고, `lib/layoutConfig.ts`의 `DASHBOARD_LAYOUT.slots`에 `{ widget: '<type>', w, h }`로 기본 자리와 크기를 적는다. 시계처럼 데이터 수집이 없는 위젯은 표시 파일, 등록, 자리 한 줄씩으로 추가한다.
 3. 새 인스턴스에 UUID를 발급하고 `WidgetInstance`·화면 구간별 `GridItem`을 이 계정·기기의 배치 문서(`dashboard:layout:<accountId>`)에 추가한다. 기기별 위젯 설정(달력 보기, 생활관)은 `instance.config`에 둔다. 시간표의 표시 학기·eclass 과목 연결은 계정별 `TimetableSettings`에 둔다. 위젯마다 자체 캐시 복사본을 만들지 않으며 데이터 대상(학기·생활관)이 다르면 캐시 키를 분리한다.
 4. 새 데이터 연동이 필요한 경우에만 독립 source와 모델·캐시 키를 정의한다.
 5. 권한·외부 조회 부작용·비밀값 경계와 미수집/오래된 캐시/연동 실패/렌더링 실패를 확인한다. README 밖 의존성이 필요하면 추가 전에 묻는다.

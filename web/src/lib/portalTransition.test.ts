@@ -119,7 +119,7 @@ it('surfaces back into the widget the camera dived into', async () => {
   const { diveIntoWidget, surfaceToDashboard, useDashboardSurface } = await import('./portalTransition.ts');
   await diveIntoWidget(stage.a, '#/stocks', new AbortController().signal);
   expect(location.hash).toBe('#/stocks');
-  await surfaceToDashboard(stage.page, '.stocks-panel', new AbortController().signal);
+  await surfaceToDashboard(stage.page, '.card', new AbortController().signal);
   expect(location.hash).toBe('#/dashboard');
   stage.keyframes.clear();
   useDashboardSurface(stage.container as never, true);
@@ -169,8 +169,8 @@ it('surfaces into the viewport centre without a dive after a reload', async () =
   const querySelectorAll = vi.fn(() => [panel]);
   const page = { classList: classes(), querySelectorAll } as unknown as HTMLElement;
   const { surfaceToDashboard } = await import('./portalTransition.ts');
-  await surfaceToDashboard(page, '.hackathons-panel', new AbortController().signal);
-  expect(querySelectorAll).toHaveBeenCalledWith('.hackathons-panel');
+  await surfaceToDashboard(page, '.card', new AbortController().signal);
+  expect(querySelectorAll).toHaveBeenCalledWith('.card');
   // Panel centre (200, 150) shrinks to 0.75 toward (500, 400) as the page leaves.
   expect(stage.keyframes.get('panel')?.[0]?.[1]?.transform).toBe('translate(75px, 62.5px) scale(0.75)');
 });

@@ -1,7 +1,9 @@
 import {
-  type FormEvent, type KeyboardEvent, type MouseEvent, type SyntheticEvent, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  type FormEvent, type KeyboardEvent, type SyntheticEvent, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
+import { DivePage } from '../layout/DivePage.tsx';
+import { PageLayout } from '../layout/PageLayout.tsx';
 import {
   disconnectGmail, disconnectMicrosoftMail, GMAIL_CONNECT_URL, getGmailAccounts, MAIL_BODY_NEEDS_RECONNECT, MAIL_LOGIN_FAILED,
   MAIL_NOT_CONNECTED, MICROSOFT_MAIL_CONNECT_URL,
@@ -14,15 +16,15 @@ import {
 } from '../lib/mailAccounts.ts';
 import { fillMailFrame, mailFrameShell } from '../lib/mailHtml.ts';
 import type { MailAccount, MailBody, MailBox, MailMessage, MailProvider } from '../lib/model.ts';
-import { surfaceToDashboard, useDiveArrival } from '../lib/portalTransition.ts';
+import { BREAKPOINTS } from '../lib/layout.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useStore } from '../lib/useCached.ts';
 import { CacheStatus, formatTime, RefreshButton } from '../widgets/CacheStatus.tsx';
+import { CardState } from '../widgets/Card.tsx';
 import { useMailCaches } from '../widgets/MailWidget.tsx';
 import { errorMessage } from '../widgets/SaveStatus.tsx';
 
-const PANELS = '.mail-page-panel';
 const NAVER_HELP_2FA = 'https://help.naver.com/service/5640/contents/19238?lang=ko';
 const NAVER_HELP_APP_PASSWORD = 'https://help.naver.com/service/5640/contents/8584?lang=ko';
 const NAVER_HELP_IMAP = 'https://help.naver.com/service/30029/contents/21344?lang=ko';
@@ -53,49 +55,15 @@ function entryKey({ account, message }: MailEntry): string {
 
 export function MailPage() {
   const { session, account } = useActiveAccount();
-  const root = useRef<HTMLElement>(null);
-
-  // Restore the top before the arrival measures this page's panels.
-  useLayoutEffect(() => { window.scrollTo(0, 0); }, []);
-  useDiveArrival(root, PANELS);
-  const leaving = useRef<AbortController | null>(null);
-  useEffect(() => () => leaving.current?.abort(), []);
-
-  function back() {
-    if (leaving.current || !root.current) return;
-    const controller = new AbortController();
-    leaving.current = controller;
-    void surfaceToDashboard(root.current, PANELS, controller.signal).finally(() => {
-      if (leaving.current === controller) leaving.current = null;
-    });
-  }
-
-  function onBarDoubleClick(event: MouseEvent<HTMLElement>) {
-    if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea, label')) return;
-    back();
-  }
-
   return (
-    <main className="mail-page" ref={root}>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: double-click is a mouse shortcut for the back button */}
-      <header className="mail-page-bar mail-page-panel" onDoubleClick={onBarDoubleClick}>
-        <h1>메일</h1>
-        <button type="button" className="pill pill-quiet mail-page-bar-exit" aria-label="대시보드로 돌아가기"
-          title="대시보드로 돌아가기" onClick={back}>
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m21 3-7 7m0-7v7h7M3 21l7-7m-7 0h7v7" />
-          </svg>
-        </button>
-      </header>
-      {account === null
-        ? <div className="mail-page-panel mail-page-login"><LoginPanel session={session} /></div>
-        : <MailAccounts key={account.id} accountId={account.id} />}
-    </main>
+    <DivePage className="mail-page" bar={<h1>메일</h1>}>
+      {account === null ? <LoginPanel session={session} /> : <MailAccounts key={account.id} accountId={account.id} />}
+    </DivePage>
   );
 }
 
-function MailAccounts({ accountId }: { accountId: number }) {
+/** The three mail panes; placement in layoutConfig.ts. */
+export function MailAccounts({ accountId }: { accountId: number }) {
   const store = mailAccountsStoreFor(accountId);
   const accounts = useStore(store);
   const [notice, setNotice] = useState<string | null>(null);
@@ -131,7 +99,9 @@ function MailAccounts({ accountId }: { accountId: number }) {
 
   function showReader() {
     setReading(true);
-    if (window.matchMedia('(width < 900px)').matches) requestAnimationFrame(() => readerBack.current?.focus());
+    // One column: the reader replaces the list, so move focus to its back button.
+    const width = readerBack.current?.closest('.layout')?.clientWidth ?? Number.POSITIVE_INFINITY;
+    if (width < BREAKPOINTS.lg) requestAnimationFrame(() => readerBack.current?.focus());
   }
 
   function closeReader() {
@@ -197,95 +167,106 @@ function MailAccounts({ accountId }: { accountId: number }) {
 
   return (
     <div className="mail-page-inbox" data-reading={reading}>
-      <nav className="mail-page-panel mail-page-folders" aria-label="메일함">
-        <div className="mail-page-folder-list">
-          <button type="button" className="mail-page-folder" aria-current={!selectedAccount} onClick={() => chooseFolder('all')}>
-            <strong>모든 받은편지함</strong>
-            {total !== null && <span className="mail-page-badge"><span className="sr-only">안 읽음 </span>{total}</span>}
-          </button>
-          {accounts.map((mail) => {
-            const unread = boxes.get(mail.id)?.unread;
-            return (
-              <button key={mail.id} type="button" className="mail-page-folder" aria-current={selectedAccount === mail}
-                title={mail.label} onClick={() => chooseFolder(mail.id)}>
-                <span className="mail-page-folder-name">
-                  <span className="mail-page-provider">{MAIL_PROVIDER_NAMES[mail.provider]}</span>
-                  <span className="mail-page-ellipsis">{mail.label}</span>
-                </span>
-                {caches.get(mail.id)?.error && <span className="mail-page-error-dot"><span className="sr-only">갱신 실패</span></span>}
-                {unread != null && <span className="mail-page-badge"><span className="sr-only">안 읽음 </span>{unread}</span>}
-              </button>
-            );
-          })}
-        </div>
-        <select className="mail-page-select" aria-label="메일함" value={selectedAccount?.id ?? 'all'}
-          onChange={(event) => chooseFolder(event.target.value)}>
-          <option value="all">모든 받은편지함{total !== null ? ` (${total})` : ''}</option>
-          {accounts.map((mail) => {
-            const unread = boxes.get(mail.id)?.unread;
-            return <option key={mail.id} value={mail.id}>{mail.label}{unread != null ? ` (${unread})` : ''}</option>;
-          })}
-        </select>
-        <div className="mail-page-folder-actions">
-          <button ref={addButton} type="button" className="pill pill-primary" onClick={() => { setAdding(true); showReader(); }}>계정 추가</button>
-          <RefreshButton onRefresh={() => requestRefresh('mail')} />
-        </div>
-      </nav>
-      <section className="mail-page-panel mail-page-messages" aria-label="메일 목록">
-        {notice !== null && <p className="mail-page-notice" role="status">{notice}</p>}
-        {selectedAccount && selectedCache
-          ? <MailAccountSection key={selectedAccount.id} accountId={accountId} mail={selectedAccount} cached={selectedCache} />
-          : (
-            <header className="mail-page-account">
-              <h2>모든 받은편지함</h2>
-              <p className="mail-page-sub">받은편지함 최근 메일만 읽어 옵니다. 메일을 보내거나 지우지 않습니다.</p>
-              {failed.length > 0 && (
-                <div className="mail-page-fix" role="status">갱신하지 못한 계정:
-                  {failed.map((mail) => <button key={mail.id} type="button" className="pill pill-quiet"
-                    onClick={() => chooseFolder(mail.id)}>{mail.label}</button>)}
-                </div>
-              )}
-              {accounts.length === 0 && <p>아직 추가한 메일 계정이 없습니다. '계정 추가'로 시작하세요.</p>}
-              {accounts.length > 0 && failed.length === 0 && accounts.every((mail) => !boxes.get(mail.id)) &&
-                <p>아직 자료를 가져오지 않았습니다.</p>}
-              {accounts.some((mail) => boxes.get(mail.id)) && entries.length === 0 && <p>받은편지함이 비어 있습니다.</p>}
-            </header>
-          )}
-        {entries.length > 0 && (
-          <div className="mail-page-list" ref={list} role="tablist" aria-label="메일" aria-orientation="vertical">
-            {groupMailByDate(entries, now).map(({ group, entries: run }) => (
-              <div key={group} className="mail-page-group">
-                <h3>{group}</h3>
-                {run.map((entry) => {
-                  const key = entryKey(entry);
-                  const { account, message } = entry;
+      <PageLayout
+        page="mail"
+        cards={{
+          folders: (
+            <nav className="card mail-page-folders" aria-label="메일함">
+              <div className="mail-page-folder-list">
+                <button type="button" className="mail-page-folder" aria-current={!selectedAccount} onClick={() => chooseFolder('all')}>
+                  <strong>모든 받은편지함</strong>
+                  {total !== null && <span className="mail-page-badge"><span className="sr-only">안 읽음 </span>{total}</span>}
+                </button>
+                {accounts.map((mail) => {
+                  const unread = boxes.get(mail.id)?.unread;
                   return (
-                    <button key={key} type="button" className="mail-page-item" role="tab" data-key={key} data-unread={message.unread}
-                      aria-selected={selectedId === key} aria-controls="mail-page-content" tabIndex={selectedId === key ? 0 : -1}
-                      onClick={() => { setMessageKey(key); setAdding(false); showReader(); }} onKeyDown={(event) => move(event, key)}>
-                      <span className="mail-page-item-head">
-                        <span className="mail-page-from mail-page-ellipsis">{message.from}</span>
-                        {!selectedAccount && <small className="mail-page-origin mail-page-ellipsis">{account.label}</small>}
-                        <time dateTime={message.date ?? undefined}>{listMailTime(message.date, now)}</time>
+                    <button key={mail.id} type="button" className="mail-page-folder" aria-current={selectedAccount === mail}
+                      title={mail.label} onClick={() => chooseFolder(mail.id)}>
+                      <span className="mail-page-folder-name">
+                        <span className="mail-page-provider">{MAIL_PROVIDER_NAMES[mail.provider]}</span>
+                        <span className="mail-page-ellipsis">{mail.label}</span>
                       </span>
-                      <span className="mail-page-subject mail-page-ellipsis">
-                        {message.unread && <span className="sr-only">안 읽음 </span>}{message.subject || '(제목 없음)'}
-                      </span>
-                      {message.preview && <span className="mail-page-preview mail-page-ellipsis">{message.preview}</span>}
+                      {caches.get(mail.id)?.error && <span className="mail-page-error-dot"><span className="sr-only">갱신 실패</span></span>}
+                      {unread != null && <span className="mail-page-badge"><span className="sr-only">안 읽음 </span>{unread}</span>}
                     </button>
                   );
                 })}
               </div>
-            ))}
-          </div>
-        )}
-      </section>
-      <section className="mail-page-panel mail-page-reader" role="tabpanel" id="mail-page-content" aria-label="메일 내용">
-        <button ref={readerBack} type="button" className="pill pill-quiet mail-page-reader-back" onClick={closeReader}>← 목록</button>
-        {adding ? <><h2>계정 추가</h2><MailAddForm accountId={accountId} accounts={accounts} onClose={closeReader} /></>
-          : selected ? <MailReader key={selectedId} entry={selected} bodies={bodies} />
-            : <p className="mail-page-sub">메일을 선택하세요.</p>}
-      </section>
+              <select className="mail-page-select" aria-label="메일함" value={selectedAccount?.id ?? 'all'}
+                onChange={(event) => chooseFolder(event.target.value)}>
+                <option value="all">모든 받은편지함{total !== null ? ` (${total})` : ''}</option>
+                {accounts.map((mail) => {
+                  const unread = boxes.get(mail.id)?.unread;
+                  return <option key={mail.id} value={mail.id}>{mail.label}{unread != null ? ` (${unread})` : ''}</option>;
+                })}
+              </select>
+              <div className="mail-page-folder-actions">
+                <button ref={addButton} type="button" className="pill pill-primary" onClick={() => { setAdding(true); showReader(); }}>계정 추가</button>
+                <RefreshButton onRefresh={() => requestRefresh('mail')} />
+              </div>
+            </nav>
+          ),
+          messages: (
+            <section className="card mail-page-messages" aria-label="메일 목록">
+              {notice !== null && <p className="mail-page-notice" role="status">{notice}</p>}
+              {selectedAccount && selectedCache
+                ? <MailAccountSection key={selectedAccount.id} accountId={accountId} mail={selectedAccount} cached={selectedCache} />
+                : (
+                  <header className="mail-page-account">
+                    <h2>모든 받은편지함</h2>
+                    <p className="mail-page-sub">받은편지함 최근 메일만 읽어 옵니다. 메일을 보내거나 지우지 않습니다.</p>
+                    {failed.length > 0 && (
+                      <div className="mail-page-fix" role="status">갱신하지 못한 계정:
+                        {failed.map((mail) => <button key={mail.id} type="button" className="pill pill-quiet"
+                          onClick={() => chooseFolder(mail.id)}>{mail.label}</button>)}
+                      </div>
+                    )}
+                    {accounts.length === 0 && <p>아직 추가한 메일 계정이 없습니다. '계정 추가'로 시작하세요.</p>}
+                    {accounts.length > 0 && failed.length === 0 && accounts.every((mail) => !boxes.get(mail.id)) &&
+                      <CardState kind="empty">아직 자료를 가져오지 않았습니다.</CardState>}
+                    {accounts.some((mail) => boxes.get(mail.id)) && entries.length === 0 && <CardState kind="empty">받은편지함이 비어 있습니다.</CardState>}
+                  </header>
+                )}
+              {entries.length > 0 && (
+                <div className="mail-page-list" ref={list} role="tablist" aria-label="메일" aria-orientation="vertical">
+                  {groupMailByDate(entries, now).map(({ group, entries: run }) => (
+                    <div key={group} className="mail-page-group">
+                      <h3>{group}</h3>
+                      {run.map((entry) => {
+                        const key = entryKey(entry);
+                        const { account, message } = entry;
+                        return (
+                          <button key={key} type="button" className="mail-page-item" role="tab" data-key={key} data-unread={message.unread}
+                            aria-selected={selectedId === key} aria-controls="mail-page-content" tabIndex={selectedId === key ? 0 : -1}
+                            onClick={() => { setMessageKey(key); setAdding(false); showReader(); }} onKeyDown={(event) => move(event, key)}>
+                            <span className="mail-page-item-head">
+                              <span className="mail-page-from mail-page-ellipsis">{message.from}</span>
+                              {!selectedAccount && <small className="mail-page-origin mail-page-ellipsis">{account.label}</small>}
+                              <time dateTime={message.date ?? undefined}>{listMailTime(message.date, now)}</time>
+                            </span>
+                            <span className="mail-page-subject mail-page-ellipsis">
+                              {message.unread && <span className="sr-only">안 읽음 </span>}{message.subject || '(제목 없음)'}
+                            </span>
+                            {message.preview && <span className="mail-page-preview mail-page-ellipsis">{message.preview}</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          ),
+          reader: (
+            <section className="card mail-page-reader" role="tabpanel" id="mail-page-content" aria-label="메일 내용">
+              <button ref={readerBack} type="button" className="pill pill-quiet mail-page-reader-back" onClick={closeReader}>← 목록</button>
+              {adding ? <><h2>계정 추가</h2><MailAddForm accountId={accountId} accounts={accounts} onClose={closeReader} /></>
+                : selected ? <MailReader key={selectedId} entry={selected} bodies={bodies} />
+                  : <p className="mail-page-sub">메일을 선택하세요.</p>}
+            </section>
+          ),
+        }}
+      />
     </div>
   );
 }

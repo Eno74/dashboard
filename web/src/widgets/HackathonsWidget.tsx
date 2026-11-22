@@ -9,6 +9,7 @@ import { HACKATHONS_HASH } from '../lib/route.ts';
 import { useCached, useStore } from '../lib/useCached.ts';
 import { useNow } from '../lib/useNow.ts';
 import { CacheStatus } from './CacheStatus.tsx';
+import { CardState } from './Card.tsx';
 import type { WidgetProps } from './types.ts';
 
 const INTERACTIVE = 'button, a, input, select, textarea, label';
@@ -77,8 +78,8 @@ export function HackathonsWidget({ headerActionsTarget }: WidgetProps) {
     <div className="hackathons-widget" onDoubleClick={(event) => open(event)}>
       {headerActionsTarget ? createPortal(openButton, headerActionsTarget) : openButton}
       <CacheStatus cached={cached} label="공모전" />
-      {cached.data === null && cached.error === null && <p>아직 자료를 가져오지 않았습니다.</p>}
-      {cached.data !== null && items.length === 0 && <p className="hackathons-widget-note">필터에 맞는 공모전이 없습니다</p>}
+      {cached.data === null && cached.error === null && <CardState kind="empty">아직 자료를 가져오지 않았습니다.</CardState>}
+      {cached.data !== null && items.length === 0 && <CardState kind="empty">필터에 맞는 공모전이 없습니다</CardState>}
       {newCount > 0 && <p className="hackathons-widget-note">새 공고 {newCount}개</p>}
       {(cached.data?.failed.length ?? 0) > 0 && (
         <p className="hackathons-widget-note" role="status">{cached.data?.failed.map((source) => HACKATHON_SOURCE_NAMES[source]).join(' · ')} 갱신 실패</p>
