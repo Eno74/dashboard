@@ -3,8 +3,8 @@ import {
 } from 'react';
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
 import {
-  disconnectGmail, disconnectMicrosoftMail, GMAIL_CONNECT_URL, getGmailAccounts, MAIL_LOGIN_FAILED, MAIL_NOT_CONNECTED,
-  MICROSOFT_MAIL_CONNECT_URL,
+  disconnectGmail, disconnectMicrosoftMail, GMAIL_CONNECT_URL, getGmailAccounts, MAIL_BODY_NEEDS_RECONNECT, MAIL_LOGIN_FAILED,
+  MAIL_NOT_CONNECTED, MICROSOFT_MAIL_CONNECT_URL,
 } from '../lib/api.ts';
 import type { Cached } from '../lib/cache.ts';
 import {
@@ -12,7 +12,7 @@ import {
   MAIL_PROVIDER_NAMES, MAIL_WEBMAIL_URLS, type MailAccountDraft, mailAccountsStoreFor, NAVER_IMAP_HOST, removeMailAccount,
   sortedRecentMail, syncGmailAccounts, updateMailPassword,
 } from '../lib/mailAccounts.ts';
-import { fillMailFrame, MAIL_FRAME_SHELL } from '../lib/mailHtml.ts';
+import { fillMailFrame, mailFrameShell } from '../lib/mailHtml.ts';
 import type { MailAccount, MailBody, MailBox, MailMessage, MailProvider } from '../lib/model.ts';
 import { surfaceToDashboard, useDiveArrival } from '../lib/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
@@ -354,9 +354,9 @@ function MailBodyView({ entry, bodies, onRetry }: { entry: MailEntry; bodies: Ma
   }, [loaded, account, message.id, key, bodies]);
 
   if (state !== null && 'body' in state) {
-    const { contentType, content } = state.body;
-    if (contentType === 'html') return <MailHtmlFrame html={content} />;
-    return <div className="mail-page-reader-text">{content || '본문이 없습니다.'}</div>;
+    const { body } = state;
+    if (body.contentType === 'html') return <MailHtml body={body} />;
+    return <div className="mail-page-reader-text">{body.content || '본문이 없습니다.'}</div>;
   }
   return (
     <div className="mail-page-reader-pending">
@@ -364,8 +364,24 @@ function MailBodyView({ entry, bodies, onRetry }: { entry: MailEntry; bodies: Ma
       {state === null
         ? <p className="mail-page-sub" role="status">본문을 불러오는 중…</p>
         : <p className="mail-page-notice" role="alert">본문을 불러오지 못했습니다. {state.error}
-          {' '}<button type="button" className="pill pill-quiet" onClick={onRetry}>다시 시도</button></p>}
+          {' '}{account.provider === 'gmail' && state.error === MAIL_BODY_NEEDS_RECONNECT
+            ? <a className="pill pill-primary" href={GMAIL_CONNECT_URL}>Gmail 다시 연결</a>
+            : <button type="button" className="pill pill-quiet" onClick={onRetry}>다시 시도</button>}</p>}
     </div>
+  );
+}
+
+/** An HTML body on the dashboard surface (its own backgrounds removed), or as sent on white. */
+function MailHtml({ body }: { body: MailBody }) {
+  const [original, setOriginal] = useState(false);
+  return (
+    <>
+      <button type="button" className="pill pill-quiet mail-page-reader-original" aria-pressed={original}
+        onClick={() => setOriginal((value) => !value)}>
+        {original ? '대시보드 배경으로 보기' : '원래 배경으로 보기'}
+      </button>
+      <MailHtmlFrame key={String(original)} body={body} original={original} />
+    </>
   );
 }
 
@@ -373,8 +389,9 @@ function MailBodyView({ entry, bodies, onRetry }: { entry: MailEntry; bodies: Ma
  * An HTML body in a sandboxed frame without scripts, forms or top navigation (see lib/mailHtml.ts).
  * allow-same-origin only lets this page fill and measure the frame; links open as new, unsandboxed tabs.
  */
-function MailHtmlFrame({ html }: { html: string }) {
+function MailHtmlFrame({ body, original }: { body: MailBody; original: boolean }) {
   const observer = useRef<ResizeObserver | null>(null);
+  const shell = useMemo(() => mailFrameShell(original), [original]);
   useEffect(() => () => observer.current?.disconnect(), []);
 
   // Each load is a fresh shell: fill it, then let the frame grow to its content, so the reader pane is the one scroll container.
@@ -382,7 +399,7 @@ function MailHtmlFrame({ html }: { html: string }) {
     const frame = event.currentTarget;
     const doc = frame.contentDocument;
     if (!doc) return;
-    fillMailFrame(doc, html);
+    fillMailFrame(doc, body, original);
     const resize = () => {
       // A body with height: 100% keeps the root at the frame height; its scrollHeight still grows with the content.
       const height = Math.max(doc.documentElement.getBoundingClientRect().height, doc.body?.scrollHeight ?? 0);
@@ -396,8 +413,8 @@ function MailHtmlFrame({ html }: { html: string }) {
   }
 
   return (
-    <iframe className="mail-page-reader-frame" title="메일 본문" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-      referrerPolicy="no-referrer" srcDoc={MAIL_FRAME_SHELL} onLoad={fill} />
+    <iframe className="mail-page-reader-frame" data-original={original} title="메일 본문"
+      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={shell} onLoad={fill} />
   );
 }
 

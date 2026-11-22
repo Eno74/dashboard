@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -121,20 +122,90 @@ type MailBody struct {
 	// ContentType is "html" or "text".
 	ContentType string `json:"contentType"`
 	Content     string `json:"content"`
+	// Images are the inline images an HTML body references as cid:<contentId>.
+	Images []MailImage `json:"images"`
+}
+
+// MailImage is one inline image of an HTML body; Data is sent as standard base64.
+type MailImage struct {
+	ContentID   string `json:"contentId"`
+	ContentType string `json:"contentType"`
+	Data        []byte `json:"data"`
 }
 
 const (
 	// mailBodyMaxBytes caps MailBody.Content; a longer body is cut at a character boundary.
 	mailBodyMaxBytes = 4 << 20
-	// maxMailBodyUpstream bounds one provider response carrying a message body.
+	// maxMailBodyUpstream bounds one provider response carrying a message body or its inline images.
 	maxMailBodyUpstream = 16 << 20
+	// mailInlineImageLimit and mailInlineBytesMax bound the inline images of one body.
+	mailInlineImageLimit = 30
+	mailInlineBytesMax   = 8 << 20
 )
 
+// mailImageTypes are the raster image types shown in a mail; SVG is never one (it can carry script).
+var mailImageTypes = map[string]bool{
+	"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true, "image/avif": true, "image/bmp": true,
+}
+
+// mailImageType returns the normalized media type when it is one of mailImageTypes, else "".
+func mailImageType(contentType string) string {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if mediaType == "image/jpg" {
+		mediaType = "image/jpeg"
+	}
+	if err != nil || !mailImageTypes[mediaType] {
+		return ""
+	}
+	return mediaType
+}
+
+// mailContentID is a Content-ID without its angle brackets; "" when it is unusable.
+func mailContentID(raw string) string {
+	id := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(raw), "<"), ">")
+	if id == "" || len(id) > 256 || strings.ContainsFunc(id, func(r rune) bool { return r <= ' ' || r == 0x7f || r == '"' }) {
+		return ""
+	}
+	return id
+}
+
+// mailImages collects the inline images of one body within mailInlineImageLimit and mailInlineBytesMax,
+// keeping only those the HTML references.
+type mailImages struct {
+	html  string // lowercased HTML body
+	list  []MailImage
+	bytes int
+}
+
+func newMailImages(html string) *mailImages {
+	return &mailImages{html: strings.ToLower(html)}
+}
+
+// wants reports whether an image of this raw Content-ID, type and size may still be added,
+// so providers fetch nothing that add would drop.
+func (m *mailImages) wants(rawContentID, contentType string, size int) bool {
+	id := strings.ToLower(mailContentID(rawContentID))
+	return id != "" && mailImageType(contentType) != "" && len(m.list) < mailInlineImageLimit && m.bytes+size <= mailInlineBytesMax &&
+		(strings.Contains(m.html, "cid:"+id) || strings.Contains(m.html, "cid:"+strings.ReplaceAll(id, "@", "%40")))
+}
+
+func (m *mailImages) add(rawContentID, contentType string, data []byte) {
+	if len(data) == 0 || !m.wants(rawContentID, contentType, len(data)) {
+		return
+	}
+	m.list = append(m.list, MailImage{ContentID: mailContentID(rawContentID), ContentType: mailImageType(contentType), Data: data})
+	m.bytes += len(data)
+}
+
 // writeMailBody is the one exit of every body endpoint; the content (valid UTF-8 from charsetText or
-// upstream JSON) is cut to mailBodyMaxBytes at a character boundary.
+// upstream JSON) is cut to mailBodyMaxBytes at a character boundary. Text bodies carry no images.
 func writeMailBody(w http.ResponseWriter, body MailBody) {
 	if body.ContentType != "html" {
 		body.ContentType = "text"
+		body.Images = nil
+	}
+	if body.Images == nil {
+		body.Images = []MailImage{}
 	}
 	if len(body.Content) > mailBodyMaxBytes {
 		cut := mailBodyMaxBytes

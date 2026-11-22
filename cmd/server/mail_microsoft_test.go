@@ -428,7 +428,7 @@ func TestMicrosoftMessageBody(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
 		}
-		if got != want {
+		if got.ContentType != want.ContentType || got.Content != want.Content || len(got.Images) != 0 {
 			t.Errorf("%s body = %.80q (%s)", path, got.Content, got.ContentType)
 		}
 	}
@@ -437,4 +437,41 @@ func TestMicrosoftMessageBody(t *testing.T) {
 
 	s.microsoft = nil
 	expect(t, do(h, "GET", "/api/mail/microsoft/messages/m2", ""), 503)
+}
+
+func TestMicrosoftMessageInlineImages(t *testing.T) {
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
+	}))
+	defer auth.Close()
+	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1.0/me/messages/m1":
+			writeJSON(w, 200, map[string]any{"body": map[string]string{"contentType": "html", "content": `<img src="cid:image001.png@01D">`}})
+		case "/v1.0/me/messages/m1/attachments":
+			if r.URL.Query().Get("$filter") != "isInline eq true" {
+				http.Error(w, "bad filter", 400)
+				return
+			}
+			writeJSON(w, 200, map[string]any{"value": []map[string]any{
+				{"contentId": "image001.png@01D", "contentType": "image/png", "contentBytes": []byte("png-bytes")},
+				{"contentId": "image001.png@01D", "contentType": "image/svg+xml", "contentBytes": []byte("<svg/>")},
+				{"contentId": "other", "contentType": "image/png", "contentBytes": []byte("unused")},
+			}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer graph.Close()
+	s, h, uid := microsoftTestServer(t, auth.URL, graph.URL)
+	insertMicrosoftToken(t, s, uid, "refresh")
+	rec := do(h, "GET", "/api/mail/microsoft/messages/m1", "")
+	expect(t, rec, 200)
+	var got MailBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Images) != 1 || got.Images[0].ContentID != "image001.png@01D" || got.Images[0].ContentType != "image/png" || string(got.Images[0].Data) != "png-bytes" {
+		t.Fatalf("images = %+v", got.Images)
+	}
 }

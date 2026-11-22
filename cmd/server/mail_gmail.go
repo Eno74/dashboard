@@ -17,6 +17,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,8 +26,9 @@ import (
 
 // Gmail inbox summaries through a read-only Google grant (gmail.readonly). The inbox requests only
 // headers, labels and Gmail's short snippet (format=metadata); one message's body (format=full,
-// attachments excluded) is read only when it is opened. Grants made earlier with gmail.metadata
-// keep working for the inbox; Gmail sends no snippet and no body for them.
+// plus the inline images its HTML references) is read only when it is opened. Grants made earlier
+// with gmail.metadata keep working for the inbox; Gmail sends no snippet for them, and their bodies
+// answer 403 mailBodyNeedsReconnect until the Gmail is connected again.
 // Any Google account may be connected, independent of the login account and DASHBOARD_ALLOWED_EMAILS.
 
 const (
@@ -41,6 +43,8 @@ const (
 	gmailAccountLimit = 5
 	// gmailFetchWorkers bounds concurrent per-message metadata requests.
 	gmailFetchWorkers = 5
+	// mailBodyNeedsReconnect answers a body request the stored grant cannot read.
+	mailBodyNeedsReconnect = "mail body needs reconnect"
 )
 
 var (
@@ -52,11 +56,16 @@ var (
 var (
 	// errGmailScope means the grant lacks the Gmail scope; the row stays.
 	errGmailScope = errors.New("gmail scope not granted")
+	// errGmailForbidden is any other 403 that is not a rate limit, such as format=full on a
+	// gmail.metadata grant; the row stays.
+	errGmailForbidden = errors.New("gmail request forbidden")
 	// errGmailUpstream is any other upstream failure (status, decode, malformed id).
 	errGmailUpstream      = errors.New("gmail upstream error")
 	errGmailInvalidGrant  = errors.New("gmail refresh token rejected")
 	errGmailNotConnected  = errors.New("gmail not connected")
 	errGmailAccountsLimit = errors.New("gmail account limit reached")
+	// googleReasonPattern is the shape of a loggable Google error reason code.
+	googleReasonPattern = regexp.MustCompile(`^[A-Za-z0-9_.]+$`)
 )
 
 // GmailAccount is one connected Gmail; see docs/data-model.md.
@@ -496,13 +505,19 @@ type gmailPart struct {
 		Value string `json:"value"`
 	} `json:"headers"`
 	Body struct {
-		Data string `json:"data"`
+		Data         string `json:"data"`
+		AttachmentID string `json:"attachmentId"`
+		Size         int    `json:"size"`
 	} `json:"body"`
 	Parts []gmailPart `json:"parts"`
 }
 
-// getGmailMessage serves the body of one message of a connected Gmail (read-only, format=full).
-// A gmail.metadata grant cannot read bodies and answers 403 like a lost consent.
+// gmailAttachmentPattern matches a Gmail attachment id (base64url, long).
+var gmailAttachmentPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// getGmailMessage serves the body of one message of a connected Gmail (read-only, format=full),
+// with the inline images its HTML references. A grant that cannot read bodies (an older
+// gmail.metadata consent) answers 403 mailBodyNeedsReconnect.
 func (s *server) getGmailMessage(w http.ResponseWriter, r *http.Request, uid int64) {
 	id := r.PathValue("message")
 	if !gmailIDPattern.MatchString(id) {
@@ -516,12 +531,56 @@ func (s *server) getGmailMessage(w http.ResponseWriter, r *http.Request, uid int
 	var m struct {
 		Payload gmailPart `json:"payload"`
 	}
-	endpoint := envOr("GOOGLE_GMAIL_BASE_URL", defaultGmailBaseURL) + "/users/me/messages/" + id + "?format=full"
-	if err := s.gmailGet(r.Context(), k, token, endpoint, maxMailBodyUpstream, &m); err != nil {
+	base := envOr("GOOGLE_GMAIL_BASE_URL", defaultGmailBaseURL) + "/users/me/messages/" + id
+	if err := s.gmailGet(r.Context(), k, token, base+"?format=full", maxMailBodyUpstream, &m); err != nil {
+		if errors.Is(err, errGmailScope) || errors.Is(err, errGmailForbidden) {
+			http.Error(w, mailBodyNeedsReconnect, http.StatusForbidden)
+			return
+		}
 		gmailFail(w, err)
 		return
 	}
-	writeMailBody(w, gmailBody(m.Payload))
+	body := gmailBody(m.Payload)
+	if body.ContentType == "html" {
+		images := newMailImages(body.Content)
+		for _, p := range gmailInlineParts(&m.Payload) {
+			cid := gmailPartHeader(p, "Content-ID")
+			if !images.wants(cid, p.MimeType, p.Body.Size) {
+				continue
+			}
+			encoded := p.Body.Data
+			if encoded == "" && len(p.Body.AttachmentID) <= 2048 && gmailAttachmentPattern.MatchString(p.Body.AttachmentID) {
+				var attachment struct {
+					Data string `json:"data"`
+				}
+				// An image that cannot be read stays a broken image; the body is still served.
+				if s.gmailGet(r.Context(), k, token, base+"/attachments/"+p.Body.AttachmentID, maxMailBodyUpstream, &attachment) == nil {
+					encoded = attachment.Data
+				}
+			}
+			if data, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(encoded, "=")); err == nil {
+				images.add(cid, p.MimeType, data)
+			}
+		}
+		body.Images = images.list
+	}
+	writeMailBody(w, body)
+}
+
+// gmailInlineParts lists the image parts that carry a Content-ID, whatever their disposition.
+func gmailInlineParts(root *gmailPart) []*gmailPart {
+	var out []*gmailPart
+	var walk func(p *gmailPart)
+	walk = func(p *gmailPart) {
+		if strings.HasPrefix(strings.ToLower(p.MimeType), "image/") && gmailPartHeader(p, "Content-ID") != "" {
+			out = append(out, p)
+		}
+		for i := range p.Parts {
+			walk(&p.Parts[i])
+		}
+	}
+	walk(root)
+	return out
 }
 
 // gmailBody decodes the first text/html part, else the first text/plain part, skipping attachments.
@@ -609,8 +668,22 @@ func (s *server) gmailGet(ctx context.Context, k gmailKey, token, endpoint strin
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusOK:
-	case resp.StatusCode == http.StatusForbidden && insufficientScope(resp.Body):
-		return errGmailScope
+	case resp.StatusCode == http.StatusForbidden:
+		reasons := googleErrorReasons(resp.Body)
+		switch {
+		case slices.Contains(reasons, "insufficientPermissions") || slices.Contains(reasons, "ACCESS_TOKEN_SCOPE_INSUFFICIENT"):
+			return errGmailScope
+		case slices.ContainsFunc(reasons, func(r string) bool {
+			r = strings.ToLower(r)
+			return strings.Contains(r, "ratelimit") || strings.Contains(r, "limitexceeded") || strings.Contains(r, "quota")
+		}):
+			log.Printf("gmail mail: upstream status 403 (%s)", strings.Join(reasons, ","))
+			return errGmailUpstream
+		default:
+			// Such as "forbidden" for format=full on a gmail.metadata grant.
+			log.Printf("gmail mail: upstream status 403 (%s)", strings.Join(reasons, ","))
+			return errGmailForbidden
+		}
 	default:
 		if resp.StatusCode == http.StatusUnauthorized {
 			s.gmailTokens.drop(k)
@@ -623,6 +696,39 @@ func (s *server) gmailGet(ctx context.Context, k gmailKey, token, endpoint strin
 		return errGmailUpstream
 	}
 	return nil
+}
+
+// googleErrorReasons reads the reason codes of a Google API error body. Only codes (letters, digits,
+// '_' and '.') are kept, so they may be logged; the messages are never read.
+func googleErrorReasons(body io.Reader) []string {
+	var failure struct {
+		Error struct {
+			Status string `json:"status"`
+			Errors []struct {
+				Reason string `json:"reason"`
+			} `json:"errors"`
+			Details []struct {
+				Reason string `json:"reason"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	if json.NewDecoder(io.LimitReader(body, maxCalendarUpstreamBody)).Decode(&failure) != nil {
+		return nil
+	}
+	var reasons []string
+	add := func(r string) {
+		if r != "" && len(r) <= 64 && googleReasonPattern.MatchString(r) && !slices.Contains(reasons, r) {
+			reasons = append(reasons, r)
+		}
+	}
+	for _, e := range failure.Error.Errors {
+		add(e.Reason)
+	}
+	for _, d := range failure.Error.Details {
+		add(d.Reason)
+	}
+	add(failure.Error.Status)
+	return reasons
 }
 
 func gmailToMail(id, email string, m gmailMessage) MailMessage {

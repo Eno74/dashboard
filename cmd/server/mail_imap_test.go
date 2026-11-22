@@ -215,6 +215,8 @@ type fakeImap struct {
 	served []string
 	// replaced overrides fakeImapParts entries.
 	replaced map[string]string
+	// structures overrides fakeImapStructures entries by index.
+	replacedStructures map[int]string
 }
 
 // replacePart serves raw for "uid part" instead of its fakeImapParts entry.
@@ -235,6 +237,26 @@ func (f *fakeImap) part(key string) (string, bool) {
 	}
 	raw, ok := fakeImapParts[key]
 	return raw, ok
+}
+
+// replaceStructure serves structure as the BODYSTRUCTURE of UID uid.
+func (f *fakeImap) replaceStructure(uid int, structure string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.replacedStructures == nil {
+		f.replacedStructures = map[int]string{}
+	}
+	f.replacedStructures[uid-11] = structure
+}
+
+func (f *fakeImap) structures() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := slices.Clone(fakeImapStructures)
+	for i, s := range f.replacedStructures {
+		out[i] = s
+	}
+	return out
 }
 
 func (f *fakeImap) record(cmd string) {
@@ -286,7 +308,7 @@ var fakeImapParts = map[string]string{
 	"15 1": "attached notes",
 }
 
-var fakePeekPattern = regexp.MustCompile(`BODY\.PEEK\[([0-9.]+)\]<0\.([0-9]+)>`)
+var fakePeekPattern = regexp.MustCompile(`BODY\.PEEK\[([0-9.]+)\](?:<0\.([0-9]+)>)?`)
 
 // fakeUIDs expands an IMAP UID set such as "11:13,15".
 func fakeUIDs(set string) []uint32 {
@@ -395,27 +417,32 @@ func (f *fakeImap) serve(conn net.Conn) {
 					write(tag + " NO no previews")
 					continue
 				}
-				for i, structure := range fakeImapStructures {
+				for i, structure := range f.structures() {
 					write(fmt.Sprintf("* %d FETCH (UID %d BODYSTRUCTURE %s)", i+1, i+11, structure))
 				}
 				write(tag + " OK structure done")
 				continue
 			}
-			match := fakePeekPattern.FindStringSubmatch(items)
-			if action != "FETCH" || match == nil {
-				write(tag + " BAD expected partial peek")
+			matches := fakePeekPattern.FindAllStringSubmatch(items, -1)
+			if action != "FETCH" || matches == nil {
+				write(tag + " BAD expected peek")
 				continue
 			}
-			part := match[1]
-			size, _ := strconv.Atoi(match[2])
-			for _, uid := range fakeUIDs(set) {
-				if raw, ok := f.part(fmt.Sprintf("%d %s", uid, part)); ok {
-					raw = raw[:min(len(raw), size)]
-					f.markServed(uid, part)
-					write(fmt.Sprintf("* %d FETCH (UID %d BODY[%s]<0> {%d}\r\n%s)", uid-10, uid, part, len(raw), raw))
+			for _, match := range matches {
+				part, partial := match[1], match[2] != ""
+				size, _ := strconv.Atoi(match[2])
+				for _, uid := range fakeUIDs(set) {
+					if raw, ok := f.part(fmt.Sprintf("%d %s", uid, part)); ok {
+						origin := ""
+						if partial {
+							raw, origin = raw[:min(len(raw), size)], "<0>"
+						}
+						f.markServed(uid, part)
+						write(fmt.Sprintf("* %d FETCH (UID %d BODY[%s]%s {%d}\r\n%s)", uid-10, uid, part, origin, len(raw), raw))
+					}
 				}
 			}
-			write(tag + " OK preview done")
+			write(tag + " OK peek done")
 		case "LOGOUT":
 			write("* BYE bye", tag+" OK logged out")
 			return
@@ -600,7 +627,7 @@ func TestImapMessageBody(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
 		}
-		if got != tc.want {
+		if got.ContentType != tc.want.ContentType || got.Content != tc.want.Content || len(got.Images) != 0 {
 			t.Errorf("uid %s body = %+v, want %+v", tc.uid, got, tc.want)
 		}
 		served := fake.servedParts()[before:]
@@ -629,5 +656,36 @@ func TestImapMessageBody(t *testing.T) {
 	expect(t, postImapMessage("13", imapBody(t, "example.com", "user@example.com", "wrong-pass")), http.StatusForbidden)
 	for _, uid := range []string{"0", "abc", "4294967296", "-1"} {
 		expect(t, postImapMessage(uid, creds), http.StatusBadRequest)
+	}
+}
+
+func TestImapMessageInlineImages(t *testing.T) {
+	fake := startFakeImap(t, "right-pass")
+	// UID 14 as multipart/related: HTML, a referenced PNG, a referenced SVG and an unreferenced PNG.
+	fake.replaceStructure(14, `(("text" "html" ("charset" "utf-8") NIL NIL "7bit" 40 1 NIL NIL NIL NIL)`+
+		`("image" "png" ("name" "a.png") "<logo@x>" NIL "base64" 16 NIL ("inline" NIL) NIL NIL)`+
+		`("image" "svg+xml" NIL "<vector>" NIL "base64" 16 NIL NIL NIL NIL)`+
+		`("image" "png" NIL "<unused>" NIL "base64" 16 NIL NIL NIL NIL) "related" ("boundary" "b3") NIL NIL NIL)`)
+	fake.replacePart("14 1", `<p><img src="cid:logo@x"><img src="cid:vector"></p>`)
+	fake.replacePart("14 2", "iVBORw0KGgo=\r\n")
+	fake.replacePart("14 3", "PHN2Zy8+")
+	fake.replacePart("14 4", "iVBORw0KGgo=")
+	rec := postImapMessage("14", imapBody(t, "example.com", "user@example.com", "right-pass"))
+	expect(t, rec, http.StatusOK)
+	var got MailBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.ContentType != "html" || len(got.Images) != 1 || got.Images[0].ContentID != "logo@x" ||
+		got.Images[0].ContentType != "image/png" || string(got.Images[0].Data) != "\x89PNG\r\n\x1a\n" {
+		t.Fatalf("body = %+v", got)
+	}
+	if served := fake.servedParts(); !slices.Equal(served, []string{"14 1", "14 2"}) {
+		t.Fatalf("served %v; want the HTML and the referenced PNG only", served)
+	}
+	for _, cmd := range fake.recorded() {
+		if strings.Contains(strings.ToUpper(cmd), "BODY[") {
+			t.Errorf("non-peek fetch: %q", cmd)
+		}
 	}
 }

@@ -215,6 +215,9 @@ func (s *server) routes() http.Handler {
 	imapLimit := newRateLimiter(30, time.Minute)
 	mux.HandleFunc("POST /api/mail/imap", limited(imapLimit, s.authed(s.postImapMailBox)))
 	mux.HandleFunc("POST /api/mail/imap/messages/{uid}", limited(imapLimit, s.authed(s.postImapMessage)))
+	// Remote images of an opened mail, fetched for the browser so the sender sees no cookie, referrer or client address
+	mailImageLimit := newRateLimiter(600, time.Minute)
+	mux.HandleFunc("GET /api/mail/image", limited(mailImageLimit, s.authed(s.getMailImage)))
 	// stocks (DASHBOARD_STOCKS_EMAIL and DASHBOARD_STOCKS_MEMBERS accounts); market data is shared, accounts are per user
 	mux.HandleFunc("GET /api/stocks/watchlist", s.stocksAuthed(s.getStockWatchlist))
 	mux.HandleFunc("PUT /api/stocks/watchlist", s.stocksAuthed(s.putStockWatchlist))
