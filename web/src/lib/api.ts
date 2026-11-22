@@ -42,6 +42,9 @@ import type {
   BrokerConsensus,
   ConsensusChange,
   ConsensusSnapshot,
+  FundamentalField,
+  FundamentalReason,
+  FundamentalsSnapshot,
   Portfolio,
   PortfolioAccount,
   StockCandle,
@@ -51,6 +54,7 @@ import type {
   StockEventSource,
   StockInterval,
   StockConsensus,
+  StockFundamentals,
   StockOpinion,
   StockQuote,
   StockSearchResult,
@@ -880,6 +884,61 @@ export async function getStockGradeHistory(symbol: string): Promise<StockGradeHi
   const points = body.points.map(toGradePoint);
   if (points.includes(null)) throw new Error(BAD_SHAPE);
   return { symbol: body.symbol, points: points.filter((p) => p !== null) };
+}
+
+const FUNDAMENTAL_FIELDS: readonly FundamentalField[] = [
+  'price', 'shares', 'marketCap', 'eps', 'bps', 'dps', 'per', 'pbr', 'dividendYield', 'roe', 'foreignRate',
+];
+const FUNDAMENTAL_REASONS: readonly FundamentalReason[] = [
+  'not-configured', 'not-covered', 'not-applicable', 'no-data', 'deficit', 'impaired', 'upstream',
+];
+
+/** A snapshot whose every figure is a number or null with a known reason; unknown reasons fail. */
+function toFundamentalsSnapshot(v: unknown): FundamentalsSnapshot | null {
+  if (!isRecord(v) || typeof v.date !== 'string' || !isCurrency(v.currency) || !isStrOrNull(v.period) ||
+    typeof v.quoteSource !== 'string' || !isStrOrNull(v.statementSource) || !isRecord(v.missing)) return null;
+  const missing: FundamentalsSnapshot['missing'] = {};
+  const figures: Partial<Record<FundamentalField, number | null>> = {};
+  for (const field of FUNDAMENTAL_FIELDS) {
+    const value = v[field];
+    const reason = v.missing[field];
+    if (!isNumOrNull(value)) return null;
+    if (value === null) {
+      if (!FUNDAMENTAL_REASONS.includes(reason as FundamentalReason)) return null;
+      missing[field] = reason as FundamentalReason;
+    }
+    figures[field] = value;
+  }
+  const num = (field: FundamentalField) => figures[field] ?? null;
+  return {
+    date: v.date,
+    currency: v.currency,
+    price: num('price'),
+    shares: num('shares'),
+    marketCap: num('marketCap'),
+    eps: num('eps'),
+    bps: num('bps'),
+    dps: num('dps'),
+    per: num('per'),
+    pbr: num('pbr'),
+    dividendYield: num('dividendYield'),
+    roe: num('roe'),
+    foreignRate: num('foreignRate'),
+    period: v.period,
+    quoteSource: v.quoteSource,
+    statementSource: v.statementSource,
+    missing,
+  };
+}
+
+/** GET /api/stocks/fundamentals: the stored daily fundamentals of one symbol; never calls a source. */
+export async function getStockFundamentals(symbol: string): Promise<StockFundamentals> {
+  const body = await readStocks(`/fundamentals?symbol=${encodeURIComponent(symbol)}`);
+  if (!isRecord(body) || typeof body.symbol !== 'string' || !isCurrency(body.currency) ||
+    typeof body.configured !== 'boolean' || typeof body.tracked !== 'boolean') throw new Error(BAD_SHAPE);
+  const latest = body.latest === null ? null : toFundamentalsSnapshot(body.latest);
+  if (body.latest !== null && latest === null) throw new Error(BAD_SHAPE);
+  return { symbol: body.symbol, currency: body.currency, configured: body.configured, tracked: body.tracked, latest };
 }
 
 export async function getStockAccounts(): Promise<ManualAccount[]> {

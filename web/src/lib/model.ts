@@ -490,6 +490,53 @@ export interface StockGradeHistory {
   points: GradePoint[];
 }
 
+/** Figures of a fundamentals snapshot; each null one has its reason in `missing`. */
+export type FundamentalField =
+  | 'price' | 'shares' | 'marketCap' | 'eps' | 'bps' | 'dps'
+  | 'per' | 'pbr' | 'dividendYield' | 'roe' | 'foreignRate';
+
+/**
+ * Why a fundamentals figure is null: the source's key is not set, the source does not list the stock,
+ * the market has no such figure (US foreign ownership), the source has no figure for the stock,
+ * EPS at or below zero (no PER), BPS at or below zero (no PBR or ROE), or the source failed.
+ */
+export type FundamentalReason =
+  | 'not-configured' | 'not-covered' | 'not-applicable' | 'no-data' | 'deficit' | 'impaired' | 'upstream';
+
+/**
+ * Stored fundamentals of one stock on one Seoul date, in its currency. `dividendYield`, `roe` and
+ * `foreignRate` are percentages. `period` is the fiscal year of the DART business report (KR).
+ */
+export interface FundamentalsSnapshot {
+  date: string;
+  currency: StockCurrency;
+  price: number | null;
+  shares: number | null;
+  marketCap: number | null;
+  eps: number | null;
+  bps: number | null;
+  dps: number | null;
+  per: number | null;
+  pbr: number | null;
+  dividendYield: number | null;
+  roe: number | null;
+  foreignRate: number | null;
+  period: string | null;
+  quoteSource: string;
+  /** Source of EPS, BPS and dividend per share: `dart` (KR) or `kis` (US). */
+  statementSource: string | null;
+  missing: Partial<Record<FundamentalField, FundamentalReason>>;
+}
+
+/** Stored fundamentals of a stock; `tracked` is whether the account watches or holds it. */
+export interface StockFundamentals {
+  symbol: string;
+  currency: StockCurrency;
+  configured: boolean;
+  tracked: boolean;
+  latest: FundamentalsSnapshot | null;
+}
+
 /** Manually maintained brokerage account owned by the signed-in user. */
 export interface ManualAccount {
   id: number;
