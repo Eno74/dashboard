@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"log"
@@ -274,6 +275,9 @@ func main() {
 		backupDir = filepath.Join(filepath.Dir(path), "backups")
 	}
 	go runDailyBackups(db, backupDir)
+	if s.stocks != nil && s.stocks.toss != nil {
+		go newCandleCollector(s).run(context.Background())
+	}
 
 	// Timeouts stop slow clients from holding connections. WriteTimeout covers two chained 15 s
 	// upstream calls (token refresh + Google) and meal fetches queued behind other dorms.

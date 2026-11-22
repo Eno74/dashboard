@@ -512,6 +512,22 @@ describe('hackathons cache', () => {
   });
 });
 
+describe('stocks indices cache', () => {
+  beforeEach(() => vi.stubGlobal('localStorage', memoryStorage()));
+  afterEach(() => vi.unstubAllGlobals());
+
+  const kospi = { code: 'KOSPI', name: '코스피', value: 2600, change: 10, changeRate: 0.4, at: null, error: null };
+
+  it('keeps stored indices with sparkline history and drops the shape from before it', () => {
+    const data = [{ ...kospi, history: [{ date: '2026-11-19', close: 2590 }, { date: '2026-11-20', close: 2600 }] }];
+    localStorage.setItem(caches.stocksIndices.key, JSON.stringify({ data, fetchedAt: 1, error: null }));
+    expect(caches.stocksIndices.get()).toEqual({ data, fetchedAt: 1, error: null });
+
+    localStorage.setItem(caches.stocksIndices.key, JSON.stringify({ data: [kospi], fetchedAt: 2, error: null }));
+    expect(caches.stocksIndices.get()).toEqual({ data: null, fetchedAt: null, error: null });
+  });
+});
+
 describe('mail cache', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', memoryStorage());

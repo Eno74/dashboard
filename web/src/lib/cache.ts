@@ -1,4 +1,4 @@
-import { isContestField, isContestTarget, isDorm, isHackathonList, isHackathonSource, isMailBox, isSemester } from './api.ts';
+import { isContestField, isContestTarget, isDorm, isHackathonList, isHackathonSource, isMailBox, isMarketIndexList, isSemester } from './api.ts';
 import { KOREAN_REGIONS } from './hackathons.ts';
 import { isRecord } from './guards.ts';
 import type {
@@ -78,7 +78,8 @@ export const caches = {
   timetableSettings: defineCache<TimetableSettings>('timetableSettings'),
   stocksWatchlist: defineCache<string[]>('stocksWatchlist'),
   stocksQuotes: defineCache<StockQuote[]>('stocksQuotes'),
-  stocksIndices: defineCache<MarketIndex[]>('stocksIndices'),
+  /** Older stored shapes without `history` are dropped. */
+  stocksIndices: defineCache<MarketIndex[]>('stocksIndices', isMarketIndexList),
   stocksPortfolio: defineCache<Portfolio>('stocksPortfolio'),
   stocksTrades: defineCache<StockTradeList>('stocksTrades'),
   stocksAccounts: defineCache<ManualAccount[]>('stocksAccounts'),

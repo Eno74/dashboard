@@ -22,6 +22,7 @@ import type {
   HackathonPlace,
   HackathonSource,
   GmailAccount,
+  IndexClose,
   ImapMailRequest,
   Link,
   MailBox,
@@ -518,11 +519,21 @@ function isStockSearchResult(v: unknown): v is StockSearchResult {
   return isRecord(v) && typeof v.symbol === 'string' && typeof v.name === 'string' && typeof v.market === 'string';
 }
 
+function isIndexClose(v: unknown): v is IndexClose {
+  return isRecord(v) && typeof v.date === 'string' && isNum(v.close);
+}
+
 function isMarketIndex(v: unknown): v is MarketIndex {
   return isRecord(v) &&
     (v.code === 'KOSPI' || v.code === 'KOSDAQ' || v.code === 'SPX' || v.code === 'COMP' || v.code === 'DJI') &&
     typeof v.name === 'string' && isNumOrNull(v.value) && isNumOrNull(v.change) && isNumOrNull(v.changeRate) &&
-    isStrOrNull(v.at) && (v.error === null || v.error === 'not-configured' || v.error === 'upstream');
+    isStrOrNull(v.at) && (v.error === null || v.error === 'not-configured' || v.error === 'upstream') &&
+    Array.isArray(v.history) && v.history.every(isIndexClose);
+}
+
+/** Also rejects cached lists stored before `history` existed. */
+export function isMarketIndexList(v: unknown): v is MarketIndex[] {
+  return Array.isArray(v) && v.every(isMarketIndex);
 }
 
 function isStockHolding(v: unknown): v is StockHolding {
@@ -617,9 +628,9 @@ export async function getStockCandles(symbol: string, interval: StockInterval): 
 
 export async function getMarketIndices(): Promise<MarketIndex[]> {
   const body = await readStocks('/indices');
-  if (!Array.isArray(body) || !body.every(isMarketIndex)) throw new Error(BAD_SHAPE);
-  return body.map(({ code, name, value, change, changeRate, at, error }) =>
-    ({ code, name, value, change, changeRate, at, error }));
+  if (!isMarketIndexList(body)) throw new Error(BAD_SHAPE);
+  return body.map(({ code, name, value, change, changeRate, at, error, history }) =>
+    ({ code, name, value, change, changeRate, at, error, history: history.map(({ date, close }) => ({ date, close })) }));
 }
 
 export async function getPortfolio(): Promise<Portfolio> {

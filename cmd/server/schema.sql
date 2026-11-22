@@ -124,6 +124,21 @@ CREATE TABLE IF NOT EXISTS stock_trades (
 
 CREATE INDEX IF NOT EXISTS stock_trades_account ON stock_trades (account_id, symbol);
 
+-- Daily candles collected after each market close (stock_history.go). kind 'stock': a Toss symbol on the
+-- stocks owner's watchlist or in their holdings; kind 'index': KOSPI or KOSDAQ. date: market-local 'YYYY-MM-DD'.
+-- Prices are Toss adjusted prices; a series whose newest stored close stops matching Toss is replaced whole.
+CREATE TABLE IF NOT EXISTS stock_daily_candles (
+  kind   TEXT NOT NULL CHECK (kind IN ('stock', 'index')),
+  symbol TEXT NOT NULL,
+  date   TEXT NOT NULL,
+  open   REAL NOT NULL,
+  high   REAL NOT NULL,
+  low    REAL NOT NULL,
+  close  REAL NOT NULL,
+  volume REAL NOT NULL,
+  PRIMARY KEY (kind, symbol, date)
+) STRICT, WITHOUT ROWID;
+
 -- Marks an account puts on contests of GET /api/hackathons. contest_id: '<source>:<upstream id>'.
 CREATE TABLE IF NOT EXISTS contest_marks (
   user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,

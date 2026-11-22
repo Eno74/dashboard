@@ -246,6 +246,14 @@ export interface MarketIndex {
   changeRate: number | null;
   at: string | null;
   error: 'not-configured' | 'upstream' | null;
+  /** Collected daily closes of about the last three months, oldest first; empty without a candle source. */
+  history: IndexClose[];
+}
+
+/** One point of an index sparkline. */
+export interface IndexClose {
+  date: string;
+  close: number;
 }
 
 /** Account position with nullable valuation and percentage return. */
