@@ -234,4 +234,4 @@ OAuth 앱은 Google 심사 없이 '프로덕션'으로 게시한다. 민감한 �
 1. Google Cloud 콘솔의 같은 OAuth 클라이언트에 승인된 redirect URI `https://dash.eno74.party/api/mail/gmail/callback`을 추가하고 Gmail API를 사용 설정한다. `gmail.readonly`는 제한된 범위라 미심사 앱 경고가 나온다(동의 화면 데이터 액세스에 등록하려면 심사용 사유가 필요해 등록하지 않았다). 메일 화면의 `계정 추가` → Gmail에서 연결할 Google 계정을 고른다(로그인 계정과 달라도 되며 `DASHBOARD_ALLOWED_EMAILS`와 무관).
 2. Microsoft Entra 관리 센터 → 앱 등록에서 '모든 조직 디렉터리의 계정 및 개인 Microsoft 계정'으로 웹 앱을 만들고 redirect URI `https://dash.eno74.party/api/mail/microsoft/callback`을 등록한다. API 권한에 Microsoft Graph 위임 `Mail.Read`·`offline_access`를 추가하고 클라이언트 암호를 만든다.
 3. ser8 `server.env`에 `MICROSOFT_CLIENT_ID`·`MICROSOFT_CLIENT_SECRET`·`MICROSOFT_REDIRECT_URL`을 넣고 서비스를 재시작한다. 클라이언트 암호는 만료일이 있으므로 만료 전에 새로 만들어 바꾼다.
-4. 네이버는 메일 환경설정 → POP3/IMAP 설정에서 IMAP을 켜고, 2단계 인증을 쓰면 애플리케이션 비밀번호를 만들어 메일 화면에 넣는다.
+4. 네이버는 2025-11-19부터 POP3·IMAP·SMTP에 2단계 인증과 애플리케이션 비밀번호만 받는다(평소 로그인 비밀번호는 `NO [AUTH] … Authentication failed`로 거부되어 메일 화면에 `메일 서버가 로그인을 거부했습니다`로 보인다). 네이버 ID → 보안설정에서 2단계 인증을 켜고 애플리케이션 비밀번호 관리에서 12자리 비밀번호를 만든다. 네이버 메일 → 환경설정 → POP3/IMAP 설정에서 IMAP/SMTP 사용을 '사용함'으로 저장한다(저장 확인 창이 떠야 켜진 것이다). 메일 화면에는 아이디 또는 전체 주소와 그 애플리케이션 비밀번호를 넣는다.

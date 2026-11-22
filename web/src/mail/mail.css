@@ -67,6 +67,10 @@
 .mail-page-account-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .mail-page-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; margin: 0; padding: 0; border: 0; color: #e6ecf5; font-size: .875rem; }
 .mail-page-fix { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-size: .85rem; color: #c8d4ee; }
+.mail-page-guide { font-size: .85rem; color: #c8d4ee; }
+.mail-page-guide summary { cursor: pointer; font-weight: 600; color: #e6ecf5; }
+.mail-page-guide ol { margin: .4rem 0; padding-left: 1.3rem; display: grid; gap: .25rem; }
+.mail-page-guide a { color: #9cc0ff; }
 .mail-page-list { margin-top: 1rem; }
 .mail-page-group + .mail-page-group { margin-top: .9rem; }
 .mail-page-group h3 { margin: 0 0 .25rem; padding: 0 .7rem; font-size: .78rem; color: #a7b4cc; }

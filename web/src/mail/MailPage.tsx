@@ -20,6 +20,9 @@ import { useMailCaches } from '../widgets/MailWidget.tsx';
 import { errorMessage } from '../widgets/SaveStatus.tsx';
 
 const PANELS = '.mail-page-panel';
+const NAVER_HELP_2FA = 'https://help.naver.com/service/5640/contents/19238?lang=ko';
+const NAVER_HELP_APP_PASSWORD = 'https://help.naver.com/service/5640/contents/8584?lang=ko';
+const NAVER_HELP_IMAP = 'https://help.naver.com/service/30029/contents/21344?lang=ko';
 const PROVIDERS: readonly MailProvider[] = ['gmail', 'microsoft', 'naver', 'imap'];
 const GMAIL_ACCOUNT_MAX = 5;
 const CONNECT_MESSAGES = {
@@ -365,6 +368,12 @@ function MailAccountSection({ accountId, mail, cached }: { accountId: number; ma
           <button type="button" className="pill pill-primary" onClick={() => location.assign(MICROSOFT_MAIL_CONNECT_URL)}>Microsoft 다시 연결</button>
         </p>
       )}
+      {mail.provider === 'naver' && error === MAIL_LOGIN_FAILED && (
+        <p className="mail-page-sub">
+          네이버는 평소 로그인 비밀번호를 받지 않습니다. 네이버 ID → 보안설정 → 2단계 인증 → 애플리케이션 비밀번호 관리에서 만든 12자리를 넣고,
+          네이버 메일 → 환경설정 → POP3/IMAP 설정에서 IMAP/SMTP 사용이 '사용함'인지 확인하세요.
+        </p>
+      )}
       {usesPassword && (error === MAIL_PASSWORD_MISSING || error === MAIL_LOGIN_FAILED) && <MailPasswordForm mail={mail} />}
       {cached.fetchedAt !== null && <p className="mail-page-sub">마지막 갱신 {formatTime(cached.fetchedAt)}</p>}
       {cached.data === null && cached.error === null && <p>아직 자료를 가져오지 않았습니다.</p>}
@@ -502,9 +511,25 @@ function MailAddForm({ accountId, accounts, onClose }: { accountId: number; acco
               onChange={(event) => setPassword(event.target.value)} />
           </label>
           {provider === 'naver' && (
-            <p className="mail-page-sub">
-              네이버 메일 환경설정 → POP3/IMAP 설정에서 IMAP을 켜고, 2단계 인증을 쓰면 애플리케이션 비밀번호를 만들어 넣으세요. 비밀번호는 이 브라우저에만 암호화해 저장됩니다.
-            </p>
+            <details className="mail-page-guide" open>
+              <summary>네이버 연결 방법 (처음 한 번)</summary>
+              <ol>
+                <li>
+                  네이버 ID → 보안설정 → 2단계 인증 켜기{' '}
+                  (<a href={NAVER_HELP_2FA} target="_blank" rel="noopener noreferrer">도움말</a>)
+                </li>
+                <li>
+                  같은 화면의 애플리케이션 비밀번호 관리 → 비밀번호 생성 (12자리, 바로 복사){' '}
+                  (<a href={NAVER_HELP_APP_PASSWORD} target="_blank" rel="noopener noreferrer">도움말</a>)
+                </li>
+                <li>
+                  네이버 메일 → 환경설정 → POP3/IMAP 설정 → IMAP/SMTP 사용 '사용함' → 저장 (확인 창이 떠야 저장된 것){' '}
+                  (<a href={NAVER_HELP_IMAP} target="_blank" rel="noopener noreferrer">도움말</a>)
+                </li>
+                <li>위 앱 비밀번호 칸에 네이버 로그인 비밀번호가 아니라 2번에서 만든 앱 비밀번호를 넣기</li>
+              </ol>
+              <p className="mail-page-sub">비밀번호는 이 브라우저에만 암호화해 저장됩니다.</p>
+            </details>
           )}
           {provider === 'imap' && (
             <p className="mail-page-sub">IMAP over TLS(993)만 지원합니다. 비밀번호는 이 브라우저에만 암호화해 저장됩니다.</p>
