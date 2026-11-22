@@ -1,16 +1,22 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
+
+	"github.com/emersion/go-message/charset"
 )
 
-// Shared response shape of the mail providers (mail_gmail.go, mail_microsoft.go, mail_imap.go).
-// Every provider is read-only: inbox summaries only, never bodies, never state changes.
+// Shared response shapes of the mail providers (mail_gmail.go, mail_microsoft.go, mail_imap.go).
+// Every provider is read-only: inbox summaries with a short preview, and the body of one message
+// only when it is opened; never state changes. Bodies are passed through, never stored or logged.
 
 const (
 	// mailMessageLimit is how many newest inbox messages every provider returns.
@@ -30,7 +36,7 @@ type MailMessage struct {
 	URL         string  `json:"url"`
 }
 
-// mailPreviewRunes caps MailMessage.Preview; the rest of the body is never sent.
+// mailPreviewRunes caps MailMessage.Preview; the full body is sent only as MailBody, when a message is opened.
 const mailPreviewRunes = 200
 
 // mailPreview turns plain body text into the one-line preview: format characters (bidi overrides,
@@ -108,4 +114,49 @@ func writeMailBox(w http.ResponseWriter, box MailBox) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(box)
+}
+
+// MailBody is the full body of one opened message; see docs/data-model.md.
+type MailBody struct {
+	// ContentType is "html" or "text".
+	ContentType string `json:"contentType"`
+	Content     string `json:"content"`
+}
+
+const (
+	// mailBodyMaxBytes caps MailBody.Content; a longer body is cut at a character boundary.
+	mailBodyMaxBytes = 4 << 20
+	// maxMailBodyUpstream bounds one provider response carrying a message body.
+	maxMailBodyUpstream = 16 << 20
+)
+
+// writeMailBody is the one exit of every body endpoint; the content (valid UTF-8 from charsetText or
+// upstream JSON) is cut to mailBodyMaxBytes at a character boundary.
+func writeMailBody(w http.ResponseWriter, body MailBody) {
+	if body.ContentType != "html" {
+		body.ContentType = "text"
+	}
+	if len(body.Content) > mailBodyMaxBytes {
+		cut := mailBodyMaxBytes
+		for cut > 0 && !utf8.RuneStart(body.Content[cut]) {
+			cut--
+		}
+		body.Content = body.Content[:cut]
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+// charsetText converts body from its MIME charset; an unknown charset is read as UTF-8.
+// Invalid UTF-8 (including a character cut off at the end) is dropped.
+func charsetText(body []byte, label string) string {
+	switch label = strings.ToLower(strings.TrimSpace(label)); label {
+	case "", "utf-8", "utf8", "us-ascii":
+	default:
+		if r, err := charset.Reader(label, bytes.NewReader(body)); err == nil {
+			// A cut-off final character ends decoding; what was decoded is kept.
+			body, _ = io.ReadAll(r)
+		}
+	}
+	return strings.ToValidUTF8(string(body), "")
 }

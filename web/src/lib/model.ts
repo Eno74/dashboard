@@ -565,7 +565,7 @@ export interface GmailAccount {
   email: string;
 }
 
-/** One inbox message summary with a one-line plain-text preview of the body; the full body is never sent. */
+/** One inbox message summary with a one-line plain-text preview of the body; the full body comes as `MailBody` when opened. */
 export interface MailMessage {
   /** Provider message id (IMAP: UID), unique within its mailbox. */
   id: string;
@@ -591,7 +591,19 @@ export interface MailBox {
   messages: MailMessage[];
 }
 
-/** POST /api/mail/imap body. Port is always 993 (implicit TLS). */
+/**
+ * GET /api/mail/gmail/{id}/messages/{messageId}, GET /api/mail/microsoft/messages/{messageId},
+ * POST /api/mail/imap/messages/{uid}: the full body of one opened message, attachments excluded.
+ * Kept only in memory while the mail page is open, never in browser storage.
+ */
+export interface MailBody {
+  /** 'html' is untrusted markup, shown only sanitized in a sandboxed frame. */
+  contentType: 'text' | 'html';
+  /** The body decoded to text, at most 4 MiB of UTF-8; '' when the message has no text part. */
+  content: string;
+}
+
+/** POST /api/mail/imap and POST /api/mail/imap/messages/{uid} body. Port is always 993 (implicit TLS). */
 export interface ImapMailRequest {
   host: string;
   username: string;

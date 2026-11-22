@@ -25,6 +25,7 @@ import type {
   IndexClose,
   ImapMailRequest,
   Link,
+  MailBody,
   MailBox,
   MailMessage,
   MemoSection,
@@ -952,6 +953,7 @@ export const MAIL_LOGIN_FAILED = '메일 서버가 로그인을 거부했습니�
 export const MICROSOFT_MAIL_NOT_CONFIGURED = '서버에 Microsoft 메일 연동이 설정되지 않았습니다.';
 const MAIL_REQUEST_INVALID = '메일 서버 주소나 계정 정보가 올바르지 않습니다.';
 const MAIL_TOO_MANY_REQUESTS = '메일 조회 요청이 너무 많습니다. 잠시 후 다시 시도하세요.';
+const MAIL_MESSAGE_GONE = '메일을 찾을 수 없습니다. 목록을 새로 고치세요.';
 
 /** Starts the Microsoft consent; the server redirects back to `/?mail=...&provider=microsoft#/mail`. */
 export const MICROSOFT_MAIL_CONNECT_URL = '/api/mail/microsoft/connect';
@@ -983,7 +985,9 @@ function toMailBox({ unread, messages }: MailBox): MailBox {
 }
 
 /** request() with the mail statuses turned into fixed messages; the body is never read into an error. */
-async function readMailBox(path: string, init: RequestInit, errors: Readonly<Record<number, string>>): Promise<MailBox> {
+async function readMail<T>(
+  path: string, init: RequestInit, errors: Readonly<Record<number, string>>, guard: (v: unknown) => v is T, copy: (v: T) => T,
+): Promise<T> {
   let response: Response;
   try {
     response = await request(path, init);
@@ -993,8 +997,41 @@ async function readMailBox(path: string, init: RequestInit, errors: Readonly<Rec
     throw error;
   }
   const body = await readJson(response);
-  if (!isMailBox(body)) throw new Error(BAD_SHAPE);
-  return toMailBox(body);
+  if (!guard(body)) throw new Error(BAD_SHAPE);
+  return copy(body);
+}
+
+function readMailBox(path: string, init: RequestInit, errors: Readonly<Record<number, string>>): Promise<MailBox> {
+  return readMail(path, init, errors, isMailBox, toMailBox);
+}
+
+function isMailBody(v: unknown): v is MailBody {
+  return isRecord(v) && (v.contentType === 'text' || v.contentType === 'html') && typeof v.content === 'string';
+}
+
+function readMailBody(path: string, init: RequestInit, errors: Readonly<Record<number, string>>): Promise<MailBody> {
+  return readMail(path, init, errors, isMailBody, ({ contentType, content }) => ({ contentType, content }));
+}
+
+/** GET /api/mail/gmail/{id}/messages/{messageId}: 403 also when an older gmail.metadata consent cannot read bodies. */
+export function getGmailMessage(id: string, messageId: string): Promise<MailBody> {
+  return readMailBody(`/api/mail/gmail/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}`,
+    { headers: JSON_HEADERS }, { 403: MAIL_NOT_CONNECTED, 404: MAIL_NOT_CONNECTED });
+}
+
+/** GET /api/mail/microsoft/messages/{messageId}. */
+export function getMicrosoftMessage(messageId: string): Promise<MailBody> {
+  return readMailBody(`/api/mail/microsoft/messages/${encodeURIComponent(messageId)}`, { headers: JSON_HEADERS },
+    { 403: MAIL_NOT_CONNECTED, 503: MICROSOFT_MAIL_NOT_CONFIGURED });
+}
+
+/** POST /api/mail/imap/messages/{uid}: the password travels only in this request body, as for the inbox. */
+export function postImapMessage({ host, username, password }: ImapMailRequest, uid: string): Promise<MailBody> {
+  return readMailBody(`/api/mail/imap/messages/${encodeURIComponent(uid)}`, {
+    method: 'POST',
+    headers: JSON_BODY_HEADERS,
+    body: JSON.stringify({ host, username, password }),
+  }, { 400: MAIL_REQUEST_INVALID, 403: MAIL_LOGIN_FAILED, 404: MAIL_MESSAGE_GONE, 429: MAIL_TOO_MANY_REQUESTS });
 }
 
 function isGmailAccount(v: unknown): v is GmailAccount {

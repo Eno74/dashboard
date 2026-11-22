@@ -394,3 +394,47 @@ func TestMicrosoftDisconnect(t *testing.T) {
 	}
 	expect(t, do(h, "DELETE", "/api/mail/microsoft", ""), 204)
 }
+
+func TestMicrosoftMessageBody(t *testing.T) {
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
+	}))
+	defer auth.Close()
+	long := "<div>" + strings.Repeat("<p>paragraph</p>", 5000) + "END</div>"
+	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer ms-access" || r.URL.Query().Get("$select") != "body" {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		switch r.URL.EscapedPath() {
+		case "/v1.0/me/messages/AAMk%2Fab+c=":
+			writeJSON(w, 200, map[string]any{"body": map[string]string{"contentType": "html", "content": long}})
+		case "/v1.0/me/messages/m2":
+			writeJSON(w, 200, map[string]any{"body": map[string]string{"contentType": "text", "content": "plain\r\nbody"}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer graph.Close()
+	s, h, uid := microsoftTestServer(t, auth.URL, graph.URL)
+	insertMicrosoftToken(t, s, uid, "refresh")
+	for path, want := range map[string]MailBody{
+		"AAMk%2Fab+c=": {ContentType: "html", Content: long},
+		"m2":           {ContentType: "text", Content: "plain\r\nbody"},
+	} {
+		rec := do(h, "GET", "/api/mail/microsoft/messages/"+path, "")
+		expect(t, rec, 200)
+		var got MailBody
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s body = %.80q (%s)", path, got.Content, got.ContentType)
+		}
+	}
+	expect(t, do(h, "GET", "/api/mail/microsoft/messages/bad%20id", ""), 400)
+	expect(t, do(h, "GET", "/api/mail/microsoft/messages/gone", ""), 502)
+
+	s.microsoft = nil
+	expect(t, do(h, "GET", "/api/mail/microsoft/messages/m2", ""), 503)
+}

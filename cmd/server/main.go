@@ -198,20 +198,23 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/calendar/events", s.authed(s.createCalendarEvent))
 	mux.HandleFunc("PATCH /api/calendar/events/{id}", s.authed(s.updateCalendarEvent))
 	mux.HandleFunc("DELETE /api/calendar/events/{id}", s.authed(s.deleteCalendarEvent))
-	// Gmail inbox summaries (read-only) of any connected Google account; the callback redirects, so it resolves the session itself
+	// Gmail inbox summaries and opened message bodies (read-only) of any connected Google account; the callback redirects, so it resolves the session itself
 	mux.HandleFunc("GET /api/mail/gmail", s.authed(s.listGmailAccounts))
 	mux.HandleFunc("GET /api/mail/gmail/connect", s.authed(s.connectGmailMail))
 	mux.HandleFunc("GET /api/mail/gmail/callback", limited(authLimit, s.gmailMailCallback))
 	mux.HandleFunc("GET /api/mail/gmail/{id}/inbox", s.authed(s.getGmailInbox))
+	mux.HandleFunc("GET /api/mail/gmail/{id}/messages/{message}", s.authed(s.getGmailMessage))
 	mux.HandleFunc("DELETE /api/mail/gmail/{id}", s.authed(s.disconnectGmailMail))
-	// Microsoft (Outlook/M365) inbox summary (read-only); the callback redirects, so it resolves the session itself
+	// Microsoft (Outlook/M365) inbox summary and opened message bodies (read-only); the callback redirects, so it resolves the session itself
 	mux.HandleFunc("GET /api/mail/microsoft", s.authed(s.getMicrosoftMailBox))
+	mux.HandleFunc("GET /api/mail/microsoft/messages/{message}", s.authed(s.getMicrosoftMessage))
 	mux.HandleFunc("DELETE /api/mail/microsoft", s.authed(s.disconnectMicrosoftMail))
 	mux.HandleFunc("GET /api/mail/microsoft/connect", s.authed(s.connectMicrosoftMail))
 	mux.HandleFunc("GET /api/mail/microsoft/callback", limited(authLimit, s.microsoftMailCallback))
-	// IMAP inbox summary (read-only); each request opens an outbound connection, so it is limited per client
+	// IMAP inbox summary and opened message bodies (read-only); each request opens an outbound connection, so both share one per-client limit
 	imapLimit := newRateLimiter(30, time.Minute)
 	mux.HandleFunc("POST /api/mail/imap", limited(imapLimit, s.authed(s.postImapMailBox)))
+	mux.HandleFunc("POST /api/mail/imap/messages/{uid}", limited(imapLimit, s.authed(s.postImapMessage)))
 	// stocks (DASHBOARD_STOCKS_EMAIL account only)
 	mux.HandleFunc("GET /api/stocks/watchlist", s.stocksAuthed(s.getStockWatchlist))
 	mux.HandleFunc("PUT /api/stocks/watchlist", s.stocksAuthed(s.putStockWatchlist))

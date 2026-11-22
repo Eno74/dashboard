@@ -515,3 +515,67 @@ func TestGmailAccountIsolation(t *testing.T) {
 		t.Fatal("owner lost its Gmail")
 	}
 }
+
+func TestGmailMessageBody(t *testing.T) {
+	b64 := func(s string) string { return base64.URLEncoding.EncodeToString([]byte(s)) }
+	part := func(mimeType, contentType, data string) map[string]any {
+		return map[string]any{"mimeType": mimeType, "headers": []map[string]string{{"name": "Content-Type", "value": contentType}}, "body": map[string]string{"data": data}}
+	}
+	long := strings.Repeat("line of a long mail\n", 3000) + "END"
+	messages := map[string]any{
+		// The HTML alternative (EUC-KR) wins over the plain one; the attachment is skipped.
+		"aaa1": map[string]any{"payload": map[string]any{"mimeType": "multipart/mixed", "parts": []any{
+			map[string]any{"mimeType": "multipart/alternative", "parts": []any{
+				part("text/plain", "text/plain; charset=utf-8", b64("plain")),
+				part("text/html", `text/html; charset="euc-kr"`, b64("<p>\xbe\xc8\xb3\xe7</p>")),
+			}},
+			map[string]any{"mimeType": "text/html", "filename": "a.html", "body": map[string]string{"attachmentId": "att"}},
+		}}},
+		"bbb2": map[string]any{"payload": part("text/plain", "text/plain; charset=utf-8", b64(long))},
+		"ccc3": map[string]any{"payload": map[string]any{"mimeType": "multipart/mixed", "parts": []any{
+			map[string]any{"mimeType": "application/pdf", "filename": "a.pdf", "body": map[string]string{"attachmentId": "att"}},
+		}}},
+	}
+	f := &fakeGoogle{gmail: func(w http.ResponseWriter, r *http.Request) {
+		id, ok := strings.CutPrefix(r.URL.Path, "/users/me/messages/")
+		if r.Header.Get("Authorization") != "Bearer t" || !ok || r.URL.Query().Get("format") != "full" || messages[id] == nil {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, 200, messages[id])
+	}}
+	s, h, uid := gmailTestServer(t, f)
+	insertGmailToken(t, s, uid, "42", "a@example.com", "r1")
+	for id, want := range map[string]MailBody{
+		"aaa1": {ContentType: "html", Content: "<p>안녕</p>"},
+		"bbb2": {ContentType: "text", Content: long},
+		"ccc3": {ContentType: "text", Content: ""},
+	} {
+		rec := do(h, "GET", "/api/mail/gmail/42/messages/"+id, "")
+		expect(t, rec, http.StatusOK)
+		var got MailBody
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s body = %.80q (%s), want %.80q (%s)", id, got.Content, got.ContentType, want.Content, want.ContentType)
+		}
+	}
+	expect(t, do(h, "GET", "/api/mail/gmail/42/messages/a-b", ""), http.StatusBadRequest)
+	expect(t, do(h, "GET", "/api/mail/gmail/777/messages/aaa1", ""), http.StatusNotFound)
+	expect(t, do(h, "GET", "/api/mail/gmail/42/messages/zzz9", ""), http.StatusBadGateway)
+}
+
+func TestGmailMessageBodyNeedsReadonlyScope(t *testing.T) {
+	f := &fakeGoogle{gmail: func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"code":403,"status":"PERMISSION_DENIED","errors":[{"reason":"insufficientPermissions"}]}}`))
+	}}
+	s, h, uid := gmailTestServer(t, f)
+	insertGmailToken(t, s, uid, "42", "a@example.com", "r1")
+	rec := do(h, "GET", "/api/mail/gmail/42/messages/aaa1", "")
+	expect(t, rec, http.StatusForbidden)
+	if !strings.Contains(rec.Body.String(), mailNotConnected) || gmailTokenCount(t, s) != 1 {
+		t.Fatalf("body = %q, tokens = %d", rec.Body.String(), gmailTokenCount(t, s))
+	}
+}
