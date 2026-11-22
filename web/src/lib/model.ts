@@ -307,6 +307,48 @@ export interface StockTradeList {
   failed: string[];
 }
 
+/** Normalized broker investment opinion, most negative first. */
+export type StockOpinion = 'strong-sell' | 'sell' | 'hold' | 'buy' | 'strong-buy';
+
+/** One broker's latest opinion and target price in the stock's currency. */
+export interface BrokerConsensus {
+  broker: string;
+  opinion: StockOpinion | null;
+  targetPrice: number | null;
+}
+
+/** Broker consensus of one stock on one Seoul date; `targetPrice` is the mean broker target. */
+export interface ConsensusSnapshot {
+  date: string;
+  source: string;
+  opinion: StockOpinion | null;
+  targetPrice: number | null;
+  eps12m: number | null;
+  brokers: BrokerConsensus[];
+}
+
+/** One stored 12-month forward EPS estimate. */
+export interface ConsensusPoint {
+  date: string;
+  value: number;
+}
+
+/** A move against the previous snapshot; `broker` null is the consensus itself. */
+export type ConsensusChange = { date: string; broker: string | null; direction: 'up' | 'down' } & (
+  | { field: 'opinion'; from: StockOpinion; to: StockOpinion }
+  | { field: 'target' | 'eps'; from: number; to: number }
+);
+
+/** Stored consensus of a stock: newest snapshot, EPS history (oldest first) and changes (newest first). */
+export interface StockConsensus {
+  symbol: string;
+  currency: StockCurrency;
+  configured: boolean;
+  latest: ConsensusSnapshot | null;
+  epsHistory: ConsensusPoint[];
+  changes: ConsensusChange[];
+}
+
 /** Manually maintained brokerage account owned by the signed-in user. */
 export interface ManualAccount {
   id: number;
