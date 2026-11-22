@@ -233,6 +233,30 @@ CREATE TABLE IF NOT EXISTS stock_grades (
   PRIMARY KEY (user_id, symbol, date)
 ) STRICT, WITHOUT ROWID;
 
+-- Daily fundamentals of a tracked stock (stock_fundamentals.go), one row per Seoul date, not per account.
+-- Only the source figures are stored; market cap, PER, PBR, dividend yield and ROE are derived on read.
+-- Amounts are in the stock's currency; foreign_rate is the percent of listed shares held by foreigners.
+-- period: fiscal year of the DART business report behind eps, bps and dps (NULL for US stocks).
+-- statement_source: 'dart' (KR) or 'kis' (US) for eps, bps and dps. statements_at: Unix seconds of that
+-- fetch (NULL: not fetched). missing: JSON object of field -> reason for every NULL figure.
+CREATE TABLE IF NOT EXISTS stock_fundamentals (
+  symbol           TEXT NOT NULL,
+  date             TEXT NOT NULL,
+  currency         TEXT NOT NULL CHECK (currency IN ('KRW', 'USD')),
+  price            REAL,
+  shares           REAL,
+  eps              REAL,
+  bps              REAL,
+  dps              REAL,
+  foreign_rate     REAL,
+  period           TEXT,
+  quote_source     TEXT NOT NULL,
+  statement_source TEXT,
+  statements_at    INTEGER,
+  missing          TEXT NOT NULL,
+  PRIMARY KEY (symbol, date)
+) STRICT, WITHOUT ROWID;
+
 -- Marks an account puts on contests of GET /api/hackathons. contest_id: '<source>:<upstream id>'.
 CREATE TABLE IF NOT EXISTS contest_marks (
   user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
