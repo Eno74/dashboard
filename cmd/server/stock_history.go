@@ -105,7 +105,7 @@ func (c *candleCollector) run(ctx context.Context) {
 // collect syncs every series of market ("KR" also covers the domestic indices). Symbols stay out of
 // the log: they reveal the owner's holdings.
 func (c *candleCollector) collect(ctx context.Context, market string, now time.Time) {
-	symbols, err := c.trackedSymbols(ctx, market)
+	symbols, err := c.s.trackedStockSymbols(ctx, market)
 	if err != nil {
 		log.Printf("candles %s: tracked symbols: %v", market, err)
 		return
@@ -138,9 +138,8 @@ func (c *candleCollector) collect(ctx context.Context, market string, now time.T
 	log.Printf("candles %s: %d series, %d rows written, %d failed", market, len(series), rows, failed)
 }
 
-// trackedSymbols lists the owner's watchlist and manual positions plus the broker holdings of market, sorted.
-func (c *candleCollector) trackedSymbols(ctx context.Context, market string) ([]string, error) {
-	s := c.s
+// trackedStockSymbols lists the owner's watchlist and manual positions plus the broker holdings of market, sorted.
+func (s *server) trackedStockSymbols(ctx context.Context, market string) ([]string, error) {
 	var all []string
 	var uid int64
 	err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE lower(email) = ?`, s.stocks.owner).Scan(&uid)

@@ -24,7 +24,8 @@ type server struct {
 	webDir string // built homepage directory; empty disables static serving
 	auth   authConfig
 	tokens accessTokens
-	stocks *stocksService // nil: DASHBOARD_STOCKS_EMAIL unset
+	stocks *stocksService  // nil: DASHBOARD_STOCKS_EMAIL unset
+	events *eventCollector // set with stocks
 
 	microsoft *microsoftConfig // nil: Microsoft mail not configured
 	msTokens  accessTokens
@@ -227,6 +228,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/stocks/indices", s.stocksAuthed(s.getMarketIndices))
 	mux.HandleFunc("GET /api/stocks/portfolio", s.stocksAuthed(s.getPortfolio))
 	mux.HandleFunc("GET /api/stocks/trades", s.stocksAuthed(s.getStockTrades))
+	mux.HandleFunc("GET /api/stocks/events", s.stocksAuthed(s.getStockEvents))
 	// public market data (any signed-in account)
 	mux.HandleFunc("GET /api/crypto/tickers", s.authed(getCryptoTickers))
 	mux.HandleFunc("GET /api/economy/indicators", s.authed(getEconomyIndicators))
@@ -269,6 +271,10 @@ func main() {
 	}
 	s := &server{db: db, webDir: webDir, auth: auth}
 	s.stocks = newStocksService()
+	if s.stocks != nil {
+		s.events = newEventCollector(s)
+		go s.events.run(context.Background())
+	}
 	s.microsoft = loadMicrosoftConfig()
 	backupDir := os.Getenv("DASHBOARD_BACKUP_DIR")
 	if backupDir == "" {

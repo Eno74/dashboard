@@ -139,6 +139,17 @@ CREATE TABLE IF NOT EXISTS stock_daily_candles (
   PRIMARY KEY (kind, symbol, date)
 ) STRICT, WITHOUT ROWID;
 
+-- Last successful fetch of one stock-event source (stock_events.go) for one key: a tracked symbol, or
+-- '*' for a whole-market call (Alpha Vantage earnings calendar). events: JSON StockEvent[] of that fetch.
+-- fetched_at: Unix seconds; it decides staleness and counts Alpha Vantage calls against the daily limit.
+CREATE TABLE IF NOT EXISTS stock_event_fetches (
+  source     TEXT    NOT NULL,
+  key        TEXT    NOT NULL,
+  fetched_at INTEGER NOT NULL,
+  events     TEXT    NOT NULL,
+  PRIMARY KEY (source, key)
+) STRICT, WITHOUT ROWID;
+
 -- Marks an account puts on contests of GET /api/hackathons. contest_id: '<source>:<upstream id>'.
 CREATE TABLE IF NOT EXISTS contest_marks (
   user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
