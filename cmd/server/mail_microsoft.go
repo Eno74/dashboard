@@ -382,7 +382,8 @@ func (s *server) getMicrosoftMailBox(w http.ResponseWriter, r *http.Request, uid
 	writeMailBox(w, box)
 }
 
-// getMicrosoftMessage serves the body of one message (Graph `body`, attachments excluded).
+// getMicrosoftMessage serves the body of one message (Graph `body`) with the inline images its HTML
+// references (Graph inline file attachments); other attachments are never requested.
 func (s *server) getMicrosoftMessage(w http.ResponseWriter, r *http.Request, uid int64) {
 	id := r.PathValue("message")
 	if !graphMessageIDPattern.MatchString(id) {
@@ -403,11 +404,34 @@ func (s *server) getMicrosoftMessage(w http.ResponseWriter, r *http.Request, uid
 		http.Error(w, microsoftMailUpstreamError, http.StatusBadGateway)
 		return
 	}
-	contentType := "text"
+	body := MailBody{ContentType: "text", Content: m.Body.Content}
 	if strings.EqualFold(m.Body.ContentType, "html") {
-		contentType = "html"
+		body.ContentType = "html"
+		if strings.Contains(strings.ToLower(body.Content), "cid:") {
+			body.Images = s.microsoftInlineImages(r.Context(), uid, token, id, body.Content)
+		}
 	}
-	writeMailBody(w, MailBody{ContentType: contentType, Content: m.Body.Content})
+	writeMailBody(w, body)
+}
+
+// microsoftInlineImages reads the message's inline file attachments; a failure only leaves the images out.
+func (s *server) microsoftInlineImages(ctx context.Context, uid int64, token, id, html string) []MailImage {
+	var list struct {
+		Value []struct {
+			ContentID    string `json:"contentId"`
+			ContentType  string `json:"contentType"`
+			ContentBytes []byte `json:"contentBytes"`
+		} `json:"value"`
+	}
+	if s.microsoftGraphGet(ctx, uid, token, "/v1.0/me/messages/"+url.PathEscape(id)+"/attachments",
+		url.Values{"$filter": {"isInline eq true"}}, maxMailBodyUpstream, &list) != nil {
+		return nil
+	}
+	images := newMailImages(html)
+	for _, a := range list.Value {
+		images.add(a.ContentID, a.ContentType, a.ContentBytes)
+	}
+	return images.list
 }
 
 func (s *server) disconnectMicrosoftMail(w http.ResponseWriter, r *http.Request, uid int64) {

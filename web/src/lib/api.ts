@@ -27,6 +27,7 @@ import type {
   Link,
   MailBody,
   MailBox,
+  MailImage,
   MailMessage,
   MemoSection,
   TimetableEntry,
@@ -82,8 +83,9 @@ export class ServerError extends Error {
 
 const RETRY_DELAY_MS = 300;
 
+/** A caller's own `init.signal` replaces the default timeout (mail bodies with images take longer). */
 function send(path: string, init: RequestInit): Promise<Response> {
-  return fetch(path, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS), credentials: 'same-origin' });
+  return fetch(path, { ...init, signal: init.signal ?? AbortSignal.timeout(TIMEOUT_MS), credentials: 'same-origin' });
 }
 
 async function request(path: string, init: RequestInit): Promise<Response> {
@@ -1000,6 +1002,13 @@ export const MICROSOFT_MAIL_NOT_CONFIGURED = '서버에 Microsoft 메일 연동�
 const MAIL_REQUEST_INVALID = '메일 서버 주소나 계정 정보가 올바르지 않습니다.';
 const MAIL_TOO_MANY_REQUESTS = '메일 조회 요청이 너무 많습니다. 잠시 후 다시 시도하세요.';
 const MAIL_MESSAGE_GONE = '메일을 찾을 수 없습니다. 목록을 새로 고치세요.';
+/** A Gmail connected with the older metadata-only consent can list mail but not read bodies. */
+export const MAIL_BODY_NEEDS_RECONNECT = '이 Gmail은 본문을 읽을 권한 없이 연결되어 있습니다. \'Gmail 다시 연결\'을 눌러 같은 계정으로 다시 동의하세요.';
+// Bodies with inline images, and IMAP logins, take longer than other reads.
+const MAIL_BODY_TIMEOUT_MS = 30_000;
+const MAIL_IMAGE_TYPES: readonly unknown[] = [
+  'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp',
+] satisfies MailImage['contentType'][];
 
 /** Starts the Microsoft consent; the server redirects back to `/?mail=...&provider=microsoft#/mail`. */
 export const MICROSOFT_MAIL_CONNECT_URL = '/api/mail/microsoft/connect';
@@ -1051,18 +1060,27 @@ function readMailBox(path: string, init: RequestInit, errors: Readonly<Record<nu
   return readMail(path, init, errors, isMailBox, toMailBox);
 }
 
+function isMailImage(v: unknown): v is MailImage {
+  return isRecord(v) && typeof v.contentId === 'string' && MAIL_IMAGE_TYPES.includes(v.contentType) &&
+    typeof v.data === 'string';
+}
+
 function isMailBody(v: unknown): v is MailBody {
-  return isRecord(v) && (v.contentType === 'text' || v.contentType === 'html') && typeof v.content === 'string';
+  return isRecord(v) && (v.contentType === 'text' || v.contentType === 'html') && typeof v.content === 'string' &&
+    Array.isArray(v.images) && v.images.every(isMailImage);
 }
 
 function readMailBody(path: string, init: RequestInit, errors: Readonly<Record<number, string>>): Promise<MailBody> {
-  return readMail(path, init, errors, isMailBody, ({ contentType, content }) => ({ contentType, content }));
+  return readMail(path, { ...init, signal: AbortSignal.timeout(MAIL_BODY_TIMEOUT_MS) }, errors, isMailBody,
+    ({ contentType, content, images }) => ({
+      contentType, content, images: images.map(({ contentId, contentType: type, data }) => ({ contentId, contentType: type, data })),
+    }));
 }
 
-/** GET /api/mail/gmail/{id}/messages/{messageId}: 403 also when an older gmail.metadata consent cannot read bodies. */
+/** GET /api/mail/gmail/{id}/messages/{messageId}: 403 when the consent is gone or cannot read bodies (older gmail.metadata). */
 export function getGmailMessage(id: string, messageId: string): Promise<MailBody> {
   return readMailBody(`/api/mail/gmail/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}`,
-    { headers: JSON_HEADERS }, { 403: MAIL_NOT_CONNECTED, 404: MAIL_NOT_CONNECTED });
+    { headers: JSON_HEADERS }, { 403: MAIL_BODY_NEEDS_RECONNECT, 404: MAIL_NOT_CONNECTED });
 }
 
 /** GET /api/mail/microsoft/messages/{messageId}. */
@@ -1079,6 +1097,9 @@ export function postImapMessage({ host, username, password }: ImapMailRequest, u
     body: JSON.stringify({ host, username, password }),
   }, { 400: MAIL_REQUEST_INVALID, 403: MAIL_LOGIN_FAILED, 404: MAIL_MESSAGE_GONE, 429: MAIL_TOO_MANY_REQUESTS });
 }
+
+/** Path of the server's remote-image fetcher (`GET /api/mail/image?url=`); the mail frame may load images only from it. */
+export const MAIL_IMAGE_PATH = '/api/mail/image';
 
 function isGmailAccount(v: unknown): v is GmailAccount {
   return isRecord(v) && typeof v.id === 'string' && GMAIL_ID_PATTERN.test(v.id) && typeof v.email === 'string';

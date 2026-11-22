@@ -557,7 +557,7 @@ func TestGmailMessageBody(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
 		}
-		if got != want {
+		if got.ContentType != want.ContentType || got.Content != want.Content || len(got.Images) != 0 {
 			t.Errorf("%s body = %.80q (%s), want %.80q (%s)", id, got.Content, got.ContentType, want.Content, want.ContentType)
 		}
 	}
@@ -566,16 +566,87 @@ func TestGmailMessageBody(t *testing.T) {
 	expect(t, do(h, "GET", "/api/mail/gmail/42/messages/zzz9", ""), http.StatusBadGateway)
 }
 
+// A gmail.metadata grant lists the inbox but Gmail refuses format=full with a plain "forbidden";
+// the body asks for a reconnect while the list keeps working. A rate limit is not a reconnect.
 func TestGmailMessageBodyNeedsReadonlyScope(t *testing.T) {
+	for name, tc := range map[string]struct {
+		failure string
+		status  int
+	}{
+		"metadata grant":     {`{"error":{"code":403,"message":"Metadata scope doesn't allow format FULL","status":"PERMISSION_DENIED","errors":[{"message":"x","domain":"global","reason":"forbidden"}]}}`, http.StatusForbidden},
+		"insufficient scope": {`{"error":{"code":403,"status":"PERMISSION_DENIED","errors":[{"reason":"insufficientPermissions"}]}}`, http.StatusForbidden},
+		"rate limit":         {`{"error":{"code":403,"errors":[{"reason":"userRateLimitExceeded"}]}}`, http.StatusBadGateway},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeGoogle{gmail: func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/users/me/labels/INBOX":
+					_, _ = w.Write([]byte(`{"messagesUnread":1}`))
+				case r.URL.Path == "/users/me/messages":
+					_, _ = w.Write([]byte(`{"messages":[{"id":"aaa1"}]}`))
+				case r.URL.Query().Get("format") == "metadata":
+					_, _ = w.Write([]byte(`{"id":"aaa1","labelIds":["INBOX"],"payload":{"headers":[{"name":"Subject","value":"Hi"}]}}`))
+				default:
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = w.Write([]byte(tc.failure))
+				}
+			}}
+			s, h, uid := gmailTestServer(t, f)
+			insertGmailToken(t, s, uid, "42", "a@example.com", "r1")
+			expect(t, do(h, "GET", "/api/mail/gmail/42/inbox", ""), http.StatusOK)
+			rec := do(h, "GET", "/api/mail/gmail/42/messages/aaa1", "")
+			expect(t, rec, tc.status)
+			if tc.status == http.StatusForbidden && !strings.Contains(rec.Body.String(), mailBodyNeedsReconnect) {
+				t.Fatalf("body = %q", rec.Body.String())
+			}
+			if gmailTokenCount(t, s) != 1 {
+				t.Fatal("grant removed")
+			}
+		})
+	}
+}
+
+func TestGmailMessageInlineImages(t *testing.T) {
+	png := "\x89PNG\r\n\x1a\nfake"
+	b64 := func(s string) string { return base64.URLEncoding.EncodeToString([]byte(s)) }
+	html := `<p>logo <img src="cid:logo@x"> and <img src="cid:inline2"></p>`
+	message := map[string]any{"payload": map[string]any{"mimeType": "multipart/related", "parts": []any{
+		map[string]any{"mimeType": "text/html", "headers": []map[string]string{{"name": "Content-Type", "value": "text/html; charset=utf-8"}}, "body": map[string]any{"data": b64(html)}},
+		// Referenced, fetched through the attachments endpoint.
+		map[string]any{"mimeType": "image/png", "filename": "logo.png", "headers": []map[string]string{{"name": "Content-ID", "value": "<logo@x>"}}, "body": map[string]any{"attachmentId": "att-1", "size": len(png)}},
+		// Referenced, small enough to come inline.
+		map[string]any{"mimeType": "image/gif", "headers": []map[string]string{{"name": "Content-ID", "value": "<inline2>"}}, "body": map[string]any{"data": b64("GIF89a"), "size": 6}},
+		// Not referenced, and SVG: never fetched or sent.
+		map[string]any{"mimeType": "image/svg+xml", "headers": []map[string]string{{"name": "Content-ID", "value": "<logo@x>"}}, "body": map[string]any{"attachmentId": "att-2", "size": 10}},
+		map[string]any{"mimeType": "image/png", "headers": []map[string]string{{"name": "Content-ID", "value": "<unused>"}}, "body": map[string]any{"attachmentId": "att-3", "size": 10}},
+	}}}
+	var fetched []string
 	f := &fakeGoogle{gmail: func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"error":{"code":403,"status":"PERMISSION_DENIED","errors":[{"reason":"insufficientPermissions"}]}}`))
+		switch r.URL.Path {
+		case "/users/me/messages/aaa1":
+			writeJSON(w, 200, message)
+		case "/users/me/messages/aaa1/attachments/att-1":
+			fetched = append(fetched, "att-1")
+			writeJSON(w, 200, map[string]any{"size": len(png), "data": b64(png)})
+		default:
+			fetched = append(fetched, r.URL.Path)
+			http.NotFound(w, r)
+		}
 	}}
 	s, h, uid := gmailTestServer(t, f)
 	insertGmailToken(t, s, uid, "42", "a@example.com", "r1")
 	rec := do(h, "GET", "/api/mail/gmail/42/messages/aaa1", "")
-	expect(t, rec, http.StatusForbidden)
-	if !strings.Contains(rec.Body.String(), mailNotConnected) || gmailTokenCount(t, s) != 1 {
-		t.Fatalf("body = %q, tokens = %d", rec.Body.String(), gmailTokenCount(t, s))
+	expect(t, rec, http.StatusOK)
+	var got MailBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.ContentType != "html" || len(got.Images) != 2 ||
+		got.Images[0].ContentID != "logo@x" || got.Images[0].ContentType != "image/png" || string(got.Images[0].Data) != png ||
+		got.Images[1].ContentID != "inline2" || got.Images[1].ContentType != "image/gif" || string(got.Images[1].Data) != "GIF89a" {
+		t.Fatalf("images = %+v", got.Images)
+	}
+	if len(fetched) != 1 {
+		t.Fatalf("fetched %v; want only the referenced raster attachment", fetched)
 	}
 }

@@ -630,6 +630,17 @@ export interface MailBody {
   contentType: 'text' | 'html';
   /** The body decoded to text, at most 4 MiB of UTF-8; '' when the message has no text part. */
   content: string;
+  /** Inline images the HTML references as `cid:<contentId>`; [] for text. */
+  images: MailImage[];
+}
+
+/** One inline (cid:) image of an HTML body: a raster type, never SVG. */
+export interface MailImage {
+  /** Content-ID without angle brackets. */
+  contentId: string;
+  contentType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'image/avif' | 'image/bmp';
+  /** Standard base64 of the image bytes. */
+  data: string;
 }
 
 /** POST /api/mail/imap and POST /api/mail/imap/messages/{uid} body. Port is always 993 (implicit TLS). */

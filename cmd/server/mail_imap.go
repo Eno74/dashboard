@@ -428,8 +428,87 @@ func readImapMessage(conn net.Conn, username, password string, uid imap.UID) (Ma
 		body.ContentType = "html"
 	}
 	body.Content = imapPartDecode(raw, part)
+	if part.html {
+		body.Images = imapInlineImages(c, uids, uid, structures[i].BodyStructure, body.Content)
+	}
 	_ = c.Logout().Wait()
 	return body, nil
+}
+
+// imapInlineImages reads the image parts with a Content-ID that the HTML references, with BODY.PEEK
+// in one UID FETCH. A failure only leaves the images out.
+func imapInlineImages(c *imapclient.Client, uids imap.UIDSet, uid imap.UID, bs imap.BodyStructure, html string) []MailImage {
+	images := newMailImages(html)
+	type inline struct {
+		section            *imap.FetchItemBodySection
+		id, kind, encoding string
+	}
+	var wanted []inline
+	budget := 0
+	bs.Walk(func(path []int, part imap.BodyStructure) bool {
+		single, ok := part.(*imap.BodyStructureSinglePart)
+		if !ok {
+			return true
+		}
+		// Base64 carries three bytes in four; count the decoded size against the budget.
+		size := int(single.Size) * 3 / 4
+		kind := strings.ToLower(single.Type) + "/" + strings.ToLower(single.Subtype)
+		if len(wanted) < mailInlineImageLimit && images.wants(single.ID, kind, budget+size) {
+			budget += size
+			wanted = append(wanted, inline{
+				section: &imap.FetchItemBodySection{Part: slices.Clone(path), Peek: true},
+				id:      single.ID, kind: kind, encoding: strings.ToLower(single.Encoding),
+			})
+		}
+		return false
+	})
+	if len(wanted) == 0 {
+		return nil
+	}
+	sections := make([]*imap.FetchItemBodySection, len(wanted))
+	for i, w := range wanted {
+		sections[i] = w.section
+	}
+	cmd := c.Fetch(uids, &imap.FetchOptions{BodySection: sections})
+	// Encoded parts are at most a third larger than their decoded bytes, plus line breaks; the total
+	// read stays within that bound whatever sizes the server declared in BODYSTRUCTURE.
+	remaining := int64(mailInlineBytesMax * 3 / 2)
+	for msg := cmd.Next(); msg != nil; msg = cmd.Next() {
+		var got imap.UID
+		found := map[int][]byte{}
+		for item := msg.Next(); item != nil; item = msg.Next() {
+			switch item := item.(type) {
+			case imapclient.FetchItemDataUID:
+				got = item.UID
+			case imapclient.FetchItemDataBodySection:
+				if item.Literal == nil || item.Literal.Size() > remaining {
+					continue
+				}
+				remaining -= item.Literal.Size()
+				for i, w := range wanted {
+					if item.MatchCommand(w.section) {
+						raw := make([]byte, item.Literal.Size())
+						if _, err := io.ReadFull(item.Literal, raw); err == nil {
+							found[i] = raw
+						}
+						break
+					}
+				}
+			}
+		}
+		if got != uid {
+			continue
+		}
+		for i, w := range wanted {
+			if data, ok := imapTransferDecode(found[i], w.encoding); ok {
+				images.add(w.id, w.kind, data)
+			}
+		}
+	}
+	if cmd.Close() != nil {
+		return nil
+	}
+	return images.list
 }
 
 // imapPreviews reads the start of each message's text part, keyed by UID. It never fails the
@@ -543,21 +622,29 @@ func imapPartText(raw []byte, part imapTextPart) string {
 // imapPartDecode undoes the transfer encoding and charset of a (possibly cut-off) body part;
 // an unknown transfer encoding reads as empty.
 func imapPartDecode(raw []byte, part imapTextPart) string {
-	body := raw
-	switch part.encoding {
-	case "base64":
-		// Decode returns the bytes from complete quanta even if the last one is cut off.
-		body = make([]byte, base64.StdEncoding.DecodedLen(len(raw)))
-		n, _ := base64.StdEncoding.Decode(body, raw)
-		body = body[:n]
-	case "quoted-printable":
-		// A cut-off or malformed escape ends decoding; what was decoded is kept.
-		body, _ = io.ReadAll(quotedprintable.NewReader(bytes.NewReader(raw)))
-	case "", "7bit", "8bit", "binary":
-	default:
+	body, ok := imapTransferDecode(raw, part.encoding)
+	if !ok {
 		return ""
 	}
 	return charsetText(body, part.charset)
+}
+
+// imapTransferDecode undoes a (possibly cut-off) part's transfer encoding; false for an unknown one.
+func imapTransferDecode(raw []byte, encoding string) ([]byte, bool) {
+	switch encoding {
+	case "base64":
+		// Decode returns the bytes from complete quanta even if the last one is cut off.
+		body := make([]byte, base64.StdEncoding.DecodedLen(len(raw)))
+		n, _ := base64.StdEncoding.Decode(body, raw)
+		return body[:n], true
+	case "quoted-printable":
+		// A cut-off or malformed escape ends decoding; what was decoded is kept.
+		body, _ := io.ReadAll(quotedprintable.NewReader(bytes.NewReader(raw)))
+		return body, true
+	case "", "7bit", "8bit", "binary":
+		return raw, true
+	}
+	return nil, false
 }
 
 // A '>' within a quoted attribute does not close its tag. Drop unfinished attributes, too.
