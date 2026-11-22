@@ -365,6 +365,12 @@ function MailAccountSection({ accountId, mail, cached }: { accountId: number; ma
           <button type="button" className="pill pill-primary" onClick={() => location.assign(MICROSOFT_MAIL_CONNECT_URL)}>Microsoft 다시 연결</button>
         </p>
       )}
+      {mail.provider === 'naver' && error === MAIL_LOGIN_FAILED && (
+        <p className="mail-page-sub">
+          네이버는 평소 로그인 비밀번호를 받지 않습니다. 네이버 ID → 보안설정 → 2단계 인증 → 애플리케이션 비밀번호 관리에서 만든 12자리를 넣고,
+          네이버 메일 → 환경설정 → POP3/IMAP 설정에서 IMAP/SMTP 사용이 '사용함'인지 확인하세요.
+        </p>
+      )}
       {usesPassword && (error === MAIL_PASSWORD_MISSING || error === MAIL_LOGIN_FAILED) && <MailPasswordForm mail={mail} />}
       {cached.fetchedAt !== null && <p className="mail-page-sub">마지막 갱신 {formatTime(cached.fetchedAt)}</p>}
       {cached.data === null && cached.error === null && <p>아직 자료를 가져오지 않았습니다.</p>}
@@ -503,7 +509,9 @@ function MailAddForm({ accountId, accounts, onClose }: { accountId: number; acco
           </label>
           {provider === 'naver' && (
             <p className="mail-page-sub">
-              네이버 메일 환경설정 → POP3/IMAP 설정에서 IMAP을 켜고, 2단계 인증을 쓰면 애플리케이션 비밀번호를 만들어 넣으세요. 비밀번호는 이 브라우저에만 암호화해 저장됩니다.
+              네이버는 외부 메일 접속에 애플리케이션 비밀번호만 받습니다(평소 로그인 비밀번호는 거부). 네이버 ID → 보안설정에서 2단계 인증을 켜고
+              애플리케이션 비밀번호 관리에서 만든 12자리를 넣으세요. 네이버 메일 → 환경설정 → POP3/IMAP 설정에서 IMAP/SMTP 사용을 '사용함'으로 저장해야 합니다.
+              비밀번호는 이 브라우저에만 암호화해 저장됩니다.
             </p>
           )}
           {provider === 'imap' && (
