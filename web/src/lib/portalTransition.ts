@@ -1,5 +1,5 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import { DASHBOARD_HASH, START_HASH } from './route.ts';
+import { START_HASH } from './route.ts';
 
 interface SearchBounds {
   x: number;
@@ -46,16 +46,10 @@ function logPart(from: number, to: number, steps = 24): string {
   });
   return `linear(${points.join(', ')})`;
 }
-/** First half of the trip: the screen being left. */
+/** First half of the trip, either way: the screen being left, and the sky moving with it. */
 const LOG_FIRST = logPart(0, .5);
-/** Second half: the screen arriving, and the sky moving with it. */
+/** Second half: the screen arriving. */
 const LOG_SECOND = logPart(.5, 1);
-/**
- * Leaving a dived-into page: each half runs the whole curve, so the dashboard's big
- * 5x-to-1x return starts fast and settles like the entrance instead of riding the
- * curve's flat tail and stopping abruptly.
- */
-const LOG_FULL = logPart(0, 1);
 /**
  * The page opened by a dive grows into view: its panels, already laid out, start
  * shrunk toward the dive point and invisible, and grow into place while the sky
@@ -307,7 +301,8 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
     if (!signal.aborted) {
       const origin = { hash, x, y, scrollY: window.scrollY, at: performance.now() };
       dive = origin;
-      // Leaving that page any other way (back button, direct link) drops the origin.
+      // Leaving that page drops the origin. route.ts listens to hashchange from app start, before
+      // this listener, so the way back to the dashboard (DivePage) still reads it first.
       const clearOnDeparture = (event: HashChangeEvent) => {
         if (new URL(event.oldURL).hash !== hash) return;
         if (dive === origin) dive = null;
@@ -369,43 +364,50 @@ export function useDiveArrival(root: RefObject<HTMLElement | null>, panels: stri
   }, [root, panels]);
 }
 
-/** Sends the page's `panels` back out past the camera, then returns to the dashboard. */
-export async function surfaceToDashboard(root: HTMLElement, panels: string, signal: AbortSignal): Promise<void> {
+/**
+ * Sends the page's `panels` back out past the camera while the sky pulls back with them
+ * (`.portal-leaving` in shared.css), the first half of the trip. DivePage keeps the page
+ * on screen until this settles; location.hash has already moved to the dashboard, so
+ * `page` names the hash being left.
+ */
+export async function surfaceToDashboard(root: HTMLElement, panels: string, signal: AbortSignal, page: string): Promise<void> {
+  // After a reload or a direct link there is no dive; spread out from the viewport centre.
+  const vp = (dive?.hash === page ? dive : null) ?? { x: innerWidth / 2, y: innerHeight / 2, scrollY: 0 };
   if (reducedMotion()) {
-    location.hash = DASHBOARD_HASH;
+    dive = null;
     return;
   }
-  // After a reload or a direct link there is no dive; spread out from the viewport centre.
-  const hash = location.hash;
-  const vp = currentDive() ?? { x: innerWidth / 2, y: innerHeight / 2, scrollY: 0 };
   const blocks = Array.from(root.querySelectorAll<HTMLElement>(panels));
   const animations: Animation[] = [];
-  root.classList.add('portal-leaving');
   const cancel = () => { for (const animation of animations) animation.cancel(); };
   signal.addEventListener('abort', cancel, { once: true });
+  let left = false;
   try {
+    paceSky(LAND_MS, LOG_FIRST);
+    root.classList.add('portal-leaving');
     for (const panel of blocks) {
       animations.push(panel.animate([
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+        { opacity: 1, offset: .45 },
         { transform: inFront(panel, vp, LAND_SCALE), opacity: 0 },
-      ], { duration: LAND_MS, easing: LOG_FULL, fill: 'forwards' }));
+      ], { duration: LAND_MS, easing: LOG_FIRST, fill: 'forwards' }));
     }
     await Promise.all(animations.map((animation) => animation.finished));
-    if (!signal.aborted && location.hash === hash) {
+    if (!signal.aborted) {
       surfacing = { x: vp.x, y: vp.y, scrollY: vp.scrollY, at: performance.now() };
       dive = null;
-      paceSky(DIVE_MS, LOG_FULL);
-      location.hash = DASHBOARD_HASH;
+      left = true;
     }
   } catch {
-    // Navigation cancels the transition, never redirects after unmount.
+    // Returning to the page (browser forward) cancels the exit; the page stays.
   } finally {
     signal.removeEventListener('abort', cancel);
-    root.classList.remove('portal-leaving');
+    // Keep the sky at the dashboard depth until the dashboard route takes over.
+    if (!left) root.classList.remove('portal-leaving');
   }
 }
 
-/** Plays the dive backwards when the dashboard remounts after surfacing. */
+/** Second half of the way back: the dashboard flies in from in front of the camera when it remounts after surfacing. */
 export function useDashboardSurface(container: RefObject<HTMLDivElement | null>, mounted: boolean): void {
   useLayoutEffect(() => {
     const point = surfacing;
@@ -435,7 +437,7 @@ export function useDashboardSurface(container: RefObject<HTMLDivElement | null>,
         { transform: `translate(${dx}px, ${dy}px) scale(${DIVE_SCALE})`, opacity: 0 },
         { opacity: 1, offset: element === target ? .3 : .55 },
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      ], { duration: DIVE_MS, easing: LOG_FULL, fill: 'backwards' }));
+      ], { duration: DIVE_MS, easing: LOG_SECOND, fill: 'backwards' }));
     }
     let active = true;
     const clear = () => {

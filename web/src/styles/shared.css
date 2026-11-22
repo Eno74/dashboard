@@ -45,6 +45,9 @@ body:has(.start .search-expansion) .app-space::before {
 body:has(.dashboard.portal-diving) .app-space-deep { transform: scale(1.487) rotate(-5deg); }
 .app-space-deep.app-space-dive::before,
 body:has(.dashboard.portal-diving) .app-space-deep::before { opacity: .75; }
+/* Leaving that page pulls the sky back to the dashboard depth with its cards, from the first frame. */
+body:has(.page.portal-leaving) .app-space-deep.app-space-dive { transform: scale(1.26) rotate(-5deg); }
+body:has(.page.portal-leaving) .app-space-deep.app-space-dive::before { opacity: .5; }
 
 /* The glass sits on ::before so .search is not a backdrop root and the suggestion list below can
    blur the sky with its own backdrop-filter. */
@@ -206,6 +209,9 @@ body:has(.dashboard.portal-diving) .app-space-deep::before { opacity: .75; }
 .portal-arriving, .portal-leaving { overflow: clip; }
 .portal-diving .widget, .portal-surfacing .widget { overflow: visible; }
 .portal-dive-target { z-index: 5; }
+/* Widgets re-rendering while the dashboard flies back in must not make the browser's scroll
+   anchoring move the page away from the widget the camera surfaces into. */
+html:has(.dashboard.portal-surfacing) { overflow-anchor: none; }
 
 @media (max-width: 640px) {
   /* Search is 20% narrower than its desktop width. */

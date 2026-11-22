@@ -1,5 +1,6 @@
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { surfaceToDashboard, useDiveArrival } from '../lib/portalTransition.ts';
+import { DASHBOARD_HASH, holdRoute } from '../lib/route.ts';
 
 /** Blocks the dive transition flies in and out: every card on the page. */
 const PANELS = '.card';
@@ -26,15 +27,27 @@ export function DivePage({ className, bar, children }: Props) {
   }, []);
   useDiveArrival(root, PANELS);
   const leaving = useRef<AbortController | null>(null);
-  useEffect(() => () => leaving.current?.abort(), []);
+
+  // Every way back to the dashboard (the button, the browser's back button) plays the exit
+  // while this page stays on screen; any other change shows the next view at once.
+  useEffect(() => {
+    const page = location.hash;
+    const stop = holdRoute((to) => {
+      leaving.current?.abort();
+      leaving.current = null;
+      if (to !== DASHBOARD_HASH || !root.current) return null;
+      const controller = new AbortController();
+      leaving.current = controller;
+      return surfaceToDashboard(root.current, PANELS, controller.signal, page);
+    });
+    return () => {
+      stop();
+      leaving.current?.abort();
+    };
+  }, []);
 
   function back() {
-    if (leaving.current || !root.current) return;
-    const controller = new AbortController();
-    leaving.current = controller;
-    void surfaceToDashboard(root.current, PANELS, controller.signal).finally(() => {
-      if (leaving.current === controller) leaving.current = null;
-    });
+    if (!leaving.current) location.hash = DASHBOARD_HASH;
   }
 
   function onBarDoubleClick(event: MouseEvent<HTMLElement>) {

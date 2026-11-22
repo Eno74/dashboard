@@ -21,11 +21,58 @@ export function routeOf(hash: string): Route {
   return 'start';
 }
 
+/**
+ * Decides a hash change away from the shown view: a promise keeps that view on screen
+ * until it settles (its exit transition), null shows the next view at once.
+ */
+export type LeaveHandler = (to: string) => Promise<void> | null;
+
+/** Hash the views show; trails location.hash while a leave handler's exit plays. Null until subscribed. */
+let shown: string | null = null;
+let changes = 0;
+let leave: LeaveHandler | null = null;
+const listeners = new Set<() => void>();
+
+function show(hash: string): void {
+  shown = hash;
+  for (const listener of listeners) listener();
+}
+
+function onHashChange(): void {
+  const change = ++changes;
+  const to = location.hash;
+  const exit = leave?.(to) ?? null;
+  if (exit === null) {
+    show(to);
+    return;
+  }
+  // A later change (browser forward during the exit) supersedes this one.
+  const settle = () => { if (change === changes) show(location.hash); };
+  void exit.then(settle, settle);
+}
+
 function subscribe(listener: () => void): () => void {
-  addEventListener('hashchange', listener);
-  return () => removeEventListener('hashchange', listener);
+  if (shown === null) {
+    shown = location.hash;
+    // The views place their own scroll (a page at its top, the dashboard back under the widget it
+    // opened). Browser restoration on back/forward would jump the view that is still leaving.
+    history.scrollRestoration = 'manual';
+    // Registered once at app start, so it runs before the hashchange listeners added later.
+    addEventListener('hashchange', onHashChange);
+  }
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/**
+ * Lets the shown view play an exit before the next view replaces it, for every way of
+ * leaving (its own button, the browser's back button). Returns the unregister function.
+ */
+export function holdRoute(handler: LeaveHandler): () => void {
+  leave = handler;
+  return () => { if (leave === handler) leave = null; };
 }
 
 export function useRoute(): Route {
-  return useSyncExternalStore(subscribe, () => routeOf(location.hash));
+  return useSyncExternalStore(subscribe, () => routeOf(shown ?? location.hash));
 }
