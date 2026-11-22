@@ -126,6 +126,7 @@ CREATE INDEX IF NOT EXISTS stock_trades_account ON stock_trades (account_id, sym
 
 -- Brokerage credentials an account saved to link its own broker account (stock_links.go), one per broker.
 -- Only read endpoints are called with them (balances, filled orders); the server has no order call.
+-- New 'kis' rows are refused until a KIS account reader exists (KIS keys can place orders).
 -- credentials: AES-256-GCM nonce(12) || ciphertext of JSON {appKey, appSecret, account} under
 -- DASHBOARD_BROKER_KEY, AAD 'stock_broker_links:<user_id>:<broker>'. account_hint: last 4 account digits
 -- shown on screen ('' for Toss, whose key covers every account).

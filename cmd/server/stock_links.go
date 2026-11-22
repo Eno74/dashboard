@@ -29,9 +29,10 @@ import (
 //   - stored links: credentials a user saved with PUT /api/stocks/links/{broker}, sealed with
 //     DASHBOARD_BROKER_KEY (AES-256-GCM, AAD 'stock_broker_links:<user_id>:<broker>').
 //
-// A stored Toss link reads holdings and fills with the user's own key. A stored KIS link is kept but not
-// called yet; its account answers error "pending". Every broker call is a read (GET balances and filled
-// orders); neither client has an order call.
+// A stored Toss link reads holdings and fills with the user's own key. KIS keys cannot be issued
+// read-only (they can place orders), so PUT refuses KIS until a KIS account reader exists; KIS rows
+// saved before that refusal are kept, never called, and answer error "pending". Every broker call is
+// a read (GET balances and filled orders); neither client has an order call.
 
 const (
 	maxStockLinkSecret = 512
@@ -53,8 +54,8 @@ type StockLinkList struct {
 	Links    []StockLink `json:"links"`
 }
 
-// StockLinkInput is the body of PUT /api/stocks/links/{broker}. Account is the KIS 8-2 digit account
-// number and empty for Toss, whose key covers every account of its owner.
+// StockLinkInput is the body of PUT /api/stocks/links/{broker}. Account is empty for Toss, whose key
+// covers every account of its owner.
 type StockLinkInput struct {
 	AppKey    string `json:"appKey"`
 	AppSecret string `json:"appSecret"`
@@ -67,6 +68,10 @@ var (
 	errLinkNotFound = errors.New("broker link not found")
 )
 
+// storableBrokers are the brokers PUT /api/stocks/links accepts. KIS stays out until its account
+// reader exists: its keys can place orders and would be stored with no use.
+var storableBrokers = map[string]bool{"toss": true}
+
 // accountLinks yields the brokerage accounts linked to one user. Shared collectors read every stocks
 // user's holdings through it to build the union of tracked symbols.
 type accountLinks interface {
@@ -75,8 +80,8 @@ type accountLinks interface {
 	// fills lists uid's broker fills of the last stockTradeDays and the account IDs that failed.
 	fills(ctx context.Context, uid int64) (brokerFillsEntry, error)
 	list(ctx context.Context, uid int64) (StockLinkList, error)
-	// save stores a validated credential: errLinkStorage without a key, errLinkConflict when server keys
-	// already link that broker or the key is a server key.
+	// save stores a validated credential of a storableBrokers broker: errLinkStorage without a key,
+	// errLinkConflict when server keys already link that broker or the key is a server key.
 	save(ctx context.Context, uid int64, broker string, in StockLinkInput) error
 	remove(ctx context.Context, uid int64, broker string) error
 }
@@ -181,9 +186,9 @@ func (b *brokerLinks) open(uid int64, broker string, sealed []byte) (StockLinkIn
 	return in, err
 }
 
-// validStockLink checks a credential before it is sealed: printable ASCII keys without spaces, and the
-// 8-2 digit account number for KIS only.
-func validStockLink(broker string, in StockLinkInput) bool {
+// validStockLink checks a Toss credential before it is sealed: printable ASCII keys without spaces and
+// no account number.
+func validStockLink(in StockLinkInput) bool {
 	for _, v := range []string{in.AppKey, in.AppSecret} {
 		if v == "" || len(v) > maxStockLinkSecret {
 			return false
@@ -193,9 +198,6 @@ func validStockLink(broker string, in StockLinkInput) bool {
 				return false
 			}
 		}
-	}
-	if broker == "kis" {
-		return kisAccountRe.MatchString(in.Account)
 	}
 	return in.Account == ""
 }
@@ -481,24 +483,19 @@ func (b *brokerLinks) save(ctx context.Context, uid int64, broker string, in Sto
 	if err != nil {
 		return err
 	}
-	// A server key saved again would share (and, for Toss, revoke) the market-data token.
-	if b.serverLinked(owner, broker) || broker == "toss" && b.toss != nil && in.AppKey == b.toss.id ||
-		broker == "kis" && b.kis != nil && in.AppKey == b.kis.key {
+	// A server key saved again would share and revoke the market-data token.
+	if b.serverLinked(owner, broker) || b.toss != nil && in.AppKey == b.toss.id {
 		return errLinkConflict
 	}
 	plain, err := json.Marshal(in)
 	if err != nil {
 		return err
 	}
-	hint := ""
-	if broker == "kis" {
-		hint = lastDigits(in.Account[:8])
-	}
 	defer b.lockUser(uid)()
 	if _, err := b.db.ExecContext(ctx, `INSERT INTO stock_broker_links (user_id, broker, credentials, account_hint, updated_at)
 		VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, broker) DO UPDATE SET credentials = excluded.credentials,
 		account_hint = excluded.account_hint, updated_at = excluded.updated_at`,
-		uid, broker, b.seal(uid, broker, plain), hint, nowMillis()); err != nil {
+		uid, broker, b.seal(uid, broker, plain), "", nowMillis()); err != nil {
 		return err
 	}
 	b.forget(uid)
@@ -561,8 +558,13 @@ func (s *server) putStockLink(w http.ResponseWriter, r *http.Request, uid int64)
 	if !ok {
 		return
 	}
+	// Refused before the body is decoded, so an order-capable KIS key is never parsed or stored.
+	if !storableBrokers[broker] {
+		http.Error(w, "broker links not supported for this broker yet", http.StatusNotImplemented)
+		return
+	}
 	var in StockLinkInput
-	if !decodeStockBody(w, r, &in) || !validStockLink(broker, in) {
+	if !decodeStockBody(w, r, &in) || !validStockLink(in) {
 		http.Error(w, "invalid credential", http.StatusBadRequest)
 		return
 	}

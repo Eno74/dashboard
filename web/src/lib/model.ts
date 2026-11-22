@@ -285,7 +285,7 @@ export interface Portfolio {
   accounts: PortfolioAccount[];
 }
 
-/** Broker that can be linked with an account's own API key. */
+/** Broker of a link. Only `toss` can be saved now; the server answers 501 for `kis` until a KIS reader exists. */
 export type StockLinkBroker = 'toss' | 'kis';
 
 /**
@@ -307,7 +307,7 @@ export interface StockLinkList {
   links: StockLink[];
 }
 
-/** Body of PUT /api/stocks/links/{broker}; `account` is the KIS 8-2 digit account number and empty for Toss. */
+/** Body of PUT /api/stocks/links/toss; `account` is always empty (a Toss key covers all of its owner's accounts). */
 export interface StockLinkInput {
   appKey: string;
   appSecret: string;

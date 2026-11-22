@@ -34,14 +34,14 @@ func TestStocksMembersGate(t *testing.T) {
 	expect(t, do(stranger, http.MethodPut, "/api/stocks/links/toss", `{"appKey":"k","appSecret":"s","account":""}`), http.StatusForbidden)
 
 	// A member removed from DASHBOARD_STOCKS_MEMBERS can still see and delete the key it saved.
-	expect(t, do(member, http.MethodPut, "/api/stocks/links/kis", `{"appKey":"k","appSecret":"s","account":"87654321-01"}`), http.StatusNoContent)
+	expect(t, do(member, http.MethodPut, "/api/stocks/links/toss", `{"appKey":"k","appSecret":"s","account":""}`), http.StatusNoContent)
 	t.Setenv("DASHBOARD_STOCKS_MEMBERS", "")
 	s.stocks = newStocksService(s.db)
 	expect(t, do(member, http.MethodGet, "/api/stocks/portfolio", ""), http.StatusForbidden)
-	if got := body(t, member, http.MethodGet, "/api/stocks/links", "", http.StatusOK); !strings.Contains(got, `"broker":"kis","source":"user"`) {
+	if got := body(t, member, http.MethodGet, "/api/stocks/links", "", http.StatusOK); !strings.Contains(got, `"broker":"toss","source":"user"`) {
 		t.Fatalf("removed member links = %s", got)
 	}
-	expect(t, do(member, http.MethodDelete, "/api/stocks/links/kis", ""), http.StatusNoContent)
+	expect(t, do(member, http.MethodDelete, "/api/stocks/links/toss", ""), http.StatusNoContent)
 }
 
 func TestStocksPerUserScope(t *testing.T) {
@@ -134,22 +134,27 @@ func TestStockLinks(t *testing.T) {
 		{member, "toss", `{"appKey":"uid-b","appSecret":"usecret-b","account":"12345678-01"}`, http.StatusBadRequest},
 		{member, "toss", `{"appKey":"uid b","appSecret":"usecret-b","account":""}`, http.StatusBadRequest},
 		{member, "toss", `{"appKey":"","appSecret":"usecret-b","account":""}`, http.StatusBadRequest},
-		{member, "kis", `{"appKey":"k","appSecret":"s","account":"1234567801"}`, http.StatusBadRequest},
+		// KIS keys can place orders, so they are refused until a KIS reader exists, whatever the body.
+		{member, "kis", `{"appKey":"kkey-b","appSecret":"ksecret-b","account":"87654321-01"}`, http.StatusNotImplemented},
+		{member, "kis", `not json`, http.StatusNotImplemented},
 		{member, "nh", `{"appKey":"k","appSecret":"s","account":""}`, http.StatusNotFound},
 		// The server's market-data key and the owner's server-linked broker are refused.
 		{member, "toss", `{"appKey":"tid","appSecret":"x","account":""}`, http.StatusConflict},
 		{owner, "toss", `{"appKey":"other","appSecret":"x","account":""}`, http.StatusConflict},
 		{member, "toss", `{"appKey":"uid-b","appSecret":"usecret-b","account":""}`, http.StatusNoContent},
-		{member, "kis", `{"appKey":"kkey-b","appSecret":"ksecret-b","account":"87654321-01"}`, http.StatusNoContent},
 	} {
 		if rec := do(c.who, http.MethodPut, "/api/stocks/links/"+c.broker, c.in); rec.Code != c.status {
 			t.Fatalf("PUT %s %s = %d %s", c.broker, c.in, rec.Code, rec.Body.String())
 		}
 	}
+	var kisRows int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM stock_broker_links WHERE broker = 'kis'`).Scan(&kisRows); err != nil || kisRows != 0 {
+		t.Fatalf("kis rows after refused PUT = %d, %v", kisRows, err)
+	}
 
 	listed := body(t, member, http.MethodGet, "/api/stocks/links", "", http.StatusOK)
-	if !strings.Contains(listed, `{"broker":"toss","source":"user","accountHint":null,"updatedAt":"`) ||
-		!strings.Contains(listed, `{"broker":"kis","source":"user","accountHint":"4321","updatedAt":"`) {
+	if !strings.HasPrefix(listed, `{"storable":true,"links":[{"broker":"toss","source":"user","accountHint":null,"updatedAt":"`) ||
+		strings.Contains(listed, `"kis"`) {
 		t.Fatalf("member links = %s", listed)
 	}
 	rows, err := s.db.Query(`SELECT credentials FROM stock_broker_links`)
@@ -161,7 +166,7 @@ func TestStockLinks(t *testing.T) {
 		if err := rows.Scan(&sealed); err != nil {
 			t.Fatal(err)
 		}
-		for _, secret := range []string{"uid-b", "usecret-b", "kkey-b", "ksecret-b", "87654321"} {
+		for _, secret := range []string{"uid-b", "usecret-b"} {
 			if bytes.Contains(sealed, []byte(secret)) || strings.Contains(listed, secret) {
 				t.Fatalf("%q stored or listed in plain text", secret)
 			}
@@ -169,7 +174,18 @@ func TestStockLinks(t *testing.T) {
 	}
 	rows.Close()
 
-	// The member's Toss key reads the member's accounts; the stored KIS link is not called yet.
+	// A KIS row saved before KIS was refused stays listed, is never called and shows as pending.
+	var memberUID int64
+	if err := s.db.QueryRow(`SELECT id FROM users WHERE email = 'b@example.com'`).Scan(&memberUID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO stock_broker_links (user_id, broker, credentials, account_hint, updated_at) VALUES (?, 'kis', ?, '4321', 1)`,
+		memberUID, links.seal(memberUID, "kis", []byte(`{}`))); err != nil {
+		t.Fatal(err)
+	}
+	links.forget(memberUID)
+
+	// The member's Toss key reads the member's accounts; the stored KIS link is not called.
 	var p Portfolio
 	getStocksJSON(t, member, "/api/stocks/portfolio", &p)
 	if !p.Brokers.Toss || !p.Brokers.KIS || len(p.Accounts) != 2 || p.Accounts[0].ID != "toss:1" || len(p.Accounts[0].Holdings) != 1 ||
@@ -181,9 +197,8 @@ func TestStockLinks(t *testing.T) {
 	}
 
 	// A ciphertext is bound to its user and broker.
-	var memberUID int64
 	var sealed []byte
-	if err := s.db.QueryRow(`SELECT user_id, credentials FROM stock_broker_links WHERE broker = 'toss'`).Scan(&memberUID, &sealed); err != nil {
+	if err := s.db.QueryRow(`SELECT credentials FROM stock_broker_links WHERE broker = 'toss'`).Scan(&sealed); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := links.open(memberUID, "toss", sealed); err != nil {

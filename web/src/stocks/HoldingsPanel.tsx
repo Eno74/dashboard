@@ -135,7 +135,7 @@ export function HoldingsPanel({ selected, onSelect }: { selected: string | null;
   );
 }
 
-const EMPTY_LINK_INPUT = { appKey: '', appSecret: '', account: '' };
+const EMPTY_LINK_INPUT = { appKey: '', appSecret: '' };
 
 /**
  * This account's broker links: the server's own keys (stocks owner only) and keys the account saved.
@@ -145,7 +145,6 @@ function BrokerLinks() {
   const [list, setList] = useState<StockLinkList | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
-  const [broker, setBroker] = useState<StockLinkBroker>('toss');
   const [input, setInput] = useState(EMPTY_LINK_INPUT);
   const saving = state.kind === 'saving';
 
@@ -181,9 +180,8 @@ function BrokerLinks() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const account = broker === 'kis' ? input.account.trim() : '';
-    const sent = { appKey: input.appKey.trim(), appSecret: input.appSecret.trim(), account };
-    if (await save(() => putStockLink(broker, sent))) setInput(EMPTY_LINK_INPUT);
+    const sent = { appKey: input.appKey.trim(), appSecret: input.appSecret.trim(), account: '' };
+    if (await save(() => putStockLink('toss', sent))) setInput(EMPTY_LINK_INPUT);
   }
 
   function remove(target: StockLinkBroker) {
@@ -192,8 +190,7 @@ function BrokerLinks() {
   }
 
   const linked = new Set(list?.links.map((link) => link.broker));
-  const canSubmit = !saving && input.appKey.trim() !== '' && input.appSecret.trim() !== '' &&
-    (broker === 'toss' || input.account.trim() !== '');
+  const canSubmit = !saving && input.appKey.trim() !== '' && input.appSecret.trim() !== '';
 
   return (
     <section className="stocks-manual-accounts" aria-label="증권사 연결">
@@ -226,15 +223,7 @@ function BrokerLinks() {
       )}
       {list?.storable === true && (
         <form className="stocks-inline-form" onSubmit={submit} autoComplete="off">
-          <select
-            aria-label="증권사"
-            value={broker}
-            disabled={saving}
-            onChange={(event) => setBroker(event.target.value === 'kis' ? 'kis' : 'toss')}
-          >
-            <option value="toss">{BROKER_LABELS.toss}</option>
-            <option value="kis">{BROKER_LABELS.kis}</option>
-          </select>
+          <span className="stocks-name">{BROKER_LABELS.toss}</span>
           <input
             aria-label="앱 키"
             placeholder="앱 키"
@@ -255,26 +244,14 @@ function BrokerLinks() {
             disabled={saving}
             onChange={(event) => setInput({ ...input, appSecret: event.target.value })}
           />
-          {broker === 'kis' && (
-            <input
-              aria-label="계좌번호"
-              placeholder="12345678-01"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={11}
-              value={input.account}
-              disabled={saving}
-              onChange={(event) => setInput({ ...input, account: event.target.value })}
-            />
-          )}
           <button type="submit" className="pill pill-primary" disabled={!canSubmit}>
-            {linked.has(broker) ? '키 바꾸기' : '연결'}
+            {linked.has('toss') ? '키 바꾸기' : '연결'}
           </button>
         </form>
       )}
       <p className="stocks-note">
         조회 전용입니다. 서버는 잔고·체결 내역만 읽고 주문은 보내지 않습니다. 키는 서버에 암호화해 저장하며 다시 보여 주지 않습니다.
-        한국투자증권 연결은 저장만 하고 아직 조회하지 않습니다.
+        한국투자증권은 주문 권한이 있는 키만 발급되므로 계좌 조회 기능이 생길 때까지 연결을 받지 않습니다.
       </p>
       {saving && <Toast>서버에 저장하는 중입니다…</Toast>}
       <SaveMessage state={state} />

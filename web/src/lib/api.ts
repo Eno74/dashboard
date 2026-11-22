@@ -471,9 +471,10 @@ export async function getMeals(dorm: Dorm): Promise<DormMenu> {
 export const STOCKS_NOT_ALLOWED = '이 계정에서는 주식 기능을 쓸 수 없습니다.';
 export const STOCKS_NOT_CONFIGURED = '토스증권 Open API가 서버에 설정되지 않았습니다.';
 export const STOCKS_OVERSOLD = '그 날짜의 보유 수량보다 많이 파는 기록이 생깁니다.';
-export const STOCK_LINK_INVALID = '키 형식이 맞지 않습니다. 공백 없이 붙여 넣고, 한국투자증권은 12345678-01 형식의 계좌번호를 넣어 주세요.';
+export const STOCK_LINK_INVALID = '키 형식이 맞지 않습니다. 앞뒤 공백 없이 앱 키와 시크릿을 붙여 넣어 주세요.';
 export const STOCK_LINK_CONFLICT = '이 증권사는 서버 키로 이미 연결되어 있거나, 서버가 쓰는 키입니다.';
 export const STOCK_LINK_NOT_CONFIGURED = '서버에 계좌 연결용 암호화 키가 없어 저장할 수 없습니다.';
+export const STOCK_LINK_UNSUPPORTED = '한국투자증권 키는 주문 권한이 있어, 계좌 조회 기능이 생길 때까지 저장하지 않습니다.';
 
 const STOCK_ERRORS: Readonly<Record<number, string>> = {
   403: STOCKS_NOT_ALLOWED,
@@ -485,6 +486,7 @@ const STOCK_LINK_ERRORS: Readonly<Record<number, string>> = {
   400: STOCK_LINK_INVALID,
   403: STOCKS_NOT_ALLOWED,
   409: STOCK_LINK_CONFLICT,
+  501: STOCK_LINK_UNSUPPORTED,
   503: STOCK_LINK_NOT_CONFIGURED,
 };
 

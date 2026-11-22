@@ -5,7 +5,7 @@ import {
   ServerError, setUnauthorizedHandler, updateTodo,
   getMicrosoftMailBox,
   createManualTrade, getStockQuotes, STOCKS_NOT_ALLOWED, STOCKS_NOT_CONFIGURED, STOCKS_OVERSOLD,
-  getPortfolio, putStockLink, STOCK_LINK_CONFLICT, STOCK_LINK_NOT_CONFIGURED,
+  getPortfolio, putStockLink, STOCK_LINK_CONFLICT, STOCK_LINK_NOT_CONFIGURED, STOCK_LINK_UNSUPPORTED,
 } from './api.ts';
 
 afterEach(() => {
@@ -268,7 +268,7 @@ describe('stocks API', () => {
     expect((await getPortfolio()).accounts).toEqual([kis]);
   });
 
-  it.each([[409, STOCK_LINK_CONFLICT], [503, STOCK_LINK_NOT_CONFIGURED]])('maps a link save %i to its own message', async (status, message) => {
+  it.each([[409, STOCK_LINK_CONFLICT], [501, STOCK_LINK_UNSUPPORTED], [503, STOCK_LINK_NOT_CONFIGURED]])('maps a link save %i to its own message', async (status, message) => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('private', { status })));
     await expect(putStockLink('toss', { appKey: 'k', appSecret: 's', account: '' })).rejects.toThrow(message);
   });
