@@ -139,6 +139,17 @@ CREATE TABLE IF NOT EXISTS stock_daily_candles (
   PRIMARY KEY (kind, symbol, date)
 ) STRICT, WITHOUT ROWID;
 
+-- Last successful fetch of one stock-event source (stock_events.go) for one key: a tracked symbol, or
+-- '*' for a whole-market call (Alpha Vantage earnings calendar). events: JSON StockEvent[] of that fetch.
+-- fetched_at: Unix seconds; it decides staleness and counts Alpha Vantage calls against the daily limit.
+CREATE TABLE IF NOT EXISTS stock_event_fetches (
+  source     TEXT    NOT NULL,
+  key        TEXT    NOT NULL,
+  fetched_at INTEGER NOT NULL,
+  events     TEXT    NOT NULL,
+  PRIMARY KEY (source, key)
+) STRICT, WITHOUT ROWID;
+
 -- Daily broker consensus of a tracked stock (stock_consensus.go), one row per Seoul date, not per account.
 -- source: the provider that answered ('kis', ...); changes only compare snapshots of the same source.
 -- opinion: the consensus investment opinion; target_price: the mean broker target in the stock's currency;

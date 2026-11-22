@@ -307,6 +307,44 @@ export interface StockTradeList {
   failed: string[];
 }
 
+/** Kind of a per-symbol event: earnings release, dividend record date, or lock-up release. */
+export type StockEventKind = 'earnings' | 'dividend' | 'lockup';
+
+/** Upstream of stock events; 'toss' estimates US lock-ups from the listing date. */
+export type StockEventSourceId = 'edgar' | 'alphavantage' | 'dart' | 'datagokr' | 'toss';
+
+/** One dated event of a tracked symbol. `date` is the market-local date (Seoul or New York). */
+export interface StockEvent {
+  symbol: string;
+  name: string;
+  kind: StockEventKind;
+  date: string;
+  /** Projected from past reports or rules, not announced. */
+  estimated: boolean;
+  /** Earnings only: before the open or after the close. */
+  timing: 'pre' | 'post' | null;
+  /** Dividend per share in the symbol's currency. */
+  amount: number | null;
+  /** US ex-dividend date. */
+  exDate: string | null;
+  /** Shares released from lock-up. */
+  shares: number | null;
+  source: StockEventSourceId;
+}
+
+/** State of one upstream: 'unconfigured' means its server key is not set. */
+export interface StockEventSource {
+  id: StockEventSourceId;
+  status: 'ok' | 'unconfigured' | 'pending' | 'failed';
+  updatedAt: string | null;
+}
+
+/** Events of the stocks owner's watchlist and holdings, by date, and the state of every source. */
+export interface StockEventList {
+  events: StockEvent[];
+  sources: StockEventSource[];
+}
+
 /** Normalized broker investment opinion, most negative first. */
 export type StockOpinion = 'strong-sell' | 'sell' | 'hold' | 'buy' | 'strong-buy';
 

@@ -40,6 +40,9 @@ import type {
   PortfolioAccount,
   StockCandle,
   StockHolding,
+  StockEvent,
+  StockEventList,
+  StockEventSource,
   StockInterval,
   StockConsensus,
   StockOpinion,
@@ -659,6 +662,37 @@ export async function getStockTrades(): Promise<StockTradeList> {
     trades: body.trades.map(({ id, accountId, broker, date, symbol, name, side, quantity, price, amount, fee, currency }) =>
       ({ id, accountId, broker, date, symbol, name, side, quantity, price, amount, fee, currency })),
     failed: [...body.failed],
+  };
+}
+
+const EVENT_SOURCES: readonly unknown[] = ['edgar', 'alphavantage', 'dart', 'datagokr', 'toss'];
+
+function isStockEvent(v: unknown): v is StockEvent {
+  return isRecord(v) && typeof v.symbol === 'string' && typeof v.name === 'string' &&
+    (v.kind === 'earnings' || v.kind === 'dividend' || v.kind === 'lockup') && typeof v.date === 'string' &&
+    typeof v.estimated === 'boolean' && (v.timing === null || v.timing === 'pre' || v.timing === 'post') &&
+    isNumOrNull(v.amount) && isStrOrNull(v.exDate) && isNumOrNull(v.shares) && EVENT_SOURCES.includes(v.source);
+}
+
+function isStockEventSource(v: unknown): v is StockEventSource {
+  return isRecord(v) && EVENT_SOURCES.includes(v.id) &&
+    (v.status === 'ok' || v.status === 'unconfigured' || v.status === 'pending' || v.status === 'failed') &&
+    isStrOrNull(v.updatedAt);
+}
+
+export function isStockEventList(v: unknown): v is StockEventList {
+  return isRecord(v) && Array.isArray(v.events) && v.events.every(isStockEvent) &&
+    Array.isArray(v.sources) && v.sources.every(isStockEventSource);
+}
+
+/** GET /api/stocks/events: earnings, dividend and lock-up dates of the watchlist and holdings. */
+export async function getStockEvents(): Promise<StockEventList> {
+  const body = await readStocks('/events');
+  if (!isStockEventList(body)) throw new Error(BAD_SHAPE);
+  return {
+    events: body.events.map(({ symbol, name, kind, date, estimated, timing, amount, exDate, shares, source }) =>
+      ({ symbol, name, kind, date, estimated, timing, amount, exDate, shares, source })),
+    sources: body.sources.map(({ id, status, updatedAt }) => ({ id, status, updatedAt })),
   };
 }
 

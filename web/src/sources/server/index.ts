@@ -15,6 +15,7 @@ import {
   getMicrosoftMailBox,
   getPortfolio,
   getStockAccounts,
+  getStockEvents,
   getStockQuotes,
   getStockTrades,
   getStockWatchlist,
@@ -85,6 +86,10 @@ export async function refreshStocksMarket(): Promise<boolean> {
 
 export function refreshStocksPortfolio(): Promise<boolean> {
   return refreshCache(caches.stocksPortfolio, getPortfolio);
+}
+
+export function refreshStocksEvents(): Promise<boolean> {
+  return refreshCache(caches.stocksEvents, getStockEvents);
 }
 
 export async function refreshStocksLedger(): Promise<boolean> {
@@ -184,6 +189,7 @@ export async function refreshServer(): Promise<void> {
     ...[...dorms].map(refreshMeals),
     ...(stocks ? [refreshStocksMarket(), refreshStocksPortfolio()] : []),
     ...(isRefreshTargetActive('stocksLedger') ? [refreshStocksLedger()] : []),
+    ...(isRefreshTargetActive('stocksEvents') ? [refreshStocksEvents()] : []),
     ...(economy ? [refreshEconomy()] : []),
     ...(hackathons ? [refreshHackathons(), refreshContestMarks()] : []),
     ...(mail ? [refreshMail()] : []),
