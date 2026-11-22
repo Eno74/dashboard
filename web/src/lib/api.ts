@@ -33,11 +33,16 @@ import type {
   ManualTrade,
   ManualTradeInput,
   MarketIndex,
+  BrokerConsensus,
+  ConsensusChange,
+  ConsensusSnapshot,
   Portfolio,
   PortfolioAccount,
   StockCandle,
   StockHolding,
   StockInterval,
+  StockConsensus,
+  StockOpinion,
   StockQuote,
   StockSearchResult,
   StockTrade,
@@ -654,6 +659,66 @@ export async function getStockTrades(): Promise<StockTradeList> {
     trades: body.trades.map(({ id, accountId, broker, date, symbol, name, side, quantity, price, amount, fee, currency }) =>
       ({ id, accountId, broker, date, symbol, name, side, quantity, price, amount, fee, currency })),
     failed: [...body.failed],
+  };
+}
+
+const STOCK_OPINIONS: readonly StockOpinion[] = ['strong-sell', 'sell', 'hold', 'buy', 'strong-buy'];
+
+function isOpinion(v: unknown): v is StockOpinion {
+  return STOCK_OPINIONS.includes(v as StockOpinion);
+}
+
+function isOpinionOrNull(v: unknown): v is StockOpinion | null {
+  return v === null || isOpinion(v);
+}
+
+function isBrokerConsensus(v: unknown): v is BrokerConsensus {
+  return isRecord(v) && typeof v.broker === 'string' && isOpinionOrNull(v.opinion) && isNumOrNull(v.targetPrice);
+}
+
+function isConsensusSnapshot(v: unknown): v is ConsensusSnapshot {
+  return isRecord(v) && typeof v.date === 'string' && typeof v.source === 'string' && isOpinionOrNull(v.opinion) &&
+    isNumOrNull(v.targetPrice) && isNumOrNull(v.eps12m) && Array.isArray(v.brokers) && v.brokers.every(isBrokerConsensus);
+}
+
+function toConsensusChange(v: unknown): ConsensusChange | null {
+  if (!isRecord(v) || typeof v.date !== 'string' || !isStrOrNull(v.broker) ||
+    (v.direction !== 'up' && v.direction !== 'down')) return null;
+  const { date, broker, direction } = v;
+  if (v.field === 'opinion' && isOpinion(v.from) && isOpinion(v.to)) {
+    return { date, broker, direction, field: 'opinion', from: v.from, to: v.to };
+  }
+  if ((v.field === 'target' || v.field === 'eps') && isNum(v.from) && isNum(v.to)) {
+    return { date, broker, direction, field: v.field, from: v.from, to: v.to };
+  }
+  return null;
+}
+
+/** GET /api/stocks/consensus: stored broker consensus of one symbol; never calls a broker. */
+export async function getStockConsensus(symbol: string): Promise<StockConsensus> {
+  const body = await readStocks(`/consensus?symbol=${encodeURIComponent(symbol)}`);
+  if (!isRecord(body) || typeof body.symbol !== 'string' || !isCurrency(body.currency) ||
+    typeof body.configured !== 'boolean' || !(body.latest === null || isConsensusSnapshot(body.latest)) ||
+    !Array.isArray(body.epsHistory) || !Array.isArray(body.changes)) throw new Error(BAD_SHAPE);
+  const epsHistory = body.epsHistory.map((p: unknown) =>
+    isRecord(p) && typeof p.date === 'string' && isNum(p.value) ? { date: p.date, value: p.value } : null);
+  const changes = body.changes.map(toConsensusChange);
+  if (epsHistory.includes(null) || changes.includes(null)) throw new Error(BAD_SHAPE);
+  const latest = body.latest;
+  return {
+    symbol: body.symbol,
+    currency: body.currency,
+    configured: body.configured,
+    latest: latest === null ? null : {
+      date: latest.date,
+      source: latest.source,
+      opinion: latest.opinion,
+      targetPrice: latest.targetPrice,
+      eps12m: latest.eps12m,
+      brokers: latest.brokers.map(({ broker, opinion, targetPrice }) => ({ broker, opinion, targetPrice })),
+    },
+    epsHistory: epsHistory.filter((p) => p !== null),
+    changes: changes.filter((c) => c !== null),
   };
 }
 
