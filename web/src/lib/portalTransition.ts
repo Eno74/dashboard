@@ -433,9 +433,10 @@ export function useDashboardSurface(container: RefObject<HTMLDivElement | null>,
       const c = centerOf(element);
       const dx = (c.x - x) * (DIVE_SCALE - 1);
       const dy = (c.y - y) * (DIVE_SCALE - 1);
+      // The dived widget fades in with the rest: opaque early, it popped up at 1.6x the size it lands at.
       animations.push(element.animate([
         { transform: `translate(${dx}px, ${dy}px) scale(${DIVE_SCALE})`, opacity: 0 },
-        { opacity: 1, offset: element === target ? .3 : .55 },
+        { opacity: 1, offset: .55 },
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
       ], { duration: DIVE_MS, easing: LOG_SECOND, fill: 'backwards' }));
     }
