@@ -229,6 +229,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/stocks/portfolio", s.stocksAuthed(s.getPortfolio))
 	mux.HandleFunc("GET /api/stocks/trades", s.stocksAuthed(s.getStockTrades))
 	mux.HandleFunc("GET /api/stocks/events", s.stocksAuthed(s.getStockEvents))
+	mux.HandleFunc("GET /api/stocks/consensus", s.stocksAuthed(s.getStockConsensus))
 	// public market data (any signed-in account)
 	mux.HandleFunc("GET /api/crypto/tickers", s.authed(getCryptoTickers))
 	mux.HandleFunc("GET /api/economy/indicators", s.authed(getEconomyIndicators))
@@ -283,6 +284,9 @@ func main() {
 	go runDailyBackups(db, backupDir)
 	if s.stocks != nil && s.stocks.toss != nil {
 		go newCandleCollector(s).run(context.Background())
+	}
+	if s.stocks != nil && s.stocks.consensus != nil {
+		go newConsensusCollector(s).run(context.Background())
 	}
 
 	// Timeouts stop slow clients from holding connections. WriteTimeout covers two chained 15 s

@@ -167,12 +167,12 @@ func (c *eventCollector) collect(ctx context.Context, now time.Time) {
 	c.mu.Lock()
 	c.kickedAt = now
 	c.mu.Unlock()
-	kr, err := c.s.trackedStockSymbols(ctx, "KR")
+	kr, err := c.s.trackedSymbols(ctx, "KR")
 	if err != nil {
 		log.Printf("stock events: tracked symbols: %v", err)
 		return
 	}
-	us, err := c.s.trackedStockSymbols(ctx, "US")
+	us, err := c.s.trackedSymbols(ctx, "US")
 	if err != nil {
 		log.Printf("stock events: tracked symbols: %v", err)
 		return
@@ -353,11 +353,11 @@ func listingLockups(infos map[string]tossStockInfo, us []string, now time.Time) 
 
 // list assembles the stored events of the tracked symbols within the horizon, and the source states.
 func (c *eventCollector) list(ctx context.Context, now time.Time) (StockEventList, error) {
-	kr, err := c.s.trackedStockSymbols(ctx, "KR")
+	kr, err := c.s.trackedSymbols(ctx, "KR")
 	if err != nil {
 		return StockEventList{}, err
 	}
-	us, err := c.s.trackedStockSymbols(ctx, "US")
+	us, err := c.s.trackedSymbols(ctx, "US")
 	if err != nil {
 		return StockEventList{}, err
 	}

@@ -150,6 +150,47 @@ CREATE TABLE IF NOT EXISTS stock_event_fetches (
   PRIMARY KEY (source, key)
 ) STRICT, WITHOUT ROWID;
 
+-- Daily broker consensus of a tracked stock (stock_consensus.go), one row per Seoul date, not per account.
+-- source: the provider that answered ('kis', ...); changes only compare snapshots of the same source.
+-- opinion: the consensus investment opinion; target_price: the mean broker target in the stock's currency;
+-- eps_12m: the 12-month forward EPS estimate. NULL: the source has no value.
+CREATE TABLE IF NOT EXISTS stock_consensus (
+  symbol       TEXT NOT NULL,
+  date         TEXT NOT NULL,
+  source       TEXT NOT NULL,
+  opinion      TEXT CHECK (opinion IN ('strong-sell', 'sell', 'hold', 'buy', 'strong-buy')),
+  target_price REAL,
+  eps_12m      REAL,
+  PRIMARY KEY (symbol, date)
+) STRICT, WITHOUT ROWID;
+
+-- The broker opinions and target prices behind a stock_consensus row.
+CREATE TABLE IF NOT EXISTS stock_consensus_brokers (
+  symbol       TEXT NOT NULL,
+  date         TEXT NOT NULL,
+  broker       TEXT NOT NULL,
+  opinion      TEXT CHECK (opinion IN ('strong-sell', 'sell', 'hold', 'buy', 'strong-buy')),
+  target_price REAL,
+  PRIMARY KEY (symbol, date, broker),
+  FOREIGN KEY (symbol, date) REFERENCES stock_consensus (symbol, date) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
+
+-- Changes found when a snapshot is stored, against the previous snapshot of the same symbol and source.
+-- broker '': the consensus row. field 'opinion' fills the *_opinion columns, 'target' and 'eps' the *_value ones.
+CREATE TABLE IF NOT EXISTS stock_consensus_changes (
+  symbol       TEXT NOT NULL,
+  date         TEXT NOT NULL,
+  broker       TEXT NOT NULL,
+  field        TEXT NOT NULL CHECK (field IN ('opinion', 'target', 'eps')),
+  direction    TEXT NOT NULL CHECK (direction IN ('up', 'down')),
+  from_opinion TEXT,
+  to_opinion   TEXT,
+  from_value   REAL,
+  to_value     REAL,
+  PRIMARY KEY (symbol, date, broker, field),
+  FOREIGN KEY (symbol, date) REFERENCES stock_consensus (symbol, date) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
+
 -- Marks an account puts on contests of GET /api/hackathons. contest_id: '<source>:<upstream id>'.
 CREATE TABLE IF NOT EXISTS contest_marks (
   user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,

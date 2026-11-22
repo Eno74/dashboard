@@ -166,11 +166,11 @@ func TestCandleCollectTrackedSymbolsAndIndexHistory(t *testing.T) {
 	c := &candleCollector{s: s}
 	ctx := context.Background()
 
-	kr, err := s.trackedStockSymbols(ctx, "KR")
+	kr, err := s.trackedSymbols(ctx, "KR")
 	if err != nil {
 		t.Fatal(err)
 	}
-	us, err := s.trackedStockSymbols(ctx, "US")
+	us, err := s.trackedSymbols(ctx, "US")
 	if err != nil {
 		t.Fatal(err)
 	}
