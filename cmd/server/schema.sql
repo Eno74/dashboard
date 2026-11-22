@@ -124,6 +124,22 @@ CREATE TABLE IF NOT EXISTS stock_trades (
 
 CREATE INDEX IF NOT EXISTS stock_trades_account ON stock_trades (account_id, symbol);
 
+-- Rules an account keeps over its manual holdings (stock_rules.go). The browser computes each rule's
+-- status from the portfolio, prices and stock events and shows it on the stocks page only; nothing is
+-- sent anywhere and no order is placed. symbol '' covers every holding (every tracked symbol for
+-- 'earningsBlackout'); a symbol's own rule of the same kind replaces it for that symbol. value:
+-- 'stopLoss' loss % from the average price, 'weightCap' max % of the priced holdings, 'earningsBlackout'
+-- days before an earnings date, 'cashFloor' min cash %. cash: the won cash a 'cashFloor' rule weighs.
+CREATE TABLE IF NOT EXISTS stock_rules (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  kind    TEXT    NOT NULL CHECK (kind IN ('stopLoss', 'weightCap', 'earningsBlackout', 'cashFloor')),
+  symbol  TEXT    NOT NULL DEFAULT '',
+  value   REAL    NOT NULL CHECK (value > 0),
+  cash    REAL    CHECK (cash >= 0),
+  UNIQUE (user_id, kind, symbol)
+) STRICT;
+
 -- Brokerage credentials accounts saved to link their own broker account before account linking was
 -- withdrawn. Kept as stored and never read, written or decrypted: the server has no account-linking
 -- route and calls no account endpoint. credentials: AES-256-GCM nonce(12) || ciphertext of JSON

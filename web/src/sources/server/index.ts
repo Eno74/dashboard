@@ -18,6 +18,7 @@ import {
   getStockAccounts,
   getStockEvents,
   getStockGrades,
+  getStockRules,
   getStockQuotes,
   getStockTrades,
   getStockWatchlist,
@@ -100,6 +101,10 @@ export function refreshStocksWeather(): Promise<boolean> {
 
 export function refreshStocksGrades(): Promise<boolean> {
   return refreshCache(caches.stocksGrades, getStockGrades);
+}
+
+export function refreshStocksRules(): Promise<boolean> {
+  return refreshCache(caches.stocksRules, getStockRules);
 }
 
 export async function refreshStocksLedger(): Promise<boolean> {
@@ -202,6 +207,7 @@ export async function refreshServer(): Promise<void> {
     ...(isRefreshTargetActive('stocksEvents') ? [refreshStocksEvents()] : []),
     ...(isRefreshTargetActive('stocksWeather') ? [refreshStocksWeather()] : []),
     ...(isRefreshTargetActive('stocksGrades') ? [refreshStocksGrades()] : []),
+    ...(isRefreshTargetActive('stocksRules') ? [refreshStocksRules()] : []),
     ...(economy ? [refreshEconomy()] : []),
     ...(hackathons ? [refreshHackathons(), refreshContestMarks()] : []),
     ...(mail ? [refreshMail()] : []),

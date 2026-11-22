@@ -68,6 +68,9 @@ import type {
   StockGradeHistory,
   StockGradeList,
   StockGradeValue,
+  StockRule,
+  StockRuleInput,
+  StockRuleKind,
   TimetableSettings,
   Todo,
 } from './model.ts';
@@ -485,6 +488,7 @@ export async function getMeals(dorm: Dorm): Promise<DormMenu> {
 export const STOCKS_NOT_ALLOWED = '이 계정에서는 주식 기능을 쓸 수 없습니다.';
 export const STOCKS_NOT_CONFIGURED = '토스증권 Open API가 서버에 설정되지 않았습니다.';
 export const STOCKS_OVERSOLD = '그 날짜의 보유 수량보다 많이 파는 기록이 생깁니다.';
+export const STOCK_RULE_EXISTS = '같은 종류·같은 대상의 규칙이 이미 있습니다.';
 
 const STOCK_ERRORS: Readonly<Record<number, string>> = {
   403: STOCKS_NOT_ALLOWED,
@@ -492,12 +496,14 @@ const STOCK_ERRORS: Readonly<Record<number, string>> = {
   409: STOCKS_OVERSOLD,
 };
 
+const STOCK_RULE_ERRORS: Readonly<Record<number, string>> = { ...STOCK_ERRORS, 409: STOCK_RULE_EXISTS };
+
 /** request() with the stock-specific statuses turned into fixed messages; the body is never read. */
-async function stocksRequest(path: string, init: RequestInit): Promise<Response> {
+async function stocksRequest(path: string, init: RequestInit, errors = STOCK_ERRORS): Promise<Response> {
   try {
     return await request(`/api/stocks${path}`, init);
   } catch (error) {
-    const message = error instanceof ServerError ? STOCK_ERRORS[error.status] : undefined;
+    const message = error instanceof ServerError ? errors[error.status] : undefined;
     if (message !== undefined) throw new Error(message);
     throw error;
   }
@@ -977,6 +983,51 @@ export async function updateManualTrade(id: number, input: ManualTradeInput): Pr
 
 export async function deleteManualTrade(id: number): Promise<void> {
   await stocksRequest(`/manual-trades/${encodeURIComponent(String(id))}`, { method: 'DELETE' });
+}
+
+const STOCK_RULE_KINDS: readonly StockRuleKind[] = ['stopLoss', 'weightCap', 'earningsBlackout', 'cashFloor'];
+
+function isStockRule(v: unknown): v is StockRule {
+  return isRecord(v) && isNum(v.id) && STOCK_RULE_KINDS.includes(v.kind as StockRuleKind) && isStrOrNull(v.symbol) &&
+    isNum(v.value) && isNumOrNull(v.cash);
+}
+
+/** Also rejects stored rule lists of another shape. */
+export function isStockRuleList(v: unknown): v is StockRule[] {
+  return Array.isArray(v) && v.every(isStockRule);
+}
+
+function toStockRule({ id, kind, symbol, value, cash }: StockRule): StockRule {
+  return { id, kind, symbol, value, cash };
+}
+
+async function readStockRule(response: Response): Promise<StockRule> {
+  const body = await readJson(response);
+  if (!isStockRule(body)) throw new Error(BAD_SHAPE);
+  return toStockRule(body);
+}
+
+/** GET /api/stocks/rules: the account's rules in creation order. */
+export async function getStockRules(): Promise<StockRule[]> {
+  const body = await readStocks('/rules');
+  if (!isStockRuleList(body)) throw new Error(BAD_SHAPE);
+  return body.map(toStockRule);
+}
+
+export async function createStockRule(input: StockRuleInput): Promise<StockRule> {
+  return readStockRule(await stocksRequest('/rules', {
+    method: 'POST', headers: JSON_BODY_HEADERS, body: JSON.stringify(input),
+  }, STOCK_RULE_ERRORS));
+}
+
+export async function updateStockRule(id: number, input: StockRuleInput): Promise<StockRule> {
+  return readStockRule(await stocksRequest(`/rules/${encodeURIComponent(String(id))}`, {
+    method: 'PATCH', headers: JSON_BODY_HEADERS, body: JSON.stringify(input),
+  }, STOCK_RULE_ERRORS));
+}
+
+export async function deleteStockRule(id: number): Promise<void> {
+  await stocksRequest(`/rules/${encodeURIComponent(String(id))}`, { method: 'DELETE' }, STOCK_RULE_ERRORS);
 }
 
 // ---- market data (Upbit, ECOS) ----

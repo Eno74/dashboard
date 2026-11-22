@@ -559,6 +559,27 @@ export interface ManualTrade extends ManualTradeInput {
   id: number;
 }
 
+/**
+ * 'stopLoss': loss % from the average price; 'weightCap': max % of the priced holdings; 'earningsBlackout':
+ * no new buys this many days before an earnings date; 'cashFloor': min cash % of holdings plus cash.
+ */
+export type StockRuleKind = 'stopLoss' | 'weightCap' | 'earningsBlackout' | 'cashFloor';
+
+/** Complete input for creating or replacing a rule (POST/PATCH /api/stocks/rules). */
+export interface StockRuleInput {
+  kind: StockRuleKind;
+  /** Null covers every holding (every tracked symbol for earningsBlackout); a symbol's own rule replaces it. Always null for cashFloor. */
+  symbol: string | null;
+  value: number;
+  /** Won cash weighed by cashFloor; null for every other kind. */
+  cash: number | null;
+}
+
+/** Stored rule with its server-issued ID. */
+export interface StockRule extends StockRuleInput {
+  id: number;
+}
+
 /** Latest Upbit trade of one market against the previous 00:00 KST close. `changeRate` is a percentage. */
 export interface CryptoTicker {
   /** Upbit market code, quote currency first: `KRW-BTC`. */
