@@ -246,6 +246,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/stocks/consensus", s.stocksAuthed(s.getStockConsensus))
 	mux.HandleFunc("GET /api/stocks/grades", s.stocksAuthed(s.getStockGrades))
 	mux.HandleFunc("GET /api/stocks/grades/history", s.stocksAuthed(s.getStockGradeHistory))
+	mux.HandleFunc("GET /api/stocks/grades/backtest", s.stocksAuthed(s.getStockGradeBacktest))
 	mux.HandleFunc("GET /api/stocks/fundamentals", s.stocksAuthed(s.getStockFundamentals))
 	mux.HandleFunc("GET /api/stocks/market-weather", s.stocksAuthed(s.getMarketWeather))
 	// public market data (any signed-in account)
@@ -270,6 +271,13 @@ func (s *server) routes() http.Handler {
 }
 
 func main() {
+	// `backtest` runs the grade backtest over a database file and exits; it serves nothing.
+	if len(os.Args) > 1 && os.Args[1] == "backtest" {
+		if err := runBacktestCommand(os.Args[2:], os.Stdout); err != nil {
+			log.Fatalf("backtest: %v", err)
+		}
+		return
+	}
 	auth, err := loadAuthConfig()
 	if err != nil {
 		log.Fatalf("auth config: %v", err)
