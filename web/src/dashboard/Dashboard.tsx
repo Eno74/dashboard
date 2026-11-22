@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
-import { type LayoutItem, ResponsiveGridLayout, useContainerWidth, verticalCompactor } from 'react-grid-layout';
+import { useMemo, useState } from 'react';
+import { type LayoutItem, ResponsiveGridLayout, verticalCompactor } from 'react-grid-layout';
 import { calcGridColWidth, calcGridItemWHPx } from 'react-grid-layout/core';
 import { BREAKPOINTS, breakpointFor, COLS, GRID_GAP, GRID_ROW_HEIGHT } from '../lib/layout.ts';
 import { useDashboardSurface, useWidgetEntrance } from '../lib/portalTransition.ts';
 import { useActiveAccount } from '../lib/session.ts';
+import { useGridWidth } from '../lib/useGridWidth.ts';
 import { findWidget, widgetDefinitions } from '../widgets/registry.ts';
 import { SearchBox } from '../start/SearchBox.tsx';
 import { useDashboardLayout } from './useDashboardLayout.ts';
@@ -15,18 +16,13 @@ import { Toast } from '../widgets/SaveStatus.tsx';
 const MARGIN = [GRID_GAP, GRID_GAP] as const;
 /** The page shell already pads the grid. */
 const CONTAINER_PADDING = [0, 0] as const;
-/** Grid width last measured on this page load; undefined keeps react-grid-layout's default. */
-let lastGridWidth: number | undefined;
 
 // Dashboard view, opened from the start screen.
 export function Dashboard() {
   const { session, account } = useActiveAccount();
   const dashboard = useDashboardLayout(account?.id ?? null);
   const [editing, setEditing] = useState(false);
-  // Drawn at react-grid-layout's 1280px default first, every widget would then slide (its transform
-  // transition) to the measured width during the return animation; a remount starts at the last width.
-  const { width, containerRef, mounted } = useContainerWidth({ initialWidth: lastGridWidth });
-  useEffect(() => { lastGridWidth = width; }, [width]);
+  const { width, containerRef, mounted } = useGridWidth();
   const breakpoint = breakpointFor(width);
   // While resizing, the grid item follows the pointer but the result snaps to
   // grid cells; the frame is drawn at the snapped size so it matches the outline.
@@ -99,7 +95,7 @@ export function Dashboard() {
     return result;
   }, [layout]);
 
-  // The grid container stays mounted so its width is measured from the first render.
+  // The grid container stays mounted so its width is measured before the grid first paints.
 
   return (
     <main className="page dashboard">
