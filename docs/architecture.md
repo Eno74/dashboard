@@ -41,12 +41,14 @@ flowchart LR
 - 로그인 페이지가 HTTP 200으로 와도 정상 빈 데이터로 취급하지 않는다. 응답 형식 변경·필수 필드 누락도 수집 실패다.
 - 외부 조회가 메시지 읽음·출석 같은 상태를 바꾸는지 확인하고, 상태를 바꾸는 요청은 사용하지 않는다.
 - 한 연동의 오류는 다른 연동으로 전파하지 않는다. 파서 테스트 자료에 개인정보·쿠키·토큰을 넣지 않는다.
-- 주식 외부 연동은 증권사마다 파일 하나(`stocks_toss.go`, `stocks_kis.go`)에 격리한다. 토스증권은 시세·차트·국내 지수·환율·보유·체결, 한국투자증권은 미국 지수·보유·체결을 조회한다. 한 증권사가 실패해도 다른 증권사와 직접 입력 자료는 표시된다. 주문·조건주문 API는 부르지 않는다.
-- 일봉 수집(`stock_history.go`)은 토스가 설정되어 있을 때 서버 시작 시 한 번, 이후 시장마다 장 마감 뒤 현지 20:30(국내 서울, 미국 뉴욕; NXT·시간 외 거래가 끝난 뒤)에 돈다. 대상은 주식 계정의 관심 종목·직접 입력 보유·증권사 보유 종목(국내는 서울 수집, 미국은 뉴욕 수집)과 국내 지수 `KOSPI`·`KOSDAQ`(국내 수집)이며 `stock_daily_candles`에 저장한다. 20:30 전의 당일 봉은 확정되지 않은 것으로 보고 저장하지 않는다. 토스 요청 간격은 종목 100ms, 지수 300ms(차트 한도 초당 20회·5회의 절반 이하)이고, 토스 429는 `Retry-After`(최대 3초)만큼 기다려 두 번까지 다시 보낸다. 한 종목이 실패해도 나머지는 계속하며, 실패한 종목은 다음 수집 때 다시 받는다. 로그에는 시장별 종목 수·저장 행 수·실패 수만 남기고 심볼은 남기지 않는다. 토스 Open API에는 미국 지수(S&P 500·나스닥·다우) 캔들이 없어 미국 지수는 수집하지 않는다.
-- 증권사 컨센서스 수집(`stock_consensus.go`)은 투자의견·목표주가·12개월 선행 EPS 추정치를 하루 한 번 저장하고 직전 스냅샷과 비교한 변화(의견·목표주가·EPS 상향/하향)를 남긴다. 제공자는 `consensusProvider` 인터페이스(`name()`, `consensus(ctx, symbol)`)이며 `newStocksService`에서 `stocksService.consensus`에 넣는다. 제공자가 있을 때만 서버 시작 시 한 번, 이후 매일 서울 08:00에 돈다(08:00 전 수집은 전날 몫). 대상은 일봉과 같은 추적 종목이고, 그 날짜 스냅샷이 이미 있는 종목은 다시 묻지 않는다. 요청 간격은 200ms, 한 종목이 실패해도 나머지는 계속한다. 로그에는 날짜·종목 수·저장·미지원·실패 수만 남긴다. 토스증권 Open API(1.2.28)에는 투자의견·목표주가·추정치 API가 없어 지금은 제공자가 없다. 한국투자증권 제공자는 국내주식 종목투자의견·증권사별 투자의견·종목추정실적 시세 API를 `kisClient`로 부르는 형태로 넣을 예정이며, 네이버 등 웹 페이지 수집은 하지 않는다.
+- 주식 외부 연동은 증권사마다 파일 하나(`stocks_toss.go`, `stocks_kis.go`)에 격리한다. 토스증권은 시세·차트·국내 지수·환율·보유·체결, 한국투자증권은 미국 지수·보유·체결을 조회한다. 한 증권사가 실패해도 다른 증권사와 직접 입력 자료는 표시된다. 주문·조건주문 API는 부르지 않는다(두 클라이언트 모두 토큰 발급 외에는 GET만 보낸다).
+- 주식 자료는 둘로 나뉜다. **시장 자료**(시세·차트·지수·환율·검색·일봉·컨센서스·종목 일정)는 서버 키(`TOSS_*`, `KIS_*`, 일정 출처 키)로 받아 주식 계정 모두가 함께 쓰며 계정과 무관하게 저장한다. **계좌 자료**(증권사 보유·체결)는 `stock_links.go`의 `accountLinks` 인터페이스(`holdings(ctx, uid)`, `fills(ctx, uid)`, `list`·`save`·`remove`)로만 읽으며 항상 한 계정 몫이다. 서버 키는 소유자(`DASHBOARD_STOCKS_EMAIL`) 본인 계좌를 읽으므로 그 계좌는 소유자 계정에만 보인다. 다른 계정은 자기 증권사 키를 저장해 연결한다(`stock_broker_links`, `DASHBOARD_BROKER_KEY`로 암호화). 저장한 토스 키는 그 계정의 보유·체결을 읽고, 저장한 한투 키는 아직 부르지 않아 계좌가 `error: 'pending'`으로 보인다. 계정별 보유는 30초, 체결은 60초 메모리 캐시다.
+- 공용 수집기(일봉·컨센서스·종목 일정)의 대상은 지금 주식을 쓸 수 있는 모든 계정(소유자·`DASHBOARD_STOCKS_MEMBERS`)의 관심 종목·직접 입력 보유·연결 계좌 보유의 합집합(`trackedSymbols`)이다. 응답은 세션 계정 자신의 추적 종목(`userTrackedSymbols`)만 쓴다.
+- 일봉 수집(`stock_history.go`)은 토스가 설정되어 있을 때 서버 시작 시 한 번, 이후 시장마다 장 마감 뒤 현지 20:30(국내 서울, 미국 뉴욕; NXT·시간 외 거래가 끝난 뒤)에 돈다. 대상은 주식 계정 전체의 추적 종목(국내는 서울 수집, 미국은 뉴욕 수집)과 국내 지수 `KOSPI`·`KOSDAQ`(국내 수집)이며 `stock_daily_candles`에 저장한다. 20:30 전의 당일 봉은 확정되지 않은 것으로 보고 저장하지 않는다. 토스 요청 간격은 종목 100ms, 지수 300ms(차트 한도 초당 20회·5회의 절반 이하)이고, 토스 429는 `Retry-After`(최대 3초)만큼 기다려 두 번까지 다시 보낸다. 한 종목이 실패해도 나머지는 계속하며, 실패한 종목은 다음 수집 때 다시 받는다. 로그에는 시장별 종목 수·저장 행 수·실패 수만 남기고 심볼은 남기지 않는다. 토스 Open API에는 미국 지수(S&P 500·나스닥·다우) 캔들이 없어 미국 지수는 수집하지 않는다.
+- 증권사 컨센서스 수집(`stock_consensus.go`)은 투자의견·목표주가·12개월 선행 EPS 추정치를 하루 한 번 저장하고 직전 스냅샷과 비교한 변화(의견·목표주가·EPS 상향/하향)를 남긴다. 제공자는 `consensusProvider` 인터페이스(`name()`, `consensus(ctx, symbol)`)이며 `newStocksService`에서 `stocksService.consensus`에 넣는다. 제공자가 있을 때만 서버 시작 시 한 번, 이후 매일 서울 08:00에 돈다(08:00 전 수집은 전날 몫). 대상은 일봉과 같은 주식 계정 전체의 추적 종목이고, 그 날짜 스냅샷이 이미 있는 종목은 다시 묻지 않는다. `GET /api/stocks/consensus`는 세션 계정이 추적하지 않는 종목이면 저장된 스냅샷이 있어도 `latest: null`로 답해, 다른 계정이 무엇을 보거나 가졌는지 드러내지 않는다. 요청 간격은 200ms, 한 종목이 실패해도 나머지는 계속한다. 로그에는 날짜·종목 수·저장·미지원·실패 수만 남긴다. 토스증권 Open API(1.2.28)에는 투자의견·목표주가·추정치 API가 없어 지금은 제공자가 없다. 한국투자증권 제공자는 국내주식 종목투자의견·증권사별 투자의견·종목추정실적 시세 API를 `kisClient`로 부르는 형태로 넣을 예정이며, 네이버 등 웹 페이지 수집은 하지 않는다.
 - 업비트(`crypto.go`)와 한국은행 ECOS(`economy.go`)는 공개 시세·통계 조회만 하며 파일 하나씩에 격리한다. 업비트는 키 없이 시세 API만 부르고 주문·계정 API는 부르지 않는다. 두 API는 로그인한 모든 계정에 열려 있고 `DASHBOARD_STOCKS_EMAIL`과 관계없다.
 - 시장 일정(`web/src/lib/marketSchedule.ts`)은 서버 연동 없이 브라우저에서 만든다. FOMC(연준 발표)와 미국 CPI(BLS 일정표) 날짜는 표로 두고, 국내 옵션 만기(둘째 목요일, 휴장이면 앞 거래일)·미국 옵션 만기(셋째 금요일, 휴장이면 앞 거래일)·한국 수출 통계(월간 1일, 관세청 10일·20일은 11일·21일부터 다음 거래일)는 규칙과 KRX·NYSE 휴장일 표로 계산한다. 미국 발표 시각은 한국 시간으로 바꿔 보여 준다. 표는 `SCHEDULE_COVERAGE_END`(2027-12-31)까지이며 해마다 늘려야 한다.
-- 종목 일정(`stock_events.go`, #16)은 주식 계정의 추적 종목(관심 종목·직접 입력 보유·증권사 보유)의 실적 발표·배당 기준일·보호예수 해제를 모은다. 출처마다 파일 하나(`stock_events_<출처>.go`)에 격리하며 모두 조회 전용이고, 한 출처가 실패하거나 키가 없어도 나머지는 표시된다. 수집기는 서버 시작 시 한 번, 매일 서울 06:30, 그리고 요청이 들어왔을 때(10분 간격, 백그라운드) 유효 기간이 지난 키만 받아 `stock_event_fetches`에 저장하므로 재시작해도 상위 호출 한도를 다시 쓰지 않는다. 실패한 키는 1시간 뒤에 다시 받는다. 로그에는 출처별 종목 수·실패 수와 상위 상태 코드만 남기고 심볼·키·URL은 남기지 않는다.
+- 종목 일정(`stock_events.go`, #16)은 주식 계정 전체의 추적 종목(관심 종목·직접 입력 보유·연결 계좌 보유)의 실적 발표·배당 기준일·보호예수 해제를 모으고, 응답에는 세션 계정의 추적 종목 일정만 넣는다. 출처마다 파일 하나(`stock_events_<출처>.go`)에 격리하며 모두 조회 전용이고, 한 출처가 실패하거나 키가 없어도 나머지는 표시된다. 수집기는 서버 시작 시 한 번, 매일 서울 06:30, 그리고 요청이 들어왔을 때(10분 간격, 백그라운드) 유효 기간이 지난 키만 받아 `stock_event_fetches`에 저장하므로 재시작해도 상위 호출 한도를 다시 쓰지 않는다. 실패한 키는 1시간 뒤에 다시 받는다. 로그에는 출처별 종목 수·실패 수와 상위 상태 코드만 남기고 심볼·키·URL은 남기지 않는다.
   - SEC EDGAR(키 없음): 미국 종목의 최근 1년 8-K Item 2.02(실적 공시) 접수일 + 52주를 실적 예상일로 낸다. 그 날짜 30일 안에 이미 공시가 있으면 그 분기는 끝난 것으로 보고 뺀다. 접수 시각(뉴욕 9:30 전·16:00 이후)으로 장 전·장 후를 붙인다. SEC 정책대로 `User-Agent`에 연락처(`DASHBOARD_STOCKS_EMAIL`)를 넣고 요청 간격은 200ms다. 종목→CIK 표(`company_tickers.json`)는 7일 메모리 캐시다.
   - Alpha Vantage(`ALPHAVANTAGE_API_KEY`, 무료 하루 25회): `EARNINGS_CALENDAR`(3개월, 미국 전체 1회)로 확정 실적일·장 전/후를, `DIVIDENDS`(종목마다, 7일마다)로 기준일·배당락일·주당 배당금을 받는다. 최근 24시간 20회까지만 부르고 한도 응답(`Information`·`Note`)을 받으면 그 수집을 멈춘다. 확정일이 있으면 같은 종목의 EDGAR 추정일(30일 안)은 응답에서 뺀다.
   - OpenDART(`DART_API_KEY`): 국내 종목의 최근 1년 거래소공시 중 `(잠정)실적`(정정 제외) 접수일 + 52주를 실적 예상일로 낸다. 잠정실적 공시가 없는 회사는 분기·반기·사업보고서 접수일로 대신한다. 국내 회사는 실적 발표일을 미리 공시하지 않으므로 모두 예상일이다. 종목코드→고유번호는 `corpCode.xml`(zip)을 7일 메모리 캐시한다. 기업설명회(IR) 일시는 공시 본문에만 있어 읽지 않는다.
@@ -75,7 +77,7 @@ DB·상위 API가 꺼져도 다른 리소스의 요청을 불필요하게 묶어
 
 Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수정은 세션의 계정으로 한정한다. 이 리소스와 캘린더·`/api/auth/me`는 유효한 세션이 없으면 401 `login required`를 반환한다. 다른 계정의 Todo·메모 ID는 404로 처리한다. 대시보드 배치 API는 없다(배치는 계정별·기기별 브라우저 저장소). 식단·제거된 `/api/layout`은 로그인 없이 기존 동작을 유지한다.
 
-`/api/stocks/*`는 세션이 없으면 401이며, 세션이 있어도 `DASHBOARD_STOCKS_EMAIL` 계정이 아니거나 설정이 비어 있으면 403 `stocks not enabled`다. 토스가 설정되지 않았을 때 시세·차트·검색은 503 `stock quotes not configured`를 반환한다.
+`/api/stocks/*`는 세션이 없으면 401이며, 세션이 있어도 `DASHBOARD_STOCKS_EMAIL`(소유자)·`DASHBOARD_STOCKS_MEMBERS` 계정이 아니거나 `DASHBOARD_STOCKS_EMAIL`이 비어 있으면 403 `stocks not enabled`다(예외: 자기 증권사 연결의 조회·삭제는 로그인만 확인). 관심 종목·직접 입력 계좌·연결 계좌는 세션 계정 것만 읽고 바꾼다. 토스가 설정되지 않았을 때 시세·차트·검색은 503 `stock quotes not configured`를 반환한다.
 
 | 메서드 | 경로 | 요청 | 응답 |
 |---|---|---|---|
@@ -109,10 +111,13 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | GET | `/api/stocks/quotes?symbols=A,B` | 1~100개 | 200 `StockQuote[]` 요청 순서대로이며 토스에 없거나 상장 중이 아닌 종목은 뺀다. 형식 오류 400, 미설정 503, 상위 실패 502 |
 | GET | `/api/stocks/candles?symbol=&interval=day\|week\|month` | | 200 `StockCandle[]` 오래된 것부터(일봉 약 1년, 주봉 약 3년, 월봉 약 10년). 없는 종목 404, 미설정 503, 상위 실패 502 |
 | GET | `/api/stocks/indices` | 없음 | 200 `MarketIndex[]` 항상 5개(KOSPI, KOSDAQ, SPX, COMP, DJI). 항목마다 `error`와 수집한 일봉의 최근 92일 종가 `history`(미국 지수는 빈 배열) |
-| GET | `/api/stocks/portfolio` | 없음 | 200 `Portfolio`. 증권사 실패는 그 계좌의 `error: 'upstream'` |
+| GET | `/api/stocks/portfolio` | 없음 | 200 `Portfolio`. 세션 계정의 연결 계좌와 직접 입력 계좌만. `brokers`는 그 계정이 연결한 증권사. 증권사 실패는 그 계좌의 `error: 'upstream'`, 저장만 하고 아직 읽지 않는 연결(한투)은 `error: 'pending'` |
 | GET | `/api/stocks/trades` | 없음 | 200 `StockTradeList`. 증권사 계좌는 최근 90일, 직접 입력은 전체. 가져오지 못한 계좌 ID는 `failed` |
-| GET | `/api/stocks/events` | 없음 | 200 `StockEventList`. 추적 종목의 각 시장 오늘부터 400일 안 일정과 출처 상태. 저장된 수집 결과만 읽고, 필요하면 수집을 백그라운드로 시작한다 |
-| GET | `/api/stocks/consensus?symbol=` | 심볼 형식 | 200 `StockConsensus`. 저장된 스냅샷만 읽고 증권사를 부르지 않는다. 제공자가 없으면 `configured: false`, 자료가 없으면 `latest: null`. 형식 오류 400 |
+| GET | `/api/stocks/events` | 없음 | 200 `StockEventList`. 세션 계정 추적 종목의 각 시장 오늘부터 400일 안 일정과 출처 상태. 저장된 수집 결과만 읽고, 필요하면 수집을 백그라운드로 시작한다 |
+| GET | `/api/stocks/consensus?symbol=` | 심볼 형식 | 200 `StockConsensus`. 저장된 스냅샷만 읽고 증권사를 부르지 않는다. 제공자가 없으면 `configured: false`, 자료가 없거나 세션 계정이 추적하지 않는 종목이면 `latest: null`. 형식 오류 400 |
+| GET | `/api/stocks/links` | 없음 | 200 `StockLinkList`. 세션 계정의 증권사 연결(서버 키·직접 저장). 키는 돌려주지 않는다. `storable: false`는 `DASHBOARD_BROKER_KEY`가 없어 저장할 수 없음. 주식 계정에서 빠진 계정도 자기 연결을 볼 수 있게 로그인만 확인한다 |
+| PUT | `/api/stocks/links/{broker}` | `StockLinkInput`, `broker`는 `toss`·`kis`, 본문 16KiB | 204 저장·교체(암호화). 형식 오류 400, 주식 계정이 아니면 403, 다른 증권사 404, 서버 키로 이미 연결됐거나 서버 키와 같은 키 409, 암호화 키 미설정 503. DELETE와 합쳐 클라이언트마다 분당 20회(429) |
+| DELETE | `/api/stocks/links/{broker}` | 없음 | 204 저장한 키 삭제. 저장한 연결이 없으면 404(서버 키 연결은 지울 수 없다). 주식 계정에서 빠진 계정도 지울 수 있다 |
 | GET | `/api/stocks/accounts` | 없음 | 200 `ManualAccount[]` id 순 |
 | POST | `/api/stocks/accounts` | `{name}` 1~40자 | 201 `ManualAccount`. 계정당 20개 초과·형식 오류 400 |
 | PATCH | `/api/stocks/accounts/{id}` | `{name}` | 200 `ManualAccount`, 없음 404 |
@@ -176,9 +181,11 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | `GOOGLE_REDIRECT_URL` | 필수. HTTPS·호스트·`/api/auth/callback` 경로가 필요. 예: `https://dash.eno74.party/api/auth/callback` |
 | `DASHBOARD_TOKEN_KEY` | 필수. `openssl rand -base64 32`로 생성한 32바이트 키의 base64 값. 계정별 refresh token을 AES-256-GCM으로 암호화 |
 | `DASHBOARD_DB` | SQLite 파일 경로. 비어 있으면 작업 디렉터리의 `dashboard.db` |
-| `DASHBOARD_STOCKS_EMAIL` | 선택. 주식 기능을 사용할 계정 이메일. 앞뒤 공백·대소문자를 무시하며 비우면 모든 주식 API는 403 |
+| `DASHBOARD_STOCKS_EMAIL` | 선택. 주식 기능 소유자 계정 이메일. 앞뒤 공백·대소문자를 무시하며 비우면 모든 주식 API는 403. 서버 증권사 키(`TOSS_*`·`KIS_*`)가 읽는 계좌는 이 계정에만 보이고, SEC EDGAR 연락처로도 쓴다 |
+| `DASHBOARD_STOCKS_MEMBERS` | 선택. 소유자 외에 주식 기능을 쓸 계정 이메일(쉼표 구분, 대소문자 무시). 시장 자료는 함께 쓰고 계좌·관심 종목은 각자 것만 본다 |
+| `DASHBOARD_BROKER_KEY` | 선택. `openssl rand -base64 32`로 만든 32바이트 키의 base64 값. 계정이 저장한 증권사 키를 AES-256-GCM으로 암호화. 없거나 형식이 틀리면 계좌 연결 저장·사용만 꺼지고(503·`storable: false`) 로그에 변수 이름만 남긴다. `DASHBOARD_TOKEN_KEY`와 다른 값을 쓴다 |
 | `TOSS_CLIENT_ID`, `TOSS_CLIENT_SECRET` | 선택. 토스증권 Open API 자격 증명. 둘 다 있어야 토스 연동 사용 |
-| `KIS_APP_KEY`, `KIS_APP_SECRET`, `KIS_ACCOUNT` | 선택. 한국투자증권 Open API 자격 증명과 `12345678-01` 같은 8-2자리 계좌번호. 모두 유효해야 한투 연동 사용 |
+| `KIS_APP_KEY`, `KIS_APP_SECRET`, `KIS_ACCOUNT` | 선택. 한국투자증권 Open API 자격 증명과 `12345678-01` 같은 8-2자리 계좌번호. 모두 유효해야 한투 연동 사용(미국 지수는 모든 주식 계정, 계좌는 소유자에게만) |
 | `TOSS_BASE_URL`, `KIS_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://openapi.tossinvest.com`, `https://openapi.koreainvestment.com:9443` |
 | `DASHBOARD_WEB_DIR` | 정적 웹 빌드 경로. 비어 있으면 `web/dist` |
 | `DORM_MEAL_BASE_URL` | 생활관 사이트 주소 재정의(테스트용). 비어 있으면 `https://housing.seoultech.ac.kr` |
@@ -191,9 +198,11 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_REDIRECT_URL` | 선택. Microsoft Entra 앱 등록(개인·조직 계정 모두) 자격 증명과 redirect URI(HTTPS, 경로 `/api/mail/microsoft/callback`, 예 `https://dash.eno74.party/api/mail/microsoft/callback`). 셋 중 하나라도 없거나 redirect가 틀리면 Microsoft 메일만 꺼지고(503) 변수 이름만 로그에 남긴다. refresh token은 `DASHBOARD_TOKEN_KEY`로 암호화 |
 | `GOOGLE_GMAIL_BASE_URL`, `MICROSOFT_AUTH_BASE_URL`, `MICROSOFT_GRAPH_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://gmail.googleapis.com/gmail/v1`, `https://login.microsoftonline.com`, `https://graph.microsoft.com` |
 
-주식 시세는 증권사 약관의 본인 투자 목적에만 사용하며 제3자에게 배포하지 않는다. 보유·체결도 개인정보이므로 모든 `/api/stocks/*` 조회·저장은 세션 계정의 이메일이 `DASHBOARD_STOCKS_EMAIL`과 일치할 때만 허용한다. 토스 WTS 설정 > Open API에서 키를 발급하고 ser8 공인 IP를 허용 IP로 등록해야 한다. 한투는 IP 제한이 없다.
+주식 시세는 증권사 약관의 본인 투자 목적에만 사용하며 서버 밖 제3자에게 배포하지 않는다. 서버 키로 받은 시세를 `DASHBOARD_STOCKS_MEMBERS` 가족 계정과 함께 보는 것이 토스·한투 약관의 '제3자 제공'에 해당하는지는 확인하지 않았다(소유자가 약관을 확인하고 정한다). 보유·체결은 개인정보이므로 모든 `/api/stocks/*` 조회·저장은 주식 계정에만 허용하고, 계좌 자료는 세션 계정 몫만 응답한다. 다른 계정의 관심·보유 종목은 컨센서스·일정 응답으로도 드러나지 않는다. 토스 WTS 설정 > Open API에서 키를 발급하고 ser8 공인 IP를 허용 IP로 등록해야 한다(계정이 직접 연결하는 토스 키도 같다). 한투는 IP 제한이 없다.
 
-증권사 키·계좌번호는 서버 환경변수로만 읽고, 발급 토큰은 서버 메모리에만 둔다. 키·토큰·계좌번호 전체·증권사 응답 본문은 로그나 응답에 넣지 않는다. 로그에는 경로·HTTP 상태와 토스 `error.code` 또는 KIS `msg_cd`만 남긴다. 화면 계좌 이름은 `토스증권 ··8901`, `한국투자증권 ··5678`처럼 마지막 4자리만 보인다.
+서버 증권사 키·계좌번호는 서버 환경변수로만 읽는다. 계정이 연결한 증권사 키는 `stock_broker_links.credentials`에 AES-256-GCM(키 `DASHBOARD_BROKER_KEY`, AAD `stock_broker_links:<user_id>:<broker>`)으로만 저장하므로 암호문을 다른 계정·증권사 행으로 옮겨도 열리지 않는다. 키는 PUT 요청 본문으로 한 번만 받고 응답·로그·브라우저 저장소에 남기지 않는다. 한투는 조회 전용 키를 따로 발급하지 않으므로 DB와 `DASHBOARD_BROKER_KEY`가 함께 새면 그 키로 주문할 수 있다. 서버는 조회 API만 부르지만 이 위험은 남는다(사용자 선택). 발급 토큰은 서버 메모리에만 둔다. 키·토큰·계좌번호 전체·증권사 응답 본문은 로그나 응답에 넣지 않는다. 로그에는 경로·HTTP 상태와 토스 `error.code` 또는 KIS `msg_cd`, 복호화 실패 시 계정 ID와 증권사만 남긴다. 화면 계좌 이름은 `토스증권 ··8901`, `한국투자증권 ··5678`처럼 마지막 4자리만 보인다.
+
+남은 위험(소유자 판단): ① 수집 기록은 계정과 무관하게 한 벌이라, 한 계정이 종목을 새로 관심 종목에 넣으면 그 전에 다른 계정이 추적하며 쌓인 컨센서스 이력·일정을 곧바로 본다. 즉 '누군가 이 종목을 추적했다'는 사실은 추측할 수 있다(보유 수량·계좌는 드러나지 않는다). 막으려면 계정별 추적 시작 시각 이후의 행만 보여 줘야 한다. ② 계정이 저장한 한투 키는 아직 쓰지 않지만 주문 권한이 있는 키다. ③ PUT의 409는 넣은 앱 키가 서버 키와 같은지 알려 준다(앱 키 문자열을 이미 알아야 의미가 있다). ④ 사용자별 토스 클라이언트는 키를 지우거나 바꿀 때까지(또는 재시작까지) 복호화한 키를 메모리에 둔다.
 
 Google 인증 환경변수 4개가 없거나 형식이 잘못되면 DB를 열기 전에 서버 시작을 중단하며 오류에는 변수 이름만 표시한다. 로그인은 Google Calendar 범위 `https://www.googleapis.com/auth/calendar.events`(일정 읽기·쓰기)를 요청한다. 다시 로그인할 때 이 범위나 이전의 `calendar.events.readonly` 중 하나라도 받으면 refresh token을 저장한다. 읽기 전용 동의로 저장된 계정은 조회는 되지만 쓰기에서 Google이 `insufficientPermissions`로 거절하며, 서버는 403을 반환하고 위젯은 다시 연결을 안내한다. 서버는 SQLite의 계정별 암호화 refresh token으로 access token을 발급받아 계정별 메모리에만 두고 `primary`를 조회·변경한다. refresh token이 없거나 복호화할 수 없거나 `invalid_grant`이면 해당 토큰 행을 삭제하고 403을 반환한다. 다른 상위 실패는 502이며 기존 토큰을 유지한다. 테스트용 주소 재정의는 `GOOGLE_AUTH_URL`(기본 `https://accounts.google.com/o/oauth2/v2/auth`), `GOOGLE_TOKEN_URL`(기본 `https://oauth2.googleapis.com/token`), `GOOGLE_USERINFO_URL`(기본 `https://openidconnect.googleapis.com/v1/userinfo`), `GOOGLE_CALENDAR_BASE_URL`(기본 `https://www.googleapis.com/calendar/v3`)이다.
 
@@ -244,6 +253,13 @@ systemd 유닛은 `WorkingDirectory=<RemoteDir>`, `ExecStart=<RemoteDir>/<Binary
 4. 첫 업데이트 전에 `dashboard.db`를 백업한다. 계정 도입 전 자료는 DB에 남지만 어느 계정에도 자동 귀속되지 않으며 API에서 보이지 않는다. 이미 계정에 귀속된 자료는 변경하지 않는다.
 
 OAuth 앱은 Google 심사 없이 '프로덕션'으로 게시한다. 민감한 범위(`calendar.events`)를 심사받지 않았으므로 동의 화면에 'Google에서 확인하지 않은 앱' 경고가 나오며 고급 → 계속으로 진행한다. 미심사 앱은 사용자 100명까지만 허용되고, 테스트 사용자 목록 대신 `DASHBOARD_ALLOWED_EMAILS`가 새 계정을 제한한다. '테스트' 상태에서 받은 refresh token은 7일 뒤 만료되므로 게시 후 각 계정이 위젯의 'Google 캘린더 연결'로 한 번 다시 동의한다. 비밀번호 변경·접근 해제·6개월 미사용으로 토큰이 폐기되면 캘린더는 403을 반환하며 같은 방법으로 다시 연결한다. 캘린더 권한 없이도 앱 로그인은 가능하다. `DASHBOARD_TOKEN_KEY`를 바꾸면 기존 토큰을 복호화할 수 없어 각 계정이 다시 연결해야 한다.
+
+## 주식 계정·계좌 연결 설정
+
+1. 배포 전에 `dashboard.db`를 백업한다. 스키마는 `stock_broker_links` 표만 더하며 기존 주식 자료는 옮기지 않는다. 관심 종목·직접 입력 계좌는 처음부터 계정별(`user_id`)이었고 소유자만 쓸 수 있었으므로 그대로 소유자 몫이다. 서버 키로 읽는 증권사 계좌도 계속 소유자(`DASHBOARD_STOCKS_EMAIL`) 계정에만 보인다.
+2. 가족 계정이 Google 로그인으로 계정을 만들 수 있도록 `DASHBOARD_ALLOWED_EMAILS`에 넣고, 주식 기능을 쓸 계정을 `DASHBOARD_STOCKS_MEMBERS`에 쉼표로 넣는다.
+3. 계좌 연결을 쓰려면 `openssl rand -base64 32`로 키를 만들어 ser8 `server.env`의 `DASHBOARD_BROKER_KEY`에 넣고 서비스를 재시작한다. 실제 값은 저장소·로그에 남기지 않고 Vaultwarden에 보관한다. 이 키를 잃거나 바꾸면 저장된 증권사 키는 열리지 않으며(계좌가 `error: 'upstream'`), 각 계정이 주식 화면 보유 탭의 '증권사 연결'에서 키를 다시 넣는다.
+4. 각 계정은 보유 탭 '증권사 연결'에서 증권사 앱 키·시크릿(한투는 계좌번호도)을 넣는다. 토스는 그 계정의 WTS에서 발급하고 ser8 공인 IP를 허용 IP로 등록한다. 한투 연결은 지금은 저장만 되고 조회하지 않는다.
 
 ## Gmail·Microsoft 메일 설정
 
