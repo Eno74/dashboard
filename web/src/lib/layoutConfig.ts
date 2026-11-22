@@ -55,7 +55,7 @@ export interface BoardPage {
  * (TypeScript checks it); the layouts below decide where they go.
  */
 export const PAGE_CARDS = {
-  stocksHome: ['weather', 'indices', 'holdings', 'ranking', 'economy', 'upcoming', 'rules'],
+  stocksHome: ['weather', 'indices', 'holdings', 'ranking', 'backtest', 'economy', 'upcoming', 'rules'],
   stocksDetail: ['weather', 'quote', 'chart', 'reports', 'grade', 'range', 'events', 'mine'],
   stocksHoldings: ['holdings'],
   stocksTrades: ['trades'],
@@ -105,7 +105,7 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
         slots: [
           'holdings',
           'ranking',
-          { planned: '등급 백테스트', note: '등급 순서대로 1~3개월 성과가 나오는지 워크포워드 검증, 그냥 보유와 비교', issue: 15 },
+          'backtest',
         ],
       },
       {

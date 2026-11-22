@@ -542,6 +542,50 @@ export interface StockFundamentals {
   latest: FundamentalsSnapshot | null;
 }
 
+/** One value per backtest horizon: 1, 2 and 3 months. */
+export type PerHorizon<T> = [T, T, T];
+
+/** Forward returns of one grade per horizon, as fractions; null without observations. */
+export interface BacktestGrade {
+  grade: StockGradeValue;
+  count: PerHorizon<number>;
+  mean: PerHorizon<number | null>;
+  /** Mean return minus the same date's hold return. */
+  excess: PerHorizon<number | null>;
+  /** Share of observations beating the same date's hold return. */
+  hit: PerHorizon<number | null>;
+}
+
+/**
+ * One grade scale: seven steps, or five (±3 merged into ±2), best grade first. `ordered`: the excess
+ * return falls strictly from the best to the worst grade with 20+ observations; null under three such
+ * grades. `spread` is the best such grade's excess minus the worst's.
+ */
+export interface BacktestScale {
+  steps: 7 | 5;
+  grades: BacktestGrade[];
+  ordered: PerHorizon<boolean | null>;
+  spread: PerHorizon<number | null>;
+}
+
+/**
+ * Walk-forward backtest of the account's grades on stored daily candles, momentum and chart only.
+ * Every 21 trading days each graded symbol is bought at the next close and held `horizons` trading
+ * days; `hold` holds every graded symbol in equal weight.
+ */
+export interface GradeBacktest {
+  from: string;
+  to: string;
+  symbols: number;
+  rebalances: number;
+  basis: GradeBasis | 'mixed' | '';
+  factors: GradeFactorId[];
+  horizons: PerHorizon<number>;
+  hold: { count: PerHorizon<number>; mean: PerHorizon<number | null> };
+  scales: [BacktestScale, BacktestScale];
+  recommended: 'seven' | 'five' | 'none' | 'insufficient';
+}
+
 /** Manually maintained brokerage account owned by the signed-in user. */
 export interface ManualAccount {
   id: number;

@@ -60,10 +60,13 @@ import type {
   StockSearchResult,
   StockTrade,
   StockTradeList,
+  BacktestScale,
+  GradeBacktest,
   GradeFactor,
   GradeFactorId,
   GradeMetric,
   GradePoint,
+  PerHorizon,
   StockGrade,
   StockGradeHistory,
   StockGradeList,
@@ -945,6 +948,39 @@ export async function getStockFundamentals(symbol: string): Promise<StockFundame
   const latest = body.latest === null ? null : toFundamentalsSnapshot(body.latest);
   if (body.latest !== null && latest === null) throw new Error(BAD_SHAPE);
   return { symbol: body.symbol, currency: body.currency, configured: body.configured, tracked: body.tracked, latest };
+}
+
+function isPerHorizon<T>(v: unknown, is: (x: unknown) => x is T): v is PerHorizon<T> {
+  return Array.isArray(v) && v.length === 3 && v.every(is);
+}
+
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
+const isBoolOrNull = (v: unknown): v is boolean | null => v === null || typeof v === 'boolean';
+
+function isBacktestScale(v: unknown, steps: 7 | 5): v is BacktestScale {
+  const top = (steps - 1) / 2;
+  return isRecord(v) && v.steps === steps && Array.isArray(v.grades) && v.grades.length === steps &&
+    v.grades.every((g: unknown, i) => isRecord(g) && g.grade === top - i && isPerHorizon(g.count, isCount) &&
+      isPerHorizon(g.mean, isNumOrNull) && isPerHorizon(g.excess, isNumOrNull) && isPerHorizon(g.hit, isNumOrNull)) &&
+    isPerHorizon(v.ordered, isBoolOrNull) && isPerHorizon(v.spread, isNumOrNull);
+}
+
+/** True for a GradeBacktest answer: both scales with every grade, best first. */
+export function isGradeBacktest(v: unknown): v is GradeBacktest {
+  return isRecord(v) && typeof v.from === 'string' && typeof v.to === 'string' && isCount(v.symbols) &&
+    isCount(v.rebalances) && (v.basis === '' || v.basis === 'mixed' || isGradeBasis(v.basis)) &&
+    Array.isArray(v.factors) && v.factors.every((f) => GRADE_FACTORS.includes(f as GradeFactorId)) &&
+    isPerHorizon(v.horizons, isCount) && isRecord(v.hold) && isPerHorizon(v.hold.count, isCount) &&
+    isPerHorizon(v.hold.mean, isNumOrNull) && Array.isArray(v.scales) && v.scales.length === 2 &&
+    isBacktestScale(v.scales[0], 7) && isBacktestScale(v.scales[1], 5) &&
+    (v.recommended === 'seven' || v.recommended === 'five' || v.recommended === 'none' || v.recommended === 'insufficient');
+}
+
+/** GET /api/stocks/grades/backtest: walk-forward backtest of the account's grades on stored candles. */
+export async function getGradeBacktest(): Promise<GradeBacktest> {
+  const body = await readStocks('/grades/backtest');
+  if (!isGradeBacktest(body)) throw new Error(BAD_SHAPE);
+  return body;
 }
 
 export async function getStockAccounts(): Promise<ManualAccount[]> {
