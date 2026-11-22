@@ -28,9 +28,10 @@ import (
 	"github.com/emersion/go-message/charset"
 )
 
-// Read-only IMAP inbox summaries (Naver and any other IMAP server). The browser sends the
-// app password with every request; it lives only in memory while the request is handled.
-// Of a body only the first imapPreviewBytes of one text part are read, for the preview.
+// Read-only IMAP inbox summaries and message bodies (Naver and any other IMAP server). The browser
+// sends the app password with every request; it lives only in memory while the request is handled.
+// The inbox reads the first imapPreviewBytes of one text part per message, for the preview; an
+// opened message reads its one text part (up to imapBodyBytes), never its attachments.
 // Nothing here may log the host, username, password, envelope data, bodies or server responses.
 
 const maxImapRequestBody = 8 << 10
@@ -39,8 +40,9 @@ const maxImapRequestBody = 8 << 10
 const imapTimeout = 20 * time.Second
 
 var (
-	errMailHostNotAllowed = errors.New("mail host not allowed")
-	errImapLoginRejected  = errors.New("imap login rejected")
+	errMailHostNotAllowed  = errors.New("mail host not allowed")
+	errImapLoginRejected   = errors.New("imap login rejected")
+	errImapMessageNotFound = errors.New("imap message not found")
 )
 
 // ImapMailRequest is the POST /api/mail/imap body; see docs/data-model.md.
@@ -164,21 +166,49 @@ func (c deadlineConn) SetReadDeadline(t time.Time) error  { return c.Conn.SetRea
 func (c deadlineConn) SetWriteDeadline(t time.Time) error { return c.Conn.SetWriteDeadline(c.clamp(t)) }
 
 func (s *server) postImapMailBox(w http.ResponseWriter, r *http.Request, _ int64) {
+	var box MailBox
+	if serveImap(w, r, func(conn net.Conn, req ImapMailRequest) (err error) {
+		box, err = readImapInbox(conn, req.Username, req.Password)
+		return err
+	}) {
+		writeMailBox(w, box)
+	}
+}
+
+// postImapMessage serves the body of the INBOX message {uid}; the body is ImapMailRequest, as for the inbox.
+func (s *server) postImapMessage(w http.ResponseWriter, r *http.Request, _ int64) {
+	n, err := strconv.ParseUint(r.PathValue("uid"), 10, 32)
+	if err != nil || n == 0 {
+		http.Error(w, "invalid message id", http.StatusBadRequest)
+		return
+	}
+	var body MailBody
+	if serveImap(w, r, func(conn net.Conn, req ImapMailRequest) (err error) {
+		body, err = readImapMessage(conn, req.Username, req.Password, imap.UID(n))
+		return err
+	}) {
+		writeMailBody(w, body)
+	}
+}
+
+// serveImap reads the request, connects and runs read on the deadline-bounded connection. It answers
+// every failure itself; true means read succeeded and the caller writes the result.
+func serveImap(w http.ResponseWriter, r *http.Request, read func(conn net.Conn, req ImapMailRequest) error) bool {
 	req, ok := readImapMailRequest(w, r)
 	if !ok {
-		return
+		return false
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), imapTimeout)
 	defer cancel()
 	conn, err := imapNet.connect(ctx, req.Host)
 	if errors.Is(err, errMailHostNotAllowed) {
 		http.Error(w, "mail host not allowed", http.StatusBadRequest)
-		return
+		return false
 	}
 	if err != nil {
 		log.Print("imap mail: upstream failure")
 		http.Error(w, "mail upstream error", http.StatusBadGateway)
-		return
+		return false
 	}
 	deadline, _ := ctx.Deadline()
 	bounded := deadlineConn{Conn: conn, limit: deadline}
@@ -186,18 +216,20 @@ func (s *server) postImapMailBox(w http.ResponseWriter, r *http.Request, _ int64
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 
-	box, err := readImapInbox(bounded, req.Username, req.Password)
-	if errors.Is(err, errImapLoginRejected) {
+	err = read(bounded, req)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, errImapLoginRejected):
 		log.Print("imap mail: login rejected")
 		http.Error(w, "mail login failed", http.StatusForbidden)
-		return
-	}
-	if err != nil {
+	case errors.Is(err, errImapMessageNotFound):
+		http.Error(w, "mail not found", http.StatusNotFound)
+	default:
 		log.Print("imap mail: upstream failure")
 		http.Error(w, "mail upstream error", http.StatusBadGateway)
-		return
 	}
-	writeMailBox(w, box)
+	return false
 }
 
 func readImapMailRequest(w http.ResponseWriter, r *http.Request) (ImapMailRequest, bool) {
@@ -247,25 +279,36 @@ func validImapCredential(v string, maxBytes int) bool {
 	return len(v) > 0 && len(v) <= maxBytes && !strings.ContainsAny(v, "\r\n\x00")
 }
 
+// imapLogin greets and logs in; a NO to LOGIN is errImapLoginRejected.
+func imapLogin(conn net.Conn, username, password string) (*imapclient.Client, error) {
+	// go-message/charset (golang.org/x/text) decodes EUC-KR, ks_c_5601-1987 and other
+	// legacy charsets in encoded words, common in Korean mail.
+	c := imapclient.New(conn, &imapclient.Options{WordDecoder: &mime.WordDecoder{CharsetReader: charset.Reader}})
+	if err := c.WaitGreeting(); err != nil {
+		_ = c.Close()
+		return nil, err
+	}
+	if err := c.Login(username, password).Wait(); err != nil {
+		_ = c.Close()
+		var imapErr *imap.Error
+		if errors.As(err, &imapErr) && imapErr.Type == imap.StatusResponseTypeNo {
+			return nil, errImapLoginRejected
+		}
+		return nil, err
+	}
+	return c, nil
+}
+
 // readImapInbox logs in and reads the newest INBOX summaries without changing anything:
 // STATUS before EXAMINE (read-only select), FETCH of UID, FLAGS and ENVELOPE, then
 // BODYSTRUCTURE and a BODY.PEEK partial of one text part per message for the preview,
 // so no \Seen flag is ever set.
 func readImapInbox(conn net.Conn, username, password string) (MailBox, error) {
-	// go-message/charset (golang.org/x/text) decodes EUC-KR, ks_c_5601-1987 and other
-	// legacy charsets in encoded words, common in Korean mail.
-	c := imapclient.New(conn, &imapclient.Options{WordDecoder: &mime.WordDecoder{CharsetReader: charset.Reader}})
+	c, err := imapLogin(conn, username, password)
+	if err != nil {
+		return MailBox{}, err
+	}
 	defer c.Close()
-	if err := c.WaitGreeting(); err != nil {
-		return MailBox{}, err
-	}
-	if err := c.Login(username, password).Wait(); err != nil {
-		var imapErr *imap.Error
-		if errors.As(err, &imapErr) && imapErr.Type == imap.StatusResponseTypeNo {
-			return MailBox{}, errImapLoginRejected
-		}
-		return MailBox{}, err
-	}
 
 	box := MailBox{Messages: []MailMessage{}}
 	// The unread count is optional: a server refusing STATUS still yields the messages.
@@ -312,12 +355,81 @@ func readImapInbox(conn net.Conn, username, password string) (MailBox, error) {
 // imapPreviewBytes is how much of one body part a preview reads (BODY.PEEK partial fetch).
 const imapPreviewBytes = 4096
 
-// imapTextPart is the body part a message preview is read from.
+// imapBodyBytes is how much of the body part an opened message reads: enough transfer-encoded
+// bytes (base64 adds a third plus line breaks) for mailBodyMaxBytes of content.
+const imapBodyBytes = 6 << 20
+
+// imapTextPart is the body part a preview or an opened message is read from.
 type imapTextPart struct {
 	path     []int
 	html     bool
 	encoding string
 	charset  string
+}
+
+// readImapMessage logs in and reads the body of the INBOX message uid without changing anything:
+// EXAMINE (read-only select), UID FETCH of BODYSTRUCTURE, then BODY.PEEK of its text/html part
+// (else its text/plain part), so no \Seen flag is set. Attachments are never fetched.
+// A UID that is not in INBOX is errImapMessageNotFound.
+func readImapMessage(conn net.Conn, username, password string, uid imap.UID) (MailBody, error) {
+	c, err := imapLogin(conn, username, password)
+	if err != nil {
+		return MailBody{}, err
+	}
+	defer c.Close()
+	if _, err := c.Select("INBOX", &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
+		return MailBody{}, err
+	}
+	uids := imap.UIDSetNum(uid)
+	structures, err := c.Fetch(uids, &imap.FetchOptions{BodyStructure: &imap.FetchItemBodyStructure{Extended: true}}).Collect()
+	if err != nil {
+		return MailBody{}, err
+	}
+	i := slices.IndexFunc(structures, func(msg *imapclient.FetchMessageBuffer) bool { return msg.UID == uid && msg.BodyStructure != nil })
+	if i < 0 {
+		return MailBody{}, errImapMessageNotFound
+	}
+	body := MailBody{ContentType: "text"}
+	part, ok := imapBodyPart(structures[i].BodyStructure, true)
+	if !ok {
+		_ = c.Logout().Wait()
+		return body, nil
+	}
+	section := &imap.FetchItemBodySection{Part: part.path, Peek: true, Partial: &imap.SectionPartial{Size: imapBodyBytes}}
+	cmd := c.Fetch(uids, &imap.FetchOptions{BodySection: []*imap.FetchItemBodySection{section}})
+	var raw []byte
+	for msg := cmd.Next(); msg != nil; msg = cmd.Next() {
+		var got imap.UID
+		var data []byte
+		for item := msg.Next(); item != nil; item = msg.Next() {
+			switch item := item.(type) {
+			case imapclient.FetchItemDataUID:
+				got = item.UID
+			case imapclient.FetchItemDataBodySection:
+				if item.Literal != nil && item.Literal.Size() <= imapBodyBytes && item.MatchCommand(section) {
+					data = make([]byte, item.Literal.Size())
+					if _, err := io.ReadFull(item.Literal, data); err != nil {
+						data = nil
+					}
+				}
+			}
+		}
+		if got == uid && data != nil {
+			raw = data
+		}
+	}
+	if err := cmd.Close(); err != nil {
+		return MailBody{}, err
+	}
+	if raw == nil {
+		return MailBody{}, errImapMessageNotFound
+	}
+	if part.html {
+		body.ContentType = "html"
+	}
+	body.Content = imapPartDecode(raw, part)
+	_ = c.Logout().Wait()
+	return body, nil
 }
 
 // imapPreviews reads the start of each message's text part, keyed by UID. It never fails the
@@ -344,7 +456,7 @@ func imapPreviews(c *imapclient.Client, uids imap.UIDSet) map[imap.UID]string {
 		if msg.UID == 0 || msg.BodyStructure == nil {
 			continue
 		}
-		part, ok := imapPreviewPart(msg.BodyStructure)
+		part, ok := imapBodyPart(msg.BodyStructure, false)
 		if !ok {
 			continue
 		}
@@ -391,11 +503,12 @@ func imapPreviews(c *imapclient.Client, uids imap.UIDSet) map[imap.UID]string {
 	return previews
 }
 
-// imapPreviewPart picks the first text/plain leaf, else the first text/html leaf, skipping attachments.
-func imapPreviewPart(bs imap.BodyStructure) (imapTextPart, bool) {
+// imapBodyPart picks the first leaf of the preferred text subtype (html when preferHTML, else
+// plain), else the first leaf of the other one, skipping attachments.
+func imapBodyPart(bs imap.BodyStructure, preferHTML bool) (imapTextPart, bool) {
 	var selected imapTextPart
 	bs.Walk(func(path []int, part imap.BodyStructure) bool {
-		if selected.path != nil && !selected.html {
+		if selected.path != nil && selected.html == preferHTML {
 			return false
 		}
 		if d := part.Disposition(); d != nil && strings.EqualFold(d.Value, "attachment") {
@@ -409,7 +522,7 @@ func imapPreviewPart(bs imap.BodyStructure) (imapTextPart, bool) {
 			return false
 		}
 		isHTML := strings.EqualFold(single.Subtype, "html")
-		if !(isHTML && selected.path == nil) && !strings.EqualFold(single.Subtype, "plain") {
+		if (!isHTML && !strings.EqualFold(single.Subtype, "plain")) || (selected.path != nil && isHTML != preferHTML) {
 			return false
 		}
 		selected = imapTextPart{path: slices.Clone(path), html: isHTML, encoding: strings.ToLower(single.Encoding), charset: single.Params["charset"]}
@@ -420,6 +533,16 @@ func imapPreviewPart(bs imap.BodyStructure) (imapTextPart, bool) {
 
 // imapPartText decodes the (possibly cut-off) start of a body part into plain text.
 func imapPartText(raw []byte, part imapTextPart) string {
+	text := imapPartDecode(raw, part)
+	if part.html {
+		text = htmlToText(text)
+	}
+	return text
+}
+
+// imapPartDecode undoes the transfer encoding and charset of a (possibly cut-off) body part;
+// an unknown transfer encoding reads as empty.
+func imapPartDecode(raw []byte, part imapTextPart) string {
 	body := raw
 	switch part.encoding {
 	case "base64":
@@ -434,25 +557,7 @@ func imapPartText(raw []byte, part imapTextPart) string {
 	default:
 		return ""
 	}
-	text := charsetText(body, part.charset)
-	if part.html {
-		text = htmlToText(text)
-	}
-	return text
-}
-
-// charsetText converts body from its MIME charset; an unknown charset is read as UTF-8.
-// Invalid UTF-8 (including a character cut off at the end) is dropped.
-func charsetText(body []byte, label string) string {
-	switch label = strings.ToLower(strings.TrimSpace(label)); label {
-	case "", "utf-8", "utf8", "us-ascii":
-	default:
-		if r, err := charset.Reader(label, bytes.NewReader(body)); err == nil {
-			// A cut-off final character ends decoding; what was decoded is kept.
-			body, _ = io.ReadAll(r)
-		}
-	}
-	return strings.ToValidUTF8(string(body), "")
+	return charsetText(body, part.charset)
 }
 
 // A '>' within a quoted attribute does not close its tag. Drop unfinished attributes, too.

@@ -14,13 +14,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// Microsoft (Outlook/M365) inbox summaries through Microsoft Graph, read-only (Mail.Read). Only
-// summary fields and Graph's short bodyPreview are selected; the body itself is never requested.
+// Microsoft (Outlook/M365) mail through Microsoft Graph, read-only (Mail.Read). The inbox selects only
+// summary fields and Graph's short bodyPreview; one message's body is requested only when it is opened.
 
 const (
 	microsoftOAuthCookieName     = "__Host-dashboard_ms_oauth"
@@ -36,6 +37,8 @@ var (
 	errMicrosoftNotConnected = errors.New("microsoft mail not connected")
 	errMicrosoftUpstream     = errors.New("microsoft mail upstream failure")
 	errMicrosoftInvalidGrant = errors.New("microsoft refresh token rejected")
+	// graphMessageIDPattern matches a Graph message id (base64 in either alphabet).
+	graphMessageIDPattern = regexp.MustCompile(`^[A-Za-z0-9+/=_-]{1,512}$`)
 )
 
 type microsoftConfig struct {
@@ -268,8 +271,9 @@ func (s *server) microsoftAccessToken(ctx context.Context, uid int64) (string, e
 	return tok.AccessToken, nil
 }
 
-// microsoftGraphGet decodes one Graph response; a rejected access token is dropped so the next call refreshes.
-func (s *server) microsoftGraphGet(ctx context.Context, uid int64, token, path string, query url.Values, out any) error {
+// microsoftGraphGet decodes one Graph response of at most limit bytes; a rejected access token is
+// dropped so the next call refreshes.
+func (s *server) microsoftGraphGet(ctx context.Context, uid int64, token, path string, query url.Values, limit int64, out any) error {
 	u := envOr("MICROSOFT_GRAPH_BASE_URL", defaultMicrosoftGraphBaseURL) + path
 	if len(query) != 0 {
 		u += "?" + query.Encode()
@@ -293,7 +297,7 @@ func (s *server) microsoftGraphGet(ctx context.Context, uid int64, token, path s
 		log.Printf("microsoft mail: graph status %d", resp.StatusCode)
 		return errMicrosoftUpstream
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxCalendarUpstreamBody)).Decode(out); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, limit)).Decode(out); err != nil {
 		log.Printf("microsoft mail: invalid graph response status %d", resp.StatusCode)
 		return errMicrosoftUpstream
 	}
@@ -330,24 +334,33 @@ func (m graphMessage) mail() MailMessage {
 	}
 }
 
-func (s *server) getMicrosoftMailBox(w http.ResponseWriter, r *http.Request, uid int64) {
+// microsoftMailToken returns this account's Graph access token; false has already answered.
+func (s *server) microsoftMailToken(w http.ResponseWriter, r *http.Request, uid int64) (string, bool) {
 	if s.microsoft == nil {
 		http.Error(w, microsoftMailNotConfigured, http.StatusServiceUnavailable)
-		return
+		return "", false
 	}
 	token, err := s.microsoftAccessToken(r.Context(), uid)
 	if errors.Is(err, errMicrosoftNotConnected) {
 		http.Error(w, mailNotConnected, http.StatusForbidden)
-		return
+		return "", false
 	}
 	if err != nil {
 		http.Error(w, microsoftMailUpstreamError, http.StatusBadGateway)
+		return "", false
+	}
+	return token, true
+}
+
+func (s *server) getMicrosoftMailBox(w http.ResponseWriter, r *http.Request, uid int64) {
+	token, ok := s.microsoftMailToken(w, r, uid)
+	if !ok {
 		return
 	}
 	var folder struct {
 		UnreadItemCount *int `json:"unreadItemCount"`
 	}
-	if err := s.microsoftGraphGet(r.Context(), uid, token, "/v1.0/me/mailFolders/inbox", url.Values{"$select": {"unreadItemCount"}}, &folder); err != nil {
+	if err := s.microsoftGraphGet(r.Context(), uid, token, "/v1.0/me/mailFolders/inbox", url.Values{"$select": {"unreadItemCount"}}, maxCalendarUpstreamBody, &folder); err != nil {
 		http.Error(w, microsoftMailUpstreamError, http.StatusBadGateway)
 		return
 	}
@@ -358,7 +371,7 @@ func (s *server) getMicrosoftMailBox(w http.ResponseWriter, r *http.Request, uid
 		"$top":     {strconv.Itoa(mailMessageLimit)},
 		"$select":  {"id,subject,from,receivedDateTime,isRead,webLink,bodyPreview"},
 		"$orderby": {"receivedDateTime desc"},
-	}, &list); err != nil {
+	}, maxCalendarUpstreamBody, &list); err != nil {
 		http.Error(w, microsoftMailUpstreamError, http.StatusBadGateway)
 		return
 	}
@@ -367,6 +380,34 @@ func (s *server) getMicrosoftMailBox(w http.ResponseWriter, r *http.Request, uid
 		box.Messages = append(box.Messages, m.mail())
 	}
 	writeMailBox(w, box)
+}
+
+// getMicrosoftMessage serves the body of one message (Graph `body`, attachments excluded).
+func (s *server) getMicrosoftMessage(w http.ResponseWriter, r *http.Request, uid int64) {
+	id := r.PathValue("message")
+	if !graphMessageIDPattern.MatchString(id) {
+		http.Error(w, "invalid message id", http.StatusBadRequest)
+		return
+	}
+	token, ok := s.microsoftMailToken(w, r, uid)
+	if !ok {
+		return
+	}
+	var m struct {
+		Body struct {
+			ContentType string `json:"contentType"`
+			Content     string `json:"content"`
+		} `json:"body"`
+	}
+	if err := s.microsoftGraphGet(r.Context(), uid, token, "/v1.0/me/messages/"+url.PathEscape(id), url.Values{"$select": {"body"}}, maxMailBodyUpstream, &m); err != nil {
+		http.Error(w, microsoftMailUpstreamError, http.StatusBadGateway)
+		return
+	}
+	contentType := "text"
+	if strings.EqualFold(m.Body.ContentType, "html") {
+		contentType = "html"
+	}
+	writeMailBody(w, MailBody{ContentType: contentType, Content: m.Body.Content})
 }
 
 func (s *server) disconnectMicrosoftMail(w http.ResponseWriter, r *http.Request, uid int64) {

@@ -23,9 +23,10 @@ import (
 	"time"
 )
 
-// Gmail inbox summaries through a read-only Google grant (gmail.readonly). Only headers, labels
-// and Gmail's short snippet are requested (format=metadata); the body itself is never fetched.
-// Grants made earlier with gmail.metadata keep working; Gmail sends no snippet then.
+// Gmail inbox summaries through a read-only Google grant (gmail.readonly). The inbox requests only
+// headers, labels and Gmail's short snippet (format=metadata); one message's body (format=full,
+// attachments excluded) is read only when it is opened. Grants made earlier with gmail.metadata
+// keep working for the inbox; Gmail sends no snippet and no body for them.
 // Any Google account may be connected, independent of the login account and DASHBOARD_ALLOWED_EMAILS.
 
 const (
@@ -388,39 +389,48 @@ type gmailMessage struct {
 	} `json:"payload"`
 }
 
-// getGmailInbox serves the newest inbox messages of one connected Gmail (read-only).
-func (s *server) getGmailInbox(w http.ResponseWriter, r *http.Request, uid int64) {
-	k, ok := gmailAccountKey(w, r, uid)
+// gmailMailToken resolves the {id} Gmail of this account and its access token; false has already answered.
+func (s *server) gmailMailToken(w http.ResponseWriter, r *http.Request, uid int64) (k gmailKey, email, token string, ok bool) {
+	k, ok = gmailAccountKey(w, r, uid)
 	if !ok {
-		return
+		return k, "", "", false
 	}
 	ctx := r.Context()
-	var email string
 	var sealed []byte
 	err := s.db.QueryRowContext(ctx, `SELECT email, refresh_token FROM gmail_tokens WHERE user_id = ? AND google_sub = ?`, k.uid, k.sub).Scan(&email, &sealed)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, gmailNotFound, http.StatusNotFound)
-		return
+		return k, "", "", false
 	}
 	if err != nil {
 		internalError(w, "read gmail token", err)
-		return
+		return k, "", "", false
 	}
-	token, err := s.gmailAccessToken(ctx, k, sealed)
+	token, err = s.gmailAccessToken(ctx, k, sealed)
 	if errors.Is(err, errGmailNotConnected) {
 		http.Error(w, mailNotConnected, http.StatusForbidden)
-		return
+		return k, "", "", false
 	}
 	if err != nil {
 		http.Error(w, gmailUpstreamError, http.StatusBadGateway)
+		return k, "", "", false
+	}
+	return k, email, token, true
+}
+
+// getGmailInbox serves the newest inbox messages of one connected Gmail (read-only).
+func (s *server) getGmailInbox(w http.ResponseWriter, r *http.Request, uid int64) {
+	k, email, token, ok := s.gmailMailToken(w, r, uid)
+	if !ok {
 		return
 	}
+	ctx := r.Context()
 	base := envOr("GOOGLE_GMAIL_BASE_URL", defaultGmailBaseURL)
 
 	var label struct {
 		MessagesUnread int `json:"messagesUnread"`
 	}
-	if err := s.gmailGet(ctx, k, token, base+"/users/me/labels/INBOX", &label); err != nil {
+	if err := s.gmailGet(ctx, k, token, base+"/users/me/labels/INBOX", maxCalendarUpstreamBody, &label); err != nil {
 		gmailFail(w, err)
 		return
 	}
@@ -430,7 +440,7 @@ func (s *server) getGmailInbox(w http.ResponseWriter, r *http.Request, uid int64
 		} `json:"messages"`
 	}
 	q := url.Values{"labelIds": {"INBOX"}, "maxResults": {strconv.Itoa(mailMessageLimit)}}
-	if err := s.gmailGet(ctx, k, token, base+"/users/me/messages?"+q.Encode(), &list); err != nil {
+	if err := s.gmailGet(ctx, k, token, base+"/users/me/messages?"+q.Encode(), maxCalendarUpstreamBody, &list); err != nil {
 		gmailFail(w, err)
 		return
 	}
@@ -458,7 +468,7 @@ func (s *server) getGmailInbox(w http.ResponseWriter, r *http.Request, uid int64
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			var m gmailMessage
-			if err := s.gmailGet(ctx, k, token, base+"/users/me/messages/"+id+"?"+meta, &m); err != nil {
+			if err := s.gmailGet(ctx, k, token, base+"/users/me/messages/"+id+"?"+meta, maxCalendarUpstreamBody, &m); err != nil {
 				errs[i] = err
 				return
 			}
@@ -474,6 +484,91 @@ func (s *server) getGmailInbox(w http.ResponseWriter, r *http.Request, uid int64
 	}
 	unread := label.MessagesUnread
 	writeMailBox(w, MailBox{Unread: &unread, Messages: messages})
+}
+
+// gmailPart is one MIME part of a format=full message; body.data is base64url of the part
+// after its transfer encoding, still in its charset. Attachments come only as attachmentId.
+type gmailPart struct {
+	MimeType string `json:"mimeType"`
+	Filename string `json:"filename"`
+	Headers  []struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	} `json:"headers"`
+	Body struct {
+		Data string `json:"data"`
+	} `json:"body"`
+	Parts []gmailPart `json:"parts"`
+}
+
+// getGmailMessage serves the body of one message of a connected Gmail (read-only, format=full).
+// A gmail.metadata grant cannot read bodies and answers 403 like a lost consent.
+func (s *server) getGmailMessage(w http.ResponseWriter, r *http.Request, uid int64) {
+	id := r.PathValue("message")
+	if !gmailIDPattern.MatchString(id) {
+		http.Error(w, "invalid message id", http.StatusBadRequest)
+		return
+	}
+	k, _, token, ok := s.gmailMailToken(w, r, uid)
+	if !ok {
+		return
+	}
+	var m struct {
+		Payload gmailPart `json:"payload"`
+	}
+	endpoint := envOr("GOOGLE_GMAIL_BASE_URL", defaultGmailBaseURL) + "/users/me/messages/" + id + "?format=full"
+	if err := s.gmailGet(r.Context(), k, token, endpoint, maxMailBodyUpstream, &m); err != nil {
+		gmailFail(w, err)
+		return
+	}
+	writeMailBody(w, gmailBody(m.Payload))
+}
+
+// gmailBody decodes the first text/html part, else the first text/plain part, skipping attachments.
+func gmailBody(root gmailPart) MailBody {
+	var htmlPart, plainPart *gmailPart
+	var walk func(p *gmailPart)
+	walk = func(p *gmailPart) {
+		if htmlPart != nil || p.Filename != "" {
+			return
+		}
+		if d, _, _ := mime.ParseMediaType(gmailPartHeader(p, "Content-Disposition")); d == "attachment" {
+			return
+		}
+		switch mediaType := strings.ToLower(p.MimeType); {
+		case mediaType == "text/html" && p.Body.Data != "":
+			htmlPart = p
+		case mediaType == "text/plain" && p.Body.Data != "" && plainPart == nil:
+			plainPart = p
+		case strings.HasPrefix(mediaType, "multipart/"):
+			for i := range p.Parts {
+				walk(&p.Parts[i])
+			}
+		}
+	}
+	walk(&root)
+	part, contentType := htmlPart, "html"
+	if part == nil {
+		part, contentType = plainPart, "text"
+	}
+	if part == nil {
+		return MailBody{ContentType: "text"}
+	}
+	data, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(part.Body.Data, "="))
+	if err != nil {
+		return MailBody{ContentType: "text"}
+	}
+	_, params, _ := mime.ParseMediaType(gmailPartHeader(part, "Content-Type"))
+	return MailBody{ContentType: contentType, Content: charsetText(data, params["charset"])}
+}
+
+func gmailPartHeader(p *gmailPart, name string) string {
+	for _, h := range p.Headers {
+		if strings.EqualFold(h.Name, name) {
+			return h.Value
+		}
+	}
+	return ""
 }
 
 // disconnectGmailMail forgets one connected Gmail; an unknown id is already gone.
@@ -498,8 +593,9 @@ func gmailFail(w http.ResponseWriter, err error) {
 	http.Error(w, gmailUpstreamError, http.StatusBadGateway)
 }
 
-// gmailGet fetches one Gmail API resource into out, mapping failures to errGmailScope or errGmailUpstream.
-func (s *server) gmailGet(ctx context.Context, k gmailKey, token, endpoint string, out any) error {
+// gmailGet fetches one Gmail API resource of at most limit bytes into out, mapping failures to
+// errGmailScope or errGmailUpstream.
+func (s *server) gmailGet(ctx context.Context, k gmailKey, token, endpoint string, limit int64, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return errGmailUpstream
@@ -522,7 +618,7 @@ func (s *server) gmailGet(ctx context.Context, k gmailKey, token, endpoint strin
 		log.Printf("gmail mail: upstream status %d", resp.StatusCode)
 		return errGmailUpstream
 	}
-	if json.NewDecoder(io.LimitReader(resp.Body, maxCalendarUpstreamBody)).Decode(out) != nil {
+	if json.NewDecoder(io.LimitReader(resp.Body, limit)).Decode(out) != nil {
 		log.Printf("gmail mail: invalid response status %d", resp.StatusCode)
 		return errGmailUpstream
 	}

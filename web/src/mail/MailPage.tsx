@@ -1,4 +1,6 @@
-import { type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type FormEvent, type KeyboardEvent, type MouseEvent, type SyntheticEvent, useEffect, useLayoutEffect, useMemo, useRef, useState,
+} from 'react';
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
 import {
   disconnectGmail, disconnectMicrosoftMail, GMAIL_CONNECT_URL, getGmailAccounts, MAIL_LOGIN_FAILED, MAIL_NOT_CONNECTED,
@@ -6,11 +8,12 @@ import {
 } from '../lib/api.ts';
 import type { Cached } from '../lib/cache.ts';
 import {
-  addMailAccount, consumeMailConnectResult, groupMailByDate, listMailTime, MAIL_PASSWORD_MISSING, MAIL_PROVIDER_NAMES,
-  MAIL_WEBMAIL_URLS, type MailAccountDraft, mailAccountsStoreFor, NAVER_IMAP_HOST, removeMailAccount, sortedRecentMail,
-  syncGmailAccounts, updateMailPassword,
+  addMailAccount, consumeMailConnectResult, fetchMailBody, groupMailByDate, listMailTime, MAIL_PASSWORD_MISSING,
+  MAIL_PROVIDER_NAMES, MAIL_WEBMAIL_URLS, type MailAccountDraft, mailAccountsStoreFor, NAVER_IMAP_HOST, removeMailAccount,
+  sortedRecentMail, syncGmailAccounts, updateMailPassword,
 } from '../lib/mailAccounts.ts';
-import type { MailAccount, MailBox, MailMessage, MailProvider } from '../lib/model.ts';
+import { fillMailFrame, MAIL_FRAME_SHELL } from '../lib/mailHtml.ts';
+import type { MailAccount, MailBody, MailBox, MailMessage, MailProvider } from '../lib/model.ts';
 import { surfaceToDashboard, useDiveArrival } from '../lib/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useActiveAccount } from '../lib/session.ts';
@@ -25,6 +28,10 @@ const NAVER_HELP_APP_PASSWORD = 'https://help.naver.com/service/5640/contents/85
 const NAVER_HELP_IMAP = 'https://help.naver.com/service/30029/contents/21344?lang=ko';
 const PROVIDERS: readonly MailProvider[] = ['gmail', 'microsoft', 'naver', 'imap'];
 const GMAIL_ACCOUNT_MAX = 5;
+// Arrow keys run through the list; only a message that stays selected this long is fetched.
+const BODY_DELAY_MS = 250;
+// Opened bodies kept in memory while the mail page is open, so going back to one does not fetch it again.
+const BODY_CACHE_MAX = 30;
 const CONNECT_MESSAGES = {
   gmail: {
     ok: 'Gmail 계정을 연결했습니다.',
@@ -100,6 +107,7 @@ function MailAccounts({ accountId }: { accountId: number }) {
   const list = useRef<HTMLDivElement>(null);
   const readerBack = useRef<HTMLButtonElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
+  const [bodies] = useState(() => new Map<string, MailBody>());
   const selectedAccount = accounts.find((mail) => mail.id === folder);
   const selectedCache = selectedAccount && caches.get(selectedAccount.id);
   const boxes = useMemo(() => new Map(accounts.map((mail) => [mail.id, caches.get(mail.id)?.data ?? null])), [accounts, caches]);
@@ -275,17 +283,25 @@ function MailAccounts({ accountId }: { accountId: number }) {
       <section className="mail-page-panel mail-page-reader" role="tabpanel" id="mail-page-content" aria-label="메일 내용">
         <button ref={readerBack} type="button" className="pill pill-quiet mail-page-reader-back" onClick={closeReader}>← 목록</button>
         {adding ? <><h2>계정 추가</h2><MailAddForm accountId={accountId} accounts={accounts} onClose={closeReader} /></>
-          : selected ? <MailReader entry={selected} /> : <p className="mail-page-sub">메일을 선택하세요.</p>}
+          : selected ? <MailReader key={selectedId} entry={selected} bodies={bodies} />
+            : <p className="mail-page-sub">메일을 선택하세요.</p>}
       </section>
     </div>
   );
 }
 
-function MailReader({ entry: { account, message } }: { entry: MailEntry }) {
+function MailReader({ entry, bodies }: { entry: MailEntry; bodies: Map<string, MailBody> }) {
+  const { account, message } = entry;
+  const [attempt, setAttempt] = useState(0);
+  const article = useRef<HTMLElement>(null);
   const at = message.date && new Date(message.date);
   const url = message.url || MAIL_WEBMAIL_URLS[account.provider];
+  // Each message (this reader is keyed by it) starts at the top of the reader pane.
+  useLayoutEffect(() => {
+    article.current?.parentElement?.scrollTo(0, 0);
+  }, []);
   return (
-    <article className="mail-page-reader-body">
+    <article ref={article} className="mail-page-reader-body">
       <h2>{message.subject || '(제목 없음)'}</h2>
       <p><strong>{message.from}</strong> {message.fromAddress && message.fromAddress !== message.from &&
         <span className="mail-page-sub">&lt;{message.fromAddress}&gt;</span>}</p>
@@ -295,12 +311,93 @@ function MailReader({ entry: { account, message } }: { entry: MailEntry }) {
           {at.toLocaleString('ko-KR', { dateStyle: 'long', timeStyle: 'short' })}
         </time>}
       </p>
-      <p className="mail-page-reader-preview">{message.preview || '본문 미리보기가 없습니다.'}</p>
       {url && <a className="pill pill-primary" href={url} target="_blank" rel="noopener noreferrer">
         {message.url ? '웹메일에서 열기' : '웹메일 열기'}
       </a>}
-      <p className="mail-page-sub">미리보기는 본문 앞부분만 표시합니다.</p>
+      <MailBodyView key={attempt} entry={entry} bodies={bodies} onRetry={() => setAttempt((n) => n + 1)} />
     </article>
+  );
+}
+
+type BodyState = { body: MailBody } | { error: string } | null;
+
+/** Fetches the opened message's body once it stays selected; the preview stands in until it arrives. */
+function MailBodyView({ entry, bodies, onRetry }: { entry: MailEntry; bodies: Map<string, MailBody>; onRetry: () => void }) {
+  const { account, message } = entry;
+  const key = entryKey(entry);
+  const [state, setState] = useState<BodyState>(() => {
+    const body = bodies.get(key);
+    return body ? { body } : null;
+  });
+  const loaded = state !== null && 'body' in state;
+
+  useEffect(() => {
+    if (loaded) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      fetchMailBody(account, message.id).then((body) => {
+        bodies.delete(key);
+        bodies.set(key, body);
+        for (const old of bodies.keys()) {
+          if (bodies.size <= BODY_CACHE_MAX) break;
+          bodies.delete(old);
+        }
+        if (live) setState({ body });
+      }, (err: unknown) => {
+        if (live) setState({ error: errorMessage(err) });
+      });
+    }, BODY_DELAY_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [loaded, account, message.id, key, bodies]);
+
+  if (state !== null && 'body' in state) {
+    const { contentType, content } = state.body;
+    if (contentType === 'html') return <MailHtmlFrame html={content} />;
+    return <div className="mail-page-reader-text">{content || '본문이 없습니다.'}</div>;
+  }
+  return (
+    <div className="mail-page-reader-pending">
+      {message.preview && <p className="mail-page-reader-preview">{message.preview}</p>}
+      {state === null
+        ? <p className="mail-page-sub" role="status">본문을 불러오는 중…</p>
+        : <p className="mail-page-notice" role="alert">본문을 불러오지 못했습니다. {state.error}
+          {' '}<button type="button" className="pill pill-quiet" onClick={onRetry}>다시 시도</button></p>}
+    </div>
+  );
+}
+
+/**
+ * An HTML body in a sandboxed frame without scripts, forms or top navigation (see lib/mailHtml.ts).
+ * allow-same-origin only lets this page fill and measure the frame; links open as new, unsandboxed tabs.
+ */
+function MailHtmlFrame({ html }: { html: string }) {
+  const observer = useRef<ResizeObserver | null>(null);
+  useEffect(() => () => observer.current?.disconnect(), []);
+
+  // Each load is a fresh shell: fill it, then let the frame grow to its content, so the reader pane is the one scroll container.
+  function fill(event: SyntheticEvent<HTMLIFrameElement>) {
+    const frame = event.currentTarget;
+    const doc = frame.contentDocument;
+    if (!doc) return;
+    fillMailFrame(doc, html);
+    const resize = () => {
+      // A body with height: 100% keeps the root at the frame height; its scrollHeight still grows with the content.
+      const height = Math.max(doc.documentElement.getBoundingClientRect().height, doc.body?.scrollHeight ?? 0);
+      frame.style.height = `${Math.ceil(height)}px`;
+    };
+    observer.current?.disconnect();
+    observer.current = new ResizeObserver(resize);
+    observer.current.observe(doc.documentElement);
+    if (doc.body) observer.current.observe(doc.body);
+    resize();
+  }
+
+  return (
+    <iframe className="mail-page-reader-frame" title="메일 본문" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+      referrerPolicy="no-referrer" srcDoc={MAIL_FRAME_SHELL} onLoad={fill} />
   );
 }
 

@@ -2,12 +2,12 @@
 // The list lives in localStorage (`dashboard:mailAccounts:<accountId>`) and
 // never holds a password. Naver and IMAP app passwords are encrypted with a
 // non-extractable AES-GCM key and kept in IndexedDB `dashboard-mail`; the
-// plaintext exists only right before `POST /api/mail/imap`. Neither the list
-// nor the passwords are removed on logout (docs/data-model.md).
-import { GMAIL_ID_PATTERN } from './api.ts';
+// plaintext exists only right before `POST /api/mail/imap` (or `.../messages/{uid}`).
+// Neither the list nor the passwords are removed on logout (docs/data-model.md).
+import { GMAIL_ID_PATTERN, getGmailMessage, getMicrosoftMessage, postImapMessage } from './api.ts';
 import { removeMailCache } from './cache.ts';
 import { isRecord } from './guards.ts';
-import type { GmailAccount, MailAccount, MailBox, MailMessage, MailProvider } from './model.ts';
+import type { GmailAccount, MailAccount, MailBody, MailBox, MailMessage, MailProvider } from './model.ts';
 import { defineStore, type Store } from './store.ts';
 
 export const MAIL_PROVIDER_NAMES: Record<MailProvider, string> = {
@@ -278,6 +278,15 @@ export async function readMailPassword(id: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/** The full body of one message of this mail account, from the provider that listed it. */
+export async function fetchMailBody(account: MailAccount, messageId: string): Promise<MailBody> {
+  if (account.provider === 'gmail') return getGmailMessage(account.username, messageId);
+  if (account.provider === 'microsoft') return getMicrosoftMessage(messageId);
+  const password = await readMailPassword(account.id);
+  if (password === null) throw new Error(MAIL_PASSWORD_MISSING);
+  return postImapMessage({ host: account.host, username: account.username, password }, messageId);
 }
 
 // ---- IndexedDB secrets ----

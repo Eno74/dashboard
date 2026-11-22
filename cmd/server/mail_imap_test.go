@@ -213,6 +213,28 @@ type fakeImap struct {
 	commands     []string
 	// served lists the "uid part" body sections the fake sent.
 	served []string
+	// replaced overrides fakeImapParts entries.
+	replaced map[string]string
+}
+
+// replacePart serves raw for "uid part" instead of its fakeImapParts entry.
+func (f *fakeImap) replacePart(key, raw string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.replaced == nil {
+		f.replaced = map[string]string{}
+	}
+	f.replaced[key] = raw
+}
+
+func (f *fakeImap) part(key string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if raw, ok := f.replaced[key]; ok {
+		return raw, true
+	}
+	raw, ok := fakeImapParts[key]
+	return raw, ok
 }
 
 func (f *fakeImap) record(cmd string) {
@@ -264,7 +286,7 @@ var fakeImapParts = map[string]string{
 	"15 1": "attached notes",
 }
 
-var fakePeekPattern = regexp.MustCompile(`BODY\.PEEK\[([0-9.]+)\]<0\.4096>`)
+var fakePeekPattern = regexp.MustCompile(`BODY\.PEEK\[([0-9.]+)\]<0\.([0-9]+)>`)
 
 // fakeUIDs expands an IMAP UID set such as "11:13,15".
 func fakeUIDs(set string) []uint32 {
@@ -385,8 +407,10 @@ func (f *fakeImap) serve(conn net.Conn) {
 				continue
 			}
 			part := match[1]
+			size, _ := strconv.Atoi(match[2])
 			for _, uid := range fakeUIDs(set) {
-				if raw, ok := fakeImapParts[fmt.Sprintf("%d %s", uid, part)]; ok {
+				if raw, ok := f.part(fmt.Sprintf("%d %s", uid, part)); ok {
+					raw = raw[:min(len(raw), size)]
 					f.markServed(uid, part)
 					write(fmt.Sprintf("* %d FETCH (UID %d BODY[%s]<0> {%d}\r\n%s)", uid-10, uid, part, len(raw), raw))
 				}
@@ -539,5 +563,71 @@ func TestMailTextDropsFormatCharacters(t *testing.T) {
 	}
 	if m := box.Messages[0]; m.From != "Bank" || m.FromAddress != "a@b.example" || m.Subject != "Hi" {
 		t.Errorf("message = %+v", m)
+	}
+}
+
+func postImapMessage(uid, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/mail/imap/messages/"+uid, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("uid", uid)
+	rec := httptest.NewRecorder()
+	(&server{}).postImapMessage(rec, req, 1)
+	return rec
+}
+
+func TestImapMessageBody(t *testing.T) {
+	fake := startFakeImap(t, "right-pass")
+	// Far longer than a preview: the opened message gets all of it.
+	long := "<p>" + strings.Repeat("긴 본문 ", 2000) + "</p><p>END</p>"
+	fake.replacePart("13 1", long)
+	creds := imapBody(t, "example.com", "user@example.com", "right-pass")
+	for _, tc := range []struct {
+		uid, part string
+		want      MailBody
+	}{
+		{"13", "1", MailBody{ContentType: "html", Content: long}},
+		// multipart/alternative: the HTML part 2 wins over the text/plain part 1
+		{"14", "2", MailBody{ContentType: "html", Content: "<p>HTML loses</p>"}},
+		// base64 EUC-KR text/plain, final quantum cut off
+		{"12", "1", MailBody{ContentType: "text", Content: "안녕 메일"}},
+		// attachments only: no body, and no attachment is fetched
+		{"15", "", MailBody{ContentType: "text", Content: ""}},
+	} {
+		before := len(fake.servedParts())
+		rec := postImapMessage(tc.uid, creds)
+		expect(t, rec, http.StatusOK)
+		var got MailBody
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Errorf("uid %s body = %+v, want %+v", tc.uid, got, tc.want)
+		}
+		served := fake.servedParts()[before:]
+		if want := []string{tc.uid + " " + tc.part}; tc.part == "" && len(served) != 0 || tc.part != "" && !slices.Equal(served, want) {
+			t.Errorf("uid %s served %v", tc.uid, served)
+		}
+	}
+	var examined bool
+	for _, cmd := range fake.recorded() {
+		upper := strings.ToUpper(cmd)
+		switch {
+		case strings.HasPrefix(upper, "SELECT"), strings.Contains(upper, "STORE"), strings.Contains(upper, "BODY["), strings.Contains(upper, "RFC822"):
+			t.Errorf("state-changing command sent: %q", cmd)
+		case strings.HasPrefix(upper, "EXAMINE INBOX"):
+			examined = true
+		case strings.HasPrefix(upper, "UID FETCH ") && !strings.Contains(upper, "BODYSTRUCTURE") && !strings.Contains(upper, "BODY.PEEK[") ||
+			strings.HasPrefix(upper, "FETCH"):
+			t.Errorf("unexpected fetch: %q", cmd)
+		}
+	}
+	if !examined {
+		t.Fatalf("no EXAMINE: %q", fake.recorded())
+	}
+
+	expect(t, postImapMessage("99", creds), http.StatusNotFound)
+	expect(t, postImapMessage("13", imapBody(t, "example.com", "user@example.com", "wrong-pass")), http.StatusForbidden)
+	for _, uid := range []string{"0", "abc", "4294967296", "-1"} {
+		expect(t, postImapMessage(uid, creds), http.StatusBadRequest)
 	}
 }
