@@ -239,12 +239,6 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/stocks/events", s.stocksAuthed(s.getStockEvents))
 	mux.HandleFunc("GET /api/stocks/consensus", s.stocksAuthed(s.getStockConsensus))
 	mux.HandleFunc("GET /api/stocks/market-weather", s.stocksAuthed(s.getMarketWeather))
-	// An account removed from the stocks members can still list and delete the broker keys it saved.
-	mux.HandleFunc("GET /api/stocks/links", s.authed(s.getStockLinks))
-	// Saving a link drops its cache and calls the broker again, so link writes are limited per client.
-	linkLimit := newRateLimiter(20, time.Minute)
-	mux.HandleFunc("PUT /api/stocks/links/{broker}", limited(linkLimit, s.stocksAuthed(s.putStockLink)))
-	mux.HandleFunc("DELETE /api/stocks/links/{broker}", limited(linkLimit, s.authed(s.deleteStockLink)))
 	// public market data (any signed-in account)
 	mux.HandleFunc("GET /api/crypto/tickers", s.authed(getCryptoTickers))
 	mux.HandleFunc("GET /api/economy/indicators", s.authed(getEconomyIndicators))
@@ -286,7 +280,7 @@ func main() {
 		webDir = defaultWebDir
 	}
 	s := &server{db: db, webDir: webDir, auth: auth}
-	s.stocks = newStocksService(db)
+	s.stocks = newStocksService()
 	if s.stocks != nil {
 		s.events = newEventCollector(s)
 		go s.events.run(context.Background())
@@ -297,7 +291,7 @@ func main() {
 		backupDir = filepath.Join(filepath.Dir(path), "backups")
 	}
 	go runDailyBackups(db, backupDir)
-	if s.stocks != nil && s.stocks.toss != nil {
+	if s.stocks != nil && (s.stocks.toss != nil || s.stocks.kis != nil) {
 		go newCandleCollector(s).run(context.Background())
 	}
 	if s.stocks != nil && s.stocks.consensus != nil {

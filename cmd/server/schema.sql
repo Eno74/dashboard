@@ -124,12 +124,11 @@ CREATE TABLE IF NOT EXISTS stock_trades (
 
 CREATE INDEX IF NOT EXISTS stock_trades_account ON stock_trades (account_id, symbol);
 
--- Brokerage credentials an account saved to link its own broker account (stock_links.go), one per broker.
--- Only read endpoints are called with them (balances, filled orders); the server has no order call.
--- New 'kis' rows are refused until a KIS account reader exists (KIS keys can place orders).
--- credentials: AES-256-GCM nonce(12) || ciphertext of JSON {appKey, appSecret, account} under
--- DASHBOARD_BROKER_KEY, AAD 'stock_broker_links:<user_id>:<broker>'. account_hint: last 4 account digits
--- shown on screen ('' for Toss, whose key covers every account).
+-- Brokerage credentials accounts saved to link their own broker account before account linking was
+-- withdrawn. Kept as stored and never read, written or decrypted: the server has no account-linking
+-- route and calls no account endpoint. credentials: AES-256-GCM nonce(12) || ciphertext of JSON
+-- {appKey, appSecret, account}, AAD 'stock_broker_links:<user_id>:<broker>'. account_hint: last 4
+-- account digits ('' for Toss).
 CREATE TABLE IF NOT EXISTS stock_broker_links (
   user_id      INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   broker       TEXT    NOT NULL CHECK (broker IN ('toss', 'kis')),
@@ -140,8 +139,9 @@ CREATE TABLE IF NOT EXISTS stock_broker_links (
 ) STRICT;
 
 -- Daily candles collected after each market close (stock_history.go), shared by every account. kind 'stock': a Toss
--- symbol any stocks account watches or holds; kind 'index': KOSPI or KOSDAQ. date: market-local 'YYYY-MM-DD'.
--- Prices are Toss adjusted prices; a series whose newest stored close stops matching Toss is replaced whole.
+-- symbol any stocks account watches or holds manually; kind 'index': KOSPI or KOSDAQ (Toss), SPX, COMP or DJI (KIS).
+-- date: market-local 'YYYY-MM-DD'. Prices are the upstream's adjusted prices; a series whose newest stored close
+-- stops matching the upstream is replaced whole.
 CREATE TABLE IF NOT EXISTS stock_daily_candles (
   kind   TEXT NOT NULL CHECK (kind IN ('stock', 'index')),
   symbol TEXT NOT NULL,

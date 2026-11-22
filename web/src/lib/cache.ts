@@ -1,4 +1,7 @@
-import { isContestField, isContestTarget, isDorm, isHackathonList, isHackathonSource, isMailBox, isMarketIndexList, isMarketWeather, isSemester, isStockEventList } from './api.ts';
+import {
+  isContestField, isContestTarget, isDorm, isHackathonList, isHackathonSource, isMailBox, isMarketIndexList, isMarketWeather,
+  isPortfolio, isSemester, isStockEventList, isStockTradeList,
+} from './api.ts';
 import { KOREAN_REGIONS } from './hackathons.ts';
 import { isRecord } from './guards.ts';
 import type {
@@ -82,8 +85,9 @@ export const caches = {
   stocksQuotes: defineCache<StockQuote[]>('stocksQuotes'),
   /** Older stored shapes without `history` are dropped. */
   stocksIndices: defineCache<MarketIndex[]>('stocksIndices', isMarketIndexList),
-  stocksPortfolio: defineCache<Portfolio>('stocksPortfolio'),
-  stocksTrades: defineCache<StockTradeList>('stocksTrades'),
+  /** Stored shapes holding broker accounts or fills (before account linking was withdrawn) are dropped. */
+  stocksPortfolio: defineCache<Portfolio>('stocksPortfolio', isPortfolio),
+  stocksTrades: defineCache<StockTradeList>('stocksTrades', isStockTradeList),
   stocksAccounts: defineCache<ManualAccount[]>('stocksAccounts'),
   /** Earnings, dividend and lock-up dates of the watchlist and holdings; malformed stored shapes are dropped. */
   stocksEvents: defineCache<StockEventList>('stocksEvents', isStockEventList),

@@ -53,10 +53,6 @@ import type {
   StockConsensus,
   StockOpinion,
   StockQuote,
-  StockLink,
-  StockLinkBroker,
-  StockLinkInput,
-  StockLinkList,
   StockSearchResult,
   StockTrade,
   StockTradeList,
@@ -477,10 +473,6 @@ export async function getMeals(dorm: Dorm): Promise<DormMenu> {
 export const STOCKS_NOT_ALLOWED = '이 계정에서는 주식 기능을 쓸 수 없습니다.';
 export const STOCKS_NOT_CONFIGURED = '토스증권 Open API가 서버에 설정되지 않았습니다.';
 export const STOCKS_OVERSOLD = '그 날짜의 보유 수량보다 많이 파는 기록이 생깁니다.';
-export const STOCK_LINK_INVALID = '키 형식이 맞지 않습니다. 앞뒤 공백 없이 앱 키와 시크릿을 붙여 넣어 주세요.';
-export const STOCK_LINK_CONFLICT = '이 증권사는 서버 키로 이미 연결되어 있거나, 서버가 쓰는 키입니다.';
-export const STOCK_LINK_NOT_CONFIGURED = '서버에 계좌 연결용 암호화 키가 없어 저장할 수 없습니다.';
-export const STOCK_LINK_UNSUPPORTED = '한국투자증권 키는 주문 권한이 있어, 계좌 조회 기능이 생길 때까지 저장하지 않습니다.';
 
 const STOCK_ERRORS: Readonly<Record<number, string>> = {
   403: STOCKS_NOT_ALLOWED,
@@ -488,20 +480,12 @@ const STOCK_ERRORS: Readonly<Record<number, string>> = {
   409: STOCKS_OVERSOLD,
 };
 
-const STOCK_LINK_ERRORS: Readonly<Record<number, string>> = {
-  400: STOCK_LINK_INVALID,
-  403: STOCKS_NOT_ALLOWED,
-  409: STOCK_LINK_CONFLICT,
-  501: STOCK_LINK_UNSUPPORTED,
-  503: STOCK_LINK_NOT_CONFIGURED,
-};
-
 /** request() with the stock-specific statuses turned into fixed messages; the body is never read. */
-async function stocksRequest(path: string, init: RequestInit, errors = STOCK_ERRORS): Promise<Response> {
+async function stocksRequest(path: string, init: RequestInit): Promise<Response> {
   try {
     return await request(`/api/stocks${path}`, init);
   } catch (error) {
-    const message = error instanceof ServerError ? errors[error.status] : undefined;
+    const message = error instanceof ServerError ? STOCK_ERRORS[error.status] : undefined;
     if (message !== undefined) throw new Error(message);
     throw error;
   }
@@ -527,8 +511,8 @@ function isCurrency(value: unknown): value is 'KRW' | 'USD' {
   return value === 'KRW' || value === 'USD';
 }
 
-function isBroker(value: unknown): value is 'toss' | 'kis' | 'manual' {
-  return value === 'toss' || value === 'kis' || value === 'manual';
+function isBroker(value: unknown): value is 'manual' {
+  return value === 'manual';
 }
 
 function isSide(value: unknown): value is 'buy' | 'sell' {
@@ -575,13 +559,12 @@ function isStockHolding(v: unknown): v is StockHolding {
 
 function isPortfolioAccount(v: unknown): v is PortfolioAccount {
   return isRecord(v) && typeof v.id === 'string' && isBroker(v.broker) && typeof v.name === 'string' &&
-    Array.isArray(v.holdings) && v.holdings.every(isStockHolding) &&
-    (v.error === null || v.error === 'upstream' || v.error === 'pending');
+    Array.isArray(v.holdings) && v.holdings.every(isStockHolding);
 }
 
-function isStockLink(v: unknown): v is StockLink {
-  return isRecord(v) && (v.broker === 'toss' || v.broker === 'kis') && (v.source === 'server' || v.source === 'user') &&
-    isStrOrNull(v.accountHint) && isStrOrNull(v.updatedAt);
+/** Also rejects cached portfolios from before account linking was withdrawn that hold broker accounts. */
+export function isPortfolio(v: unknown): v is Portfolio {
+  return isRecord(v) && isNumOrNull(v.usdKrw) && Array.isArray(v.accounts) && v.accounts.every(isPortfolioAccount);
 }
 
 function isStockTrade(v: unknown): v is StockTrade {
@@ -672,25 +655,24 @@ export async function getMarketIndices(): Promise<MarketIndex[]> {
 
 export async function getPortfolio(): Promise<Portfolio> {
   const body = await readStocks('/portfolio');
-  if (!isRecord(body) || !isRecord(body.brokers) || typeof body.brokers.toss !== 'boolean' ||
-    typeof body.brokers.kis !== 'boolean' || !isNumOrNull(body.usdKrw) ||
-    !Array.isArray(body.accounts) || !body.accounts.every(isPortfolioAccount)) throw new Error(BAD_SHAPE);
+  if (!isPortfolio(body)) throw new Error(BAD_SHAPE);
   return {
-    brokers: { toss: body.brokers.toss, kis: body.brokers.kis },
     usdKrw: body.usdKrw,
-    accounts: body.accounts.map(({ id, broker, name, holdings, error }) =>
-      ({ id, broker, name, holdings: holdings.map(toHolding), error })),
+    accounts: body.accounts.map(({ id, broker, name, holdings }) => ({ id, broker, name, holdings: holdings.map(toHolding) })),
   };
+}
+
+/** Also rejects cached trade lists from before account linking was withdrawn that hold broker fills. */
+export function isStockTradeList(v: unknown): v is StockTradeList {
+  return isRecord(v) && Array.isArray(v.trades) && v.trades.every(isStockTrade);
 }
 
 export async function getStockTrades(): Promise<StockTradeList> {
   const body = await readStocks('/trades');
-  if (!isRecord(body) || !Array.isArray(body.trades) || !body.trades.every(isStockTrade) ||
-    !isStringArray(body.failed)) throw new Error(BAD_SHAPE);
+  if (!isStockTradeList(body)) throw new Error(BAD_SHAPE);
   return {
     trades: body.trades.map(({ id, accountId, broker, date, symbol, name, side, quantity, price, amount, fee, currency }) =>
       ({ id, accountId, broker, date, symbol, name, side, quantity, price, amount, fee, currency })),
-    failed: [...body.failed],
   };
 }
 
@@ -838,30 +820,6 @@ export async function renameStockAccount(id: number, name: string): Promise<Manu
 
 export async function deleteStockAccount(id: number): Promise<void> {
   await stocksRequest(`/accounts/${encodeURIComponent(String(id))}`, { method: 'DELETE' });
-}
-
-/** GET /api/stocks/links: which brokers this account has linked; never any key. */
-export async function getStockLinks(): Promise<StockLinkList> {
-  const body = await readStocks('/links');
-  if (!isRecord(body) || typeof body.storable !== 'boolean' || !Array.isArray(body.links) || !body.links.every(isStockLink)) {
-    throw new Error(BAD_SHAPE);
-  }
-  return {
-    storable: body.storable,
-    links: body.links.map(({ broker, source, accountHint, updatedAt }) => ({ broker, source, accountHint, updatedAt })),
-  };
-}
-
-/** PUT /api/stocks/links/{broker}: the key travels only in this request body; the server stores it encrypted. */
-export async function putStockLink(broker: StockLinkBroker, { appKey, appSecret, account }: StockLinkInput): Promise<void> {
-  await stocksRequest(`/links/${broker}`, {
-    method: 'PUT', headers: JSON_BODY_HEADERS, body: JSON.stringify({ appKey, appSecret, account }),
-  }, STOCK_LINK_ERRORS);
-}
-
-/** DELETE /api/stocks/links/{broker} removes this account's saved key. */
-export async function deleteStockLink(broker: StockLinkBroker): Promise<void> {
-  await stocksRequest(`/links/${broker}`, { method: 'DELETE' }, STOCK_LINK_ERRORS);
 }
 
 export async function createManualTrade(input: ManualTradeInput): Promise<ManualTrade> {

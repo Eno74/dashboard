@@ -5,7 +5,6 @@ import {
   ServerError, setUnauthorizedHandler, updateTodo,
   getMicrosoftMailBox,
   createManualTrade, getStockQuotes, STOCKS_NOT_ALLOWED, STOCKS_NOT_CONFIGURED, STOCKS_OVERSOLD,
-  getPortfolio, putStockLink, STOCK_LINK_CONFLICT, STOCK_LINK_NOT_CONFIGURED, STOCK_LINK_UNSUPPORTED,
 } from './api.ts';
 
 afterEach(() => {
@@ -260,16 +259,5 @@ describe('stocks API', () => {
     await expect(createManualTrade({
       accountId: 1, date: '2026-11-04', symbol: '005930', side: 'sell', quantity: 16, price: 300, fee: 0,
     })).rejects.toThrow(STOCKS_OVERSOLD);
-  });
-
-  it('keeps a saved but not yet read broker account', async () => {
-    const kis = { id: 'kis', broker: 'kis', name: '한국투자증권 ··4321', holdings: [], error: 'pending' };
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ brokers: { toss: false, kis: true }, usdKrw: null, accounts: [kis] })));
-    expect((await getPortfolio()).accounts).toEqual([kis]);
-  });
-
-  it.each([[409, STOCK_LINK_CONFLICT], [501, STOCK_LINK_UNSUPPORTED], [503, STOCK_LINK_NOT_CONFIGURED]])('maps a link save %i to its own message', async (status, message) => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('private', { status })));
-    await expect(putStockLink('toss', { appKey: 'k', appSecret: 's', account: '' })).rejects.toThrow(message);
   });
 });
