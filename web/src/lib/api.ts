@@ -776,7 +776,8 @@ function toConsensusChange(v: unknown): ConsensusChange | null {
 export async function getStockConsensus(symbol: string): Promise<StockConsensus> {
   const body = await readStocks(`/consensus?symbol=${encodeURIComponent(symbol)}`);
   if (!isRecord(body) || typeof body.symbol !== 'string' || !isCurrency(body.currency) ||
-    typeof body.configured !== 'boolean' || !(body.latest === null || isConsensusSnapshot(body.latest)) ||
+    typeof body.configured !== 'boolean' || typeof body.covered !== 'boolean' ||
+    !(body.latest === null || isConsensusSnapshot(body.latest)) ||
     !Array.isArray(body.epsHistory) || !Array.isArray(body.changes)) throw new Error(BAD_SHAPE);
   const epsHistory = body.epsHistory.map((p: unknown) =>
     isRecord(p) && typeof p.date === 'string' && isNum(p.value) ? { date: p.date, value: p.value } : null);
@@ -787,6 +788,7 @@ export async function getStockConsensus(symbol: string): Promise<StockConsensus>
     symbol: body.symbol,
     currency: body.currency,
     configured: body.configured,
+    covered: body.covered,
     latest: latest === null ? null : {
       date: latest.date,
       source: latest.source,
