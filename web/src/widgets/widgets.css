@@ -278,11 +278,6 @@
   text-align: right;
 }
 
-.stocks-widget-empty {
-  margin: 0;
-  color: #a7b4cc;
-}
-
 /* ---- crypto (Upbit) and economy (ECOS) ---- */
 
 .crypto-widget,
@@ -340,8 +335,7 @@
 
 .crypto-widget-rate { text-align: right; }
 
-.economy-widget-period,
-.economy-widget-empty {
+.economy-widget-period {
   margin: 0;
   color: #a7b4cc;
   font-size: 0.75rem;
@@ -1233,10 +1227,6 @@
   padding: 0;
   list-style: none;
 }
-.meal-empty {
-  margin: 0;
-  opacity: 0.6;
-}
 
 /* ---- todo widget ---- */
 .todos-widget-form {
@@ -1253,8 +1243,7 @@
 
 .todos-widget-form button { flex: none; }
 
-.todos-widget-count,
-.todos-widget-empty {
+.todos-widget-count {
   margin: 0 0 0.35rem;
   color: #a7a4bd;
   font-size: 0.85rem;
@@ -1362,7 +1351,6 @@
 /* Newest mail across every listed mailbox; the full inbox opens through the header control. */
 .mail-widget { display: flex; flex-direction: column; gap: .5rem; height: 100%; min-height: 0; }
 .mail-widget p { margin: 0; }
-.mail-widget-note { color: #a7b4cc; font-size: .75rem; }
 .mail-widget-empty { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; }
 .mail-widget-bar { display: flex; align-items: center; gap: .15rem; min-width: 0; }
 .mail-widget-step {

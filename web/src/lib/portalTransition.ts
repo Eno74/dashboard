@@ -343,7 +343,7 @@ function paceSky(ms: number, easing: string): void {
 
 /**
  * The page opened by a dive comes in from in front of the camera and settles into place.
- * `panels` selects the page's top-level blocks that fly in, e.g. '.stocks-panel'.
+ * `panels` selects the page's top-level blocks that fly in: '.card' (DivePage).
  */
 export function useDiveArrival(root: RefObject<HTMLElement | null>, panels: string): void {
   useLayoutEffect(() => {

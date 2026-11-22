@@ -1,5 +1,7 @@
-import { Fragment, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
+import { DivePage } from '../layout/DivePage.tsx';
+import { PageLayout } from '../layout/PageLayout.tsx';
 import { CALENDAR_NOT_CONNECTED, createCalendarEvent, LOGIN_PATH, putContestMark } from '../lib/api.ts';
 import { caches, contestsSeenAt, settings, updateSettings } from '../lib/cache.ts';
 import {
@@ -9,15 +11,14 @@ import {
   sortHackathons, sourcesOf, targetsText,
 } from '../lib/hackathons.ts';
 import type { ContestMark, ContestMarkStatus, Hackathon, HackathonFilter } from '../lib/model.ts';
-import { surfaceToDashboard, useDiveArrival } from '../lib/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useCached, useStore } from '../lib/useCached.ts';
 import { useNow } from '../lib/useNow.ts';
 import { CacheStatus, formatTime, RefreshButton } from '../widgets/CacheStatus.tsx';
+import { Card, CardState } from '../widgets/Card.tsx';
 import { errorMessage } from '../widgets/SaveStatus.tsx';
 
-const PANELS = '.hackathons-panel';
 const NO_ITEMS: Hackathon[] = [];
 const NO_MARKS: ContestMark[] = [];
 const CARDS_PER_PAGE = 48;
@@ -30,7 +31,22 @@ const VIEW_NAMES: readonly (readonly [ContestView, string])[] = [['all', '전체
 
 export function HackathonsPage() {
   const { session, account } = useActiveAccount();
-  const root = useRef<HTMLElement>(null);
+
+  // "New" contests are the ones first seen after the previous visit to this page on this device.
+  useEffect(() => {
+    contestsSeenAt.set(Date.now());
+    return () => { contestsSeenAt.set(Date.now()); };
+  }, []);
+
+  return (
+    <DivePage className="hackathons" bar={<h1>공모전</h1>}>
+      {account === null ? <LoginPanel session={session} /> : <HackathonsBoard />}
+    </DivePage>
+  );
+}
+
+/** Filters, status and contest cards; placement in layoutConfig.ts. */
+export function HackathonsBoard() {
   const cached = useCached(caches.hackathons);
   const { hackathonFilter: filter } = useStore(settings);
   const [search, setSearch] = useState('');
@@ -64,32 +80,6 @@ export function HackathonsPage() {
     void requestRefresh('contestMarks');
     return stop;
   }, []);
-
-  useEffect(() => {
-    contestsSeenAt.set(Date.now());
-    return () => { contestsSeenAt.set(Date.now()); };
-  }, []);
-
-  // Restore the top before the arrival measures this page's panels.
-  useLayoutEffect(() => { window.scrollTo(0, 0); }, []);
-  useDiveArrival(root, PANELS);
-  const leaving = useRef<AbortController | null>(null);
-  useEffect(() => () => leaving.current?.abort(), []);
-
-  function back() {
-    if (leaving.current || !root.current) return;
-    const controller = new AbortController();
-    leaving.current = controller;
-    void surfaceToDashboard(root.current, PANELS, controller.signal).finally(() => {
-      if (leaving.current === controller) leaving.current = null;
-    });
-  }
-
-  function onBarDoubleClick(event: MouseEvent<HTMLElement>) {
-    if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea, label')) return;
-    back();
-  }
-
   function changeFilter(change: Partial<HackathonFilter>) {
     setSaveFailed(!updateSettings({ hackathonFilter: { ...filter, ...change } }));
   }
@@ -172,23 +162,11 @@ export function HackathonsPage() {
   }), sort);
 
   return (
-    <main className="hackathons" ref={root}>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: double-click is a mouse shortcut for the back button */}
-      <header className="hackathons-bar hackathons-panel" onDoubleClick={onBarDoubleClick}>
-        <h1>공모전</h1>
-        <button type="button" className="pill pill-quiet hackathons-bar-exit" aria-label="대시보드로 돌아가기"
-          title="대시보드로 돌아가기" onClick={back}>
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m21 3-7 7m0-7v7h7M3 21l7-7m-7 0h7v7" />
-          </svg>
-        </button>
-      </header>
-      {account === null ? (
-        <div className="hackathons-panel hackathons-login"><LoginPanel session={session} /></div>
-      ) : (
-        <>
-          <section className="hackathons-panel hackathons-filters" aria-label="공모전 필터">
+    <PageLayout
+      page="hackathons"
+      cards={{
+        filters: (
+          <Card className="hackathons-filters" aria-label="공모전 필터">
             <fieldset>
               <legend>분야</legend>
               <div className="hackathons-chips">
@@ -262,8 +240,10 @@ export function HackathonsPage() {
               </label>
             </div>
             {saveFailed && <p className="cache-error" role="status">이 브라우저에 필터를 저장하지 못했습니다. 현재 화면에는 적용되었습니다.</p>}
-          </section>
-          <section className="hackathons-panel hackathons-status" aria-label="조회 상태">
+          </Card>
+        ),
+        status: (
+          <Card aria-label="조회 상태">
             <div className="hackathons-status-row">
               <strong>{items.length}개</strong>
               <fieldset className="hackathons-chips hackathons-view">
@@ -291,72 +271,76 @@ export function HackathonsPage() {
               <p className="hackathons-notice" role="status">{cached.data?.failed.map((source) => HACKATHON_SOURCE_NAMES[source]).join(' · ')} 갱신 실패 — 이전에 가져온 자료가 있으면 표시합니다.</p>
             )}
             <p className="hackathons-sub">참가 자격과 정확한 마감 시각은 주최 측 안내를 확인하세요. 시각이 없는 날짜는 서울 기준입니다.</p>
-            {cached.data === null && cached.error === null && <p>아직 자료를 가져오지 않았습니다.</p>}
-            {cached.data !== null && items.length === 0 && <p>필터에 맞는 공모전이 없습니다</p>}
-          </section>
-          <div className="hackathons-cards">
-            {items.slice(0, limit).map((item) => {
-              const status = statuses.get(item.id) ?? null;
-              const targets = targetsText(item.targets);
-              const input = contestCalendarInput(item);
-              const inCalendar = calendar.data?.some((event) => event.allDay && event.title === input.title && event.start === input.start) ?? false;
-              const adding = calendarState[item.id];
-              const calendarError = adding !== undefined && adding !== 'adding' && adding !== 'added' ? adding : null;
-              return (
-                <article className="hackathons-panel hackathons-card" key={item.id}>
-                  <div className="hackathons-card-top">
-                    <span className="hackathons-source">{HACKATHON_SOURCE_NAMES[item.source]}
-                      {item.others.map((other) => (
-                        <Fragment key={other.id}>
-                          {' · '}<a href={other.url} target="_blank" rel="noopener noreferrer">{HACKATHON_SOURCE_NAMES[other.source]}</a>
-                        </Fragment>
+            {cached.data === null && cached.error === null && <CardState kind="empty">아직 자료를 가져오지 않았습니다.</CardState>}
+            {cached.data !== null && items.length === 0 && <CardState kind="empty">필터에 맞는 공모전이 없습니다</CardState>}
+          </Card>
+        ),
+        contests: (
+          <>
+            <div className="hackathons-cards">
+              {items.slice(0, limit).map((item) => {
+                const status = statuses.get(item.id) ?? null;
+                const targets = targetsText(item.targets);
+                const input = contestCalendarInput(item);
+                const inCalendar = calendar.data?.some((event) => event.allDay && event.title === input.title && event.start === input.start) ?? false;
+                const adding = calendarState[item.id];
+                const calendarError = adding !== undefined && adding !== 'adding' && adding !== 'added' ? adding : null;
+                return (
+                  <article className="card hackathons-card" key={item.id}>
+                    <div className="hackathons-card-top">
+                      <span className="hackathons-source">{HACKATHON_SOURCE_NAMES[item.source]}
+                        {item.others.map((other) => (
+                          <Fragment key={other.id}>
+                            {' · '}<a href={other.url} target="_blank" rel="noopener noreferrer">{HACKATHON_SOURCE_NAMES[other.source]}</a>
+                          </Fragment>
+                        ))}
+                        <span className="hackathons-fields"> · {item.fields.map((f) => CONTEST_FIELD_NAMES[f]).join(' · ')}</span></span>
+                      {fresh.has(item.id) && <span className="hackathons-badge">새 공고</span>}
+                      {item.previousEnd !== null && <span className="hackathons-badge">마감 변경</span>}
+                      <span className="hackathons-deadline">{hackathonDeadlineLabel(item, now)}</span>
+                    </div>
+                    <h2><a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a></h2>
+                    {item.host && <p className="hackathons-host">주최 {item.host}</p>}
+                    {targets && <p className="hackathons-sub">대상 {targets}</p>}
+                    <p className="hackathons-location">{[...(item.online ? ['온라인'] : []), ...item.places.map((p) => p.label)].join(' · ') || '장소 미정'}</p>
+                    <p className="hackathons-sub">{item.free === true ? '무료' : item.free === false ? '유료' : '참가비 미확인'}</p>
+                    {item.tags.length > 0 && <ul className="hackathons-tags">{[...new Set(item.tags)].map((tag) => <li key={tag}>{tag}</li>)}</ul>}
+                    {item.prize && <p className="hackathons-prize">상금 · 혜택 {item.prize}</p>}
+                    <p className="hackathons-period"><span>{HACKATHON_PERIOD_NAMES[item.periodKind]}</span> {hackathonPeriodText(item)}</p>
+                    {/* A one-day period prints just that date, in the same format. */}
+                    {item.previousEnd !== null && (
+                      <p className="hackathons-sub">이전 마감 {hackathonPeriodText({ ...item, start: item.previousEnd, end: item.previousEnd })}</p>
+                    )}
+                    <div className="hackathons-card-actions">
+                      {MARK_NAMES.map(([key, name]) => (
+                        <button key={key} type="button" className="hackathons-chip" aria-pressed={status === key}
+                          onClick={() => void setMark(item, status === key ? null : key)}>
+                          {name}
+                        </button>
                       ))}
-                      <span className="hackathons-fields"> · {item.fields.map((f) => CONTEST_FIELD_NAMES[f]).join(' · ')}</span></span>
-                    {fresh.has(item.id) && <span className="hackathons-badge">새 공고</span>}
-                    {item.previousEnd !== null && <span className="hackathons-badge">마감 변경</span>}
-                    <span className="hackathons-deadline">{hackathonDeadlineLabel(item, now)}</span>
-                  </div>
-                  <h2><a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a></h2>
-                  {item.host && <p className="hackathons-host">주최 {item.host}</p>}
-                  {targets && <p className="hackathons-sub">대상 {targets}</p>}
-                  <p className="hackathons-location">{[...(item.online ? ['온라인'] : []), ...item.places.map((p) => p.label)].join(' · ') || '장소 미정'}</p>
-                  <p className="hackathons-sub">{item.free === true ? '무료' : item.free === false ? '유료' : '참가비 미확인'}</p>
-                  {item.tags.length > 0 && <ul className="hackathons-tags">{[...new Set(item.tags)].map((tag) => <li key={tag}>{tag}</li>)}</ul>}
-                  {item.prize && <p className="hackathons-prize">상금 · 혜택 {item.prize}</p>}
-                  <p className="hackathons-period"><span>{HACKATHON_PERIOD_NAMES[item.periodKind]}</span> {hackathonPeriodText(item)}</p>
-                  {/* A one-day period prints just that date, in the same format. */}
-                  {item.previousEnd !== null && (
-                    <p className="hackathons-sub">이전 마감 {hackathonPeriodText({ ...item, start: item.previousEnd, end: item.previousEnd })}</p>
-                  )}
-                  <div className="hackathons-card-actions">
-                    {MARK_NAMES.map(([key, name]) => (
-                      <button key={key} type="button" className="hackathons-chip" aria-pressed={status === key}
-                        onClick={() => void setMark(item, status === key ? null : key)}>
-                        {name}
+                      <button type="button" className="pill pill-quiet" disabled={inCalendar || adding === 'adding' || adding === 'added'}
+                        onClick={() => void addToCalendar(item)}>
+                        {adding === 'adding' ? '추가하는 중…' : inCalendar || adding === 'added' ? '캘린더에 있음' : '캘린더에 추가'}
                       </button>
-                    ))}
-                    <button type="button" className="pill pill-quiet" disabled={inCalendar || adding === 'adding' || adding === 'added'}
-                      onClick={() => void addToCalendar(item)}>
-                      {adding === 'adding' ? '추가하는 중…' : inCalendar || adding === 'added' ? '캘린더에 있음' : '캘린더에 추가'}
-                    </button>
-                  </div>
-                  {calendarError !== null && (
-                    <p className="cache-error" role="status">{calendarError}
-                      {calendarError === CALENDAR_NOT_CONNECTED && <> <a href={LOGIN_PATH}>Google 캘린더 연결</a></>}
-                    </p>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-          {items.length > limit && (
-            <button type="button" className="pill pill-quiet hackathons-more"
-              onClick={() => setMore({ key: listKey, limit: limit + CARDS_PER_PAGE })}>
-              더 보기 ({items.length - limit}개 남음)
-            </button>
-          )}
-        </>
-      )}
-    </main>
+                    </div>
+                    {calendarError !== null && (
+                      <p className="cache-error" role="status">{calendarError}
+                        {calendarError === CALENDAR_NOT_CONNECTED && <> <a href={LOGIN_PATH}>Google 캘린더 연결</a></>}
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+            {items.length > limit && (
+              <button type="button" className="pill pill-quiet hackathons-more"
+                onClick={() => setMore({ key: listKey, limit: limit + CARDS_PER_PAGE })}>
+                더 보기 ({items.length - limit}개 남음)
+              </button>
+            )}
+          </>
+        ),
+      }}
+    />
   );
 }

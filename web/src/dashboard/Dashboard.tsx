@@ -1,20 +1,20 @@
-import { type CSSProperties, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { type LayoutItem, ResponsiveGridLayout, useContainerWidth, verticalCompactor } from 'react-grid-layout';
 import { calcGridColWidth, calcGridItemWHPx } from 'react-grid-layout/core';
-import { BREAKPOINTS, breakpointFor, COLS } from '../lib/layout.ts';
-import type { WidgetInstance } from '../lib/model.ts';
+import { BREAKPOINTS, breakpointFor, COLS, GRID_GAP, GRID_ROW_HEIGHT } from '../lib/layout.ts';
 import { useDashboardSurface, useWidgetEntrance } from '../lib/portalTransition.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { findWidget, widgetDefinitions } from '../widgets/registry.ts';
-import { WidgetBoundary } from '../widgets/WidgetBoundary.tsx';
 import { SearchBox } from '../start/SearchBox.tsx';
 import { useDashboardLayout } from './useDashboardLayout.ts';
 import { AccountMenu } from './AccountMenu.tsx';
 import { LoginPanel } from './LoginPanel.tsx';
+import { WidgetFrame } from './WidgetFrame.tsx';
 import { Toast } from '../widgets/SaveStatus.tsx';
 
-const ROW_HEIGHT = 48;
-const MARGIN = [12, 12] as const;
+const MARGIN = [GRID_GAP, GRID_GAP] as const;
+/** The page shell already pads the grid. */
+const CONTAINER_PADDING = [0, 0] as const;
 
 // Dashboard view, opened from the start screen.
 export function Dashboard() {
@@ -57,10 +57,10 @@ export function Dashboard() {
   };
   const colWidth = calcGridColWidth({
     margin: MARGIN,
-    containerPadding: MARGIN,
+    containerPadding: CONTAINER_PADDING,
     containerWidth: width,
     cols: COLS[breakpoint],
-    rowHeight: ROW_HEIGHT,
+    rowHeight: GRID_ROW_HEIGHT,
     maxRows: Number.POSITIVE_INFINITY,
   });
   const { layout } = dashboard;
@@ -97,7 +97,7 @@ export function Dashboard() {
   // The grid container stays mounted so its width is measured from the first render.
 
   return (
-    <main className="dashboard">
+    <main className="page dashboard">
       <header className="dashboard-bar">
         {account !== null && (
           <button
@@ -162,8 +162,9 @@ export function Dashboard() {
             breakpoints={BREAKPOINTS}
             cols={COLS}
             layouts={gridLayouts}
-            rowHeight={ROW_HEIGHT}
+            rowHeight={GRID_ROW_HEIGHT}
             margin={MARGIN}
+            containerPadding={CONTAINER_PADDING}
             dragConfig={{ enabled: editing, handle: '.widget-handle' }}
             resizeConfig={{ enabled: editing, handles: ['nw', 'ne', 'sw', 'se', 's', 'e', 'w'] }}
             onDragStop={(items) => dashboard.setPositions(breakpoint, items)}
@@ -183,7 +184,7 @@ export function Dashboard() {
                     resized?.i === widget.id
                       ? {
                           width: calcGridItemWHPx(resized.w, colWidth, MARGIN[0]),
-                          height: calcGridItemWHPx(resized.h, ROW_HEIGHT, MARGIN[1]),
+                          height: calcGridItemWHPx(resized.h, GRID_ROW_HEIGHT, MARGIN[1]),
                           position: 'absolute',
                           ...(resized.fromTop ? { bottom: 0 } : { top: 0 }),
                           ...(resized.fromLeft ? { right: 0 } : { left: 0 }),
@@ -199,46 +200,5 @@ export function Dashboard() {
         )}
       </div>
     </main>
-  );
-}
-
-interface FrameProps {
-  widget: WidgetInstance;
-  editing: boolean;
-  /** Pixel size to draw at instead of filling the grid item (during a resize). */
-  size: CSSProperties | undefined;
-  onRemove: () => void;
-  onConfigChange: (config: Record<string, unknown>) => void;
-}
-
-function WidgetFrame({ widget, editing, size, onRemove, onConfigChange }: FrameProps) {
-  const definition = findWidget(widget.type);
-  const Content = definition?.component;
-  const title = definition?.title ?? widget.type;
-  const [headerActionsTarget, setHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
-
-  return (
-    <article className="widget-frame" data-type={widget.type} style={size} aria-label={title}>
-      <header className="widget-head">
-        <h2 className={editing ? 'widget-handle' : undefined}>{title}</h2>
-        <div className="widget-header-actions" ref={setHeaderActionsTarget} />
-        {editing && (
-          <button type="button" className="pill pill-danger" onClick={onRemove}>
-            삭제
-          </button>
-        )}
-      </header>
-      <div className="widget-body">
-        {Content === undefined ? (
-          <p role="status">
-            지원되지 않는 위젯 종류(‘{widget.type}’)입니다. 저장된 배치에는 그대로 남아 있으며, 삭제할 수 있습니다.
-          </p>
-        ) : (
-          <WidgetBoundary title={title}>
-            <Content instance={widget} onConfigChange={onConfigChange} headerActionsTarget={headerActionsTarget} />
-          </WidgetBoundary>
-        )}
-      </div>
-    </article>
   );
 }

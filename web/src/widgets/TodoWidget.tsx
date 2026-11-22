@@ -5,6 +5,7 @@ import type { Todo } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus } from './CacheStatus.tsx';
+import { CardState } from './Card.tsx';
 import { errorMessage, SaveMessage, type SaveState, Toast } from './SaveStatus.tsx';
 
 /** Id of an item shown before the server assigned one; never sent to the server. */
@@ -104,11 +105,11 @@ export function TodoWidget() {
       </form>
       <CacheStatus cached={cached} label="할 일" />
       {pending === null && cached.data === null && cached.error === null && (
-        <p className="todos-widget-empty">아직 할 일을 가져오지 않았습니다.</p>
+        <CardState kind="empty">아직 할 일을 가져오지 않았습니다.</CardState>
       )}
       {(pending !== null || cached.data !== null) &&
         (todos.length === 0 ? (
-          <p className="todos-widget-empty">할 일이 없습니다.</p>
+          <CardState kind="empty">할 일이 없습니다.</CardState>
         ) : (
           <>
             <p className="todos-widget-count">남은 일 {open.length}개</p>

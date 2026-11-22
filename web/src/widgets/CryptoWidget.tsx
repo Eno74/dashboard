@@ -5,6 +5,7 @@ import { cryptoMarketsOf, formatCryptoPrice, parseCryptoMarkets } from '../lib/m
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus } from './CacheStatus.tsx';
+import { CardState } from './Card.tsx';
 import { StockChange } from './StockChange.tsx';
 import type { WidgetProps } from './types.ts';
 
@@ -67,7 +68,7 @@ export function CryptoWidget({ instance, onConfigChange, headerActionsTarget }: 
         </form>
       )}
       <CacheStatus cached={cached} label="업비트 시세" />
-      {cached.data === null && cached.error === null && <p>아직 자료를 가져오지 않았습니다.</p>}
+      {cached.data === null && cached.error === null && <CardState kind="empty">아직 자료를 가져오지 않았습니다.</CardState>}
       {cached.data !== null && (
         <ul className="crypto-widget-list">
           {markets.map((market) => {

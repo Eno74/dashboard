@@ -8,8 +8,9 @@
   - `todo.go`: SQLite 기반 할 일 CRUD.
   - `schema.sql`: embed해 적용하는 SQLite 스키마.
 - `web/`: Vite + React + TypeScript 홈페이지 (npm, Node 22.12 이상).
-  - `src/start/`: 시작화면, `src/dashboard/`: 대시보드, `src/widgets/`: 위젯, `src/styles/shared.css`: 시작화면과 대시보드가 같이 쓰는 하늘·검색·전환 연출.
-  - CSS 소유권: `src/style.css` 전역 기본, `start/start.css` 시작화면, `dashboard/dashboard.css` 대시보드 프레임·공통 알약(`.pill`, `.pill-primary`, `.pill-quiet`, `.pill-danger`), `widgets/widgets.css` 위젯 내부. 같은 선택자를 두 파일에서 덮어쓰지 않는다.
+  - `src/start/`: 시작화면, `src/dashboard/`: 대시보드, `src/widgets/`: 위젯과 공통 카드(`Card.tsx`), `src/layout/`: 설정대로 카드를 놓는 `PageLayout`, 위젯에서 들어가는 화면의 틀 `DivePage`, 배치 미리보기(`#/layout`), `src/styles/shared.css`: 시작화면과 대시보드가 같이 쓰는 하늘·검색·전환 연출.
+  - `src/lib/layoutConfig.ts`: 화면마다 어떤 카드가 어디에 어떤 크기로 놓이는지 정하는 단일 설정. 배치만 바꿀 때는 이 파일만 고친다(README '배치와 위젯 자리').
+  - CSS 소유권: `src/style.css` 전역 기본, `styles/layout.css` 간격 단계·카드 토큰·페이지 틀·페이지 격자·카드 뼈대(`.page`, `.page-bar`, `.layout-*`, `.card*`), `start/start.css` 시작화면, `dashboard/dashboard.css` 대시보드 막대·격자 항목·공통 알약(`.pill`, `.pill-primary`, `.pill-quiet`, `.pill-danger`), `widgets/widgets.css` 위젯 내부. 같은 선택자를 두 파일에서 덮어쓰지 않는다.
   - `src/lib/model.ts`: 데이터 모델 타입, `src/lib/cache.ts`: 브라우저 캐시와 설정, `src/lib/usePointerDrag.ts`: 끌기 포인터 수명주기(재정렬·크기 조절 로직은 각 위젯에 둔다).
   - `public/sw.js`: 오프라인 정적 앱 캐시. 서버 API는 캐시하지 않는다.
 - `.env.example`: 서버 환경변수 목록. 실제 값은 ser8에만 둔다.
@@ -39,14 +40,14 @@
 | 서버 리소스 | `task` | `cmd/server/<resource>.go`와 테스트, `main.go` 라우트 줄 |
 | 서버 공통 (DB 초기화, 정적 제공, origin 검사) | `task` 1개 | `cmd/server/main.go`, `static.go`, `origin.go`와 테스트 |
 | 웹 연동 | `task` (연동마다 하나) | `web/src/sources/<연동>/` |
-| 위젯 | `task` | `web/src/widgets/<Name>Widget.tsx`와 전용 컴포넌트, `registry.ts` 등록 줄 |
+| 위젯 | `task` | `web/src/widgets/<Name>Widget.tsx`와 전용 컴포넌트, `registry.ts` 등록 줄, `lib/layoutConfig.ts` 자리 줄 |
 | 시작화면·대시보드 배치 | `task` (화면마다 하나) | `web/src/start/`, `web/src/dashboard/` |
 | 갱신 조정·오프라인 캐시 | `task` | `web/src/bootstrap.ts`, `web/src/registerServiceWorker.ts`, `web/public/sw.js` |
 | 내용이 정해진 기계적 수정 (이름 변경, 문서 동기화) | `sonic` | 지시한 파일 |
 | 여러 작업을 통합한 뒤 검토 | `reviewer` | 바뀐 파일 |
 | 보안 검토 | `security-reviewer` | 비밀값·환경변수, 캘린더 OAuth, `origin.go`, `static.go`, `web/public/sw.js`, 학교 세션, 바인드 주소를 바꾼 경우 |
 
-- 파일이 겹치는 작업은 동시에 돌리지 않는다. 등록 지점(`cmd/server/main.go` 라우트, `web/src/widgets/registry.ts`, `web/src/lib/api.ts`·`cache.ts`, `web/src/sources/server/index.ts`, `web/src/bootstrap.ts`)에 각자 줄을 추가하는 것만 예외다. 그 밖의 범위 밖 파일이나 등록 지점의 기존 줄을 바꿔야 하면 멈추고 부모에게 보고한다.
+- 파일이 겹치는 작업은 동시에 돌리지 않는다. 등록 지점(`cmd/server/main.go` 라우트, `web/src/widgets/registry.ts`, `web/src/lib/layoutConfig.ts`, `web/src/lib/api.ts`·`cache.ts`, `web/src/sources/server/index.ts`, `web/src/bootstrap.ts`)에 각자 줄을 추가하는 것만 예외다. 그 밖의 범위 밖 파일이나 등록 지점의 기존 줄을 바꿔야 하면 멈추고 부모에게 보고한다.
 - 데이터 모델·API 계약 범위의 파일은 계약 작업만 고친다. 구현 중 계약이 바뀌어야 하면 멈추고 보고한다.
 - 기존 테스트 위치: `server_test.go`(할 일·링크, 공용 헬퍼), `resources_test.go`(메모·시간표), `static_test.go`(정적 제공·origin), `meals_test.go`. 새 리소스 테스트는 `cmd/server/<resource>_test.go`에 둔다.
 - 의존성 추가(`go.mod`, `web/package.json`)나 README 범위 밖 기능이 필요하면 서브에이전트는 멈추고 보고한다. 사용자에게 묻는 것은 부모다.

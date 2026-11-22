@@ -1,0 +1,297 @@
+/*
+ * Layout system shared by every page: spacing scale, card tokens, page shell,
+ * page grid and card shell. Placement lives in src/lib/layoutConfig.ts.
+ * Numbers that TypeScript also needs mirror src/lib/layout.ts:
+ * --grid-gap = GRID_GAP, 1000px = BREAKPOINTS.lg, 640px = BREAKPOINTS.md.
+ */
+:root {
+  /* Spacing scale: margins, gaps and paddings use these steps. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --grid-gap: var(--space-3);
+  --page-max: 96rem;
+  --page-pad: var(--space-4) var(--space-5) var(--space-8);
+
+  /* Card surface: dashboard widgets and page sections look the same. */
+  --card-pad-y: var(--space-4);
+  --card-pad-x: var(--space-5);
+  --card-gap: var(--space-3);
+  --card-bg: #00000073;
+  --card-border: #e4ecff25;
+  --card-border-hover: #e4ecff45;
+  --card-radius: 28px;
+  --card-shadow: 0 8px 30px #00000012;
+  --card-highlight: linear-gradient(90deg, transparent, #ffffff40 30%, #ffffff40 70%, transparent);
+  --card-title-color: #c8d4ee99;
+  --card-muted: #a7b4cc;
+  /* Title dot colour; pages and widget types override it. */
+  --widget-accent: #9fb4dc;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --page-pad: var(--space-3) var(--space-3) var(--space-6);
+    --card-pad-y: var(--space-3);
+    --card-pad-x: var(--space-4);
+  }
+}
+
+/* ---- Page shell ---- */
+.page {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  min-height: 100svh;
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: var(--page-pad);
+  display: flex;
+  flex-direction: column;
+  gap: var(--grid-gap);
+}
+
+/* ---- Page grid (PageLayout) ----
+   12 columns once the grid is 1000px wide; below that every slot stacks in one
+   column in its config order. A column stacks its slots; a row puts its slots
+   side by side in equal widths. */
+.layout {
+  container: layout / inline-size;
+  min-width: 0;
+}
+.layout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--grid-gap);
+  align-items: start;
+}
+.layout-col,
+.layout-row {
+  display: contents;
+}
+.layout-slot {
+  position: relative;
+  order: var(--slot-order, 0);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+@container layout (min-width: 1000px) {
+  .layout-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .layout-col {
+    grid-column: span var(--span, 12);
+    display: flex;
+    flex-direction: column;
+    gap: var(--grid-gap);
+    min-width: 0;
+  }
+  .layout-row {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: var(--grid-gap);
+    align-items: start;
+  }
+  .layout-slot { order: 0; }
+}
+
+/* ---- Card shell (Card, PlannedCard) ---- */
+.card {
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-gap);
+  padding: var(--card-pad-y) var(--card-pad-x);
+  border-radius: var(--card-radius);
+  /* A tint avoids resampling the sky each time the card repaints; no backdrop-filter. */
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  transition: border-color .25s ease;
+}
+/* Top-edge highlight; it fades out before the rounded corners. */
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 0 28px auto;
+  height: 1px;
+  background: var(--card-highlight);
+  pointer-events: none;
+}
+.card:hover { border-color: var(--card-border-hover); }
+
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+/* Small spaced label with the accent dot. */
+.card-title {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--card-title-color);
+}
+.card-title::before {
+  content: '';
+  flex: none;
+  width: .45rem;
+  height: .45rem;
+  border-radius: 50%;
+  background: var(--widget-accent);
+  box-shadow: 0 0 8px var(--widget-accent);
+}
+.card-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .4rem;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+.card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-gap);
+  min-width: 0;
+}
+/* Spacing inside a card comes from the gap. */
+.card-body > p { margin: 0; }
+
+/* A card that fills a fixed-size cell (dashboard grid item): the body scrolls. */
+.card-fill {
+  height: 100%;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.card-fill > .card-head { padding: var(--card-pad-y) var(--card-pad-x) var(--space-1); }
+.card-fill > .card-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-2) var(--card-pad-x) var(--card-pad-y);
+}
+
+/* Small stat card (index tiles). */
+.card-tile {
+  gap: var(--space-1);
+  align-items: flex-start;
+  padding: 14px var(--space-4);
+  border-radius: 20px;
+}
+
+/* States: loading and empty use .card-note, failures .cache-error (style.css). */
+.card-note { margin: 0; color: var(--card-muted); font-size: .85rem; }
+
+/* Planned feature: dashed card with a hollow dot, never sample numbers. */
+.card-planned {
+  border-style: dashed;
+  border-color: #e4ecff33;
+  background: #ffffff05;
+  box-shadow: none;
+}
+.card-planned::before { content: none; }
+.card-planned .card-title::before {
+  background: transparent;
+  border: 1px dashed var(--card-muted);
+  box-shadow: none;
+}
+.card-planned-issue { color: var(--card-muted); font-size: .8rem; }
+.card-planned-issue:hover { color: #e6ecf5; }
+/* Inline stand-ins inside a real card. */
+.card-planned-note {
+  margin: 0;
+  padding: .7rem 1rem;
+  border: 1px dashed #e4ecff26;
+  border-radius: 14px;
+  background: #ffffff05;
+  color: var(--card-muted);
+  font-size: .85rem;
+}
+.card-planned-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px dashed #e4ecff33;
+  border-radius: 999px;
+  color: var(--card-muted);
+  font-size: .75rem;
+  font-weight: 400;
+}
+
+/* Top bar of a page opened from a widget: title or tabs, then the way back. */
+.page-bar {
+  position: relative;
+  z-index: 5;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  user-select: none;
+}
+.page-bar h1 { margin: 0; font-size: 1.1rem; }
+.page-bar-exit.pill {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  margin-inline-start: auto;
+}
+@media (max-width: 640px) {
+  .page-bar { padding: 8px 10px; }
+}
+
+/* ---- #/layout preview (LayoutPage) ---- */
+.layout-preview { gap: var(--space-6); }
+.layout-preview-section { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.layout-preview-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
+.layout-preview-head h2 { margin: 0; font-size: 1.1rem; }
+.layout-preview-head a, .layout-preview-head code { color: var(--card-muted); font-size: .8rem; }
+.layout-preview-page { display: flex; flex-direction: column; min-width: 0; }
+/* The mail panes fill a viewport-high frame, as on the mail page. */
+.layout-preview-page.mail-page { height: 80vh; }
+.layout-preview .widget > .card:not(.card-fill) { height: 100%; }
+/* Each slot names its config key. */
+.layout-preview [data-slot]::after {
+  content: attr(data-slot);
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-2);
+  z-index: 1;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #000000a0;
+  color: var(--card-muted);
+  font: 11px/1.4 ui-monospace, monospace;
+  pointer-events: none;
+}
+
+@supports (corner-shape: squircle) {
+  .card { corner-shape: squircle; border-radius: 38px; }
+  .card-tile { border-radius: 20px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card { transition: none; }
+}

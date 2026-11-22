@@ -1,12 +1,20 @@
 import { useEffect } from 'react';
 import { Dashboard } from './dashboard/Dashboard.tsx';
 import { HackathonsPage } from './hackathons/HackathonsPage.tsx';
+import { LayoutPage } from './layout/LayoutPage.tsx';
 import { type Route, useRoute } from './lib/route.ts';
 import { MailPage } from './mail/MailPage.tsx';
 import { StartScreen } from './start/StartScreen.tsx';
 import { StocksPage } from './stocks/StocksPage.tsx';
 
-const TITLES = { start: '시작화면', dashboard: '대시보드', stocks: '주식', hackathons: '공모전', mail: '메일' } as const;
+const TITLES = {
+  start: '시작화면',
+  dashboard: '대시보드',
+  stocks: '주식',
+  hackathons: '공모전',
+  mail: '메일',
+  layout: '배치 미리보기',
+} as const;
 
 function view(route: Route) {
   switch (route) {
@@ -14,11 +22,12 @@ function view(route: Route) {
     case 'stocks': return <StocksPage />;
     case 'hackathons': return <HackathonsPage />;
     case 'mail': return <MailPage />;
+    case 'layout': return <LayoutPage />;
     default: return <StartScreen />;
   }
 }
 
-/** One page, five views; only the visible view is mounted, so hidden ones run no animation or timers. */
+/** One page, six views; only the visible view is mounted, so hidden ones run no animation or timers. */
 export default function App() {
   const route = useRoute();
 

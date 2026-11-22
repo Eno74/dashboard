@@ -1,14 +1,3 @@
-/* Card surface shared by dashboard widgets and stocks panels, so both screens match. */
-:root {
-  --card-bg: #00000073;
-  --card-border: #e4ecff25;
-  --card-border-hover: #e4ecff45;
-  --card-radius: 28px;
-  --card-shadow: 0 8px 30px #00000012;
-  --card-highlight: linear-gradient(90deg, transparent, #ffffff40 30%, #ffffff40 70%, transparent);
-  --card-title-color: #c8d4ee99;
-}
-
 html,
 body,
 #root {

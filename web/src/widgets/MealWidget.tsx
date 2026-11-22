@@ -5,6 +5,7 @@ import type { Dorm, DormMenuDay } from '../lib/model.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus } from './CacheStatus.tsx';
+import { CardState } from './Card.tsx';
 import type { WidgetProps } from './types.ts';
 
 const DORMS: readonly { dorm: Dorm; label: string }[] = [
@@ -111,7 +112,7 @@ export function MealWidget({ instance, onConfigChange }: WidgetProps) {
                   <section key={key} className={`meal-section${current ? ' is-current' : ''}`}>
                     <h3>{label}</h3>
                     {items.length === 0 ? (
-                      <p className="meal-empty">없음</p>
+                      <CardState kind="empty">없음</CardState>
                     ) : (
                       <ul className="meal-items">
                         {items.map((item, index) => (

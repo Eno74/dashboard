@@ -7,6 +7,7 @@ import type { MemoSection } from '../lib/model.ts';
 import { useCached } from '../lib/useCached.ts';
 import { usePointerDrag } from '../lib/usePointerDrag.ts';
 import { CacheStatus } from './CacheStatus.tsx';
+import { CardState } from './Card.tsx';
 import { errorMessage, SaveMessage, type SaveState } from './SaveStatus.tsx';
 
 /**
@@ -115,8 +116,8 @@ export function MemoWidget() {
   return (
     <div className="memo-widget">
       <CacheStatus cached={cached} />
-      {cached.data === null && cached.error === null && <p>아직 메모를 가져오지 않았습니다.</p>}
-      {cached.data !== null && sections.length === 0 && <p>메모 섹션이 없습니다. 아래에서 추가하세요.</p>}
+      {cached.data === null && cached.error === null && <CardState kind="empty">아직 메모를 가져오지 않았습니다.</CardState>}
+      {cached.data !== null && sections.length === 0 && <CardState kind="empty">메모 섹션이 없습니다. 아래에서 추가하세요.</CardState>}
       <ul ref={listRef} className="links-widget-list" aria-label="메모">
         {sections.map((section, index) => {
           if (editing === section.id) {

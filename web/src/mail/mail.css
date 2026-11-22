@@ -1,49 +1,20 @@
-/* Mail page: the same surfaces as dashboard widgets, without backdrop filtering. */
+/* Mail page (#/mail). Page shell, grid and cards are in styles/layout.css; pane widths in lib/layoutConfig.ts. */
 .mail-page {
   --widget-accent: #e8a0a0;
-  position: relative;
-  isolation: isolate;
-  min-height: 100svh;
-  box-sizing: border-box;
-  max-width: 96rem;
-  margin: 0 auto;
-  padding: 1rem 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   font-variant-numeric: tabular-nums;
 }
-.mail-page-panel {
-  position: relative;
-  box-sizing: border-box;
-  border-radius: var(--card-radius);
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  box-shadow: var(--card-shadow);
-  padding: 1rem 1.25rem;
-  min-width: 0;
-}
-.mail-page-panel::before {
-  content: '';
-  position: absolute;
-  inset: 0 28px auto;
-  height: 1px;
-  background: var(--card-highlight);
-  pointer-events: none;
-}
-.mail-page-panel:hover { border-color: var(--card-border-hover); }
-@supports (corner-shape: squircle) {
-  .mail-page-panel { corner-shape: squircle; border-radius: 38px; }
-}
-.mail-page-panel p { margin: 0; }
-.mail-page-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; user-select: none; }
-.mail-page-bar h1 { margin: 0; font-size: 1.1rem; }
-.mail-page-bar-exit.pill { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; margin-inline-start: auto; }
+.mail-page-inbox p { margin: 0; }
 .mail-page-sub { color: #a7b4cc; font-size: .8rem; }
 .mail-page-notice { color: #ffd27a; font-size: .85rem; }
-.mail-page-inbox { flex: 1; display: grid; grid-template-columns: 240px 360px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; min-height: 0; }
-.mail-page-folders, .mail-page-messages, .mail-page-reader { min-height: 0; overflow-y: auto; }
-.mail-page-folders { display: flex; flex-direction: column; gap: .8rem; padding: 14px; }
+/* The panes fill the rest of the viewport and scroll on their own. */
+.mail-page-inbox { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.mail-page-inbox > .layout { flex: 1; min-height: 0; }
+.mail-page-inbox .layout-grid { height: 100%; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+.mail-page-inbox .layout-col, .mail-page-inbox .layout-slot { min-height: 0; }
+.mail-page-inbox .layout-slot { flex: 1; }
+.mail-page-folders, .mail-page-messages, .mail-page-reader { flex: 1; min-height: 0; overflow-y: auto; }
+.mail-page-messages, .mail-page-reader { display: block; }
+.mail-page-folders { gap: .8rem; padding: 14px; }
 .mail-page-folder-list { display: grid; gap: 4px; }
 .mail-page-folder {
   display: flex; align-items: center; gap: .4rem; min-width: 0; border: 1px solid transparent;
@@ -121,20 +92,19 @@
 .mail-page-providers { display: flex; flex-wrap: wrap; gap: .4rem 1rem; min-width: 0; margin: 0; padding: 0; border: 0; }
 .mail-page-providers legend { padding: 0; margin-bottom: .3rem; color: var(--card-title-color); font-size: .75rem; letter-spacing: .08em; }
 .mail-page-form .mail-page-provider-option { flex-direction: row; align-items: center; gap: .35rem; color: #e6ecf5; font-size: .875rem; cursor: pointer; }
-.mail-page-login { background: none; border: 0; box-shadow: none; padding: 0; }
-.mail-page-login::before { content: none; }
 @media (min-width: 900px) {
   .mail-page { height: 100dvh; }
 }
-@media (width < 900px) {
-  .mail-page { padding: .75rem; gap: 10px; }
-  .mail-page-bar { padding: 8px 10px; }
-  .mail-page-inbox { display: flex; flex-direction: column; }
+/* One column (the page grid below 1000px): a folder picker and the list, or the open mail. */
+@container layout (width < 1000px) {
+  .mail-page-inbox .layout-grid { grid-template-rows: auto minmax(0, 1fr); }
+  .mail-page-inbox[data-reading='true'] .layout-grid { grid-template-rows: minmax(0, 1fr); }
   .mail-page-folders { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .mail-page-folder-list, .mail-page-reader { display: none; }
+  .mail-page-folder-list { display: none; }
   .mail-page-select { display: block; flex: 1 1 10rem; min-width: 0; border-radius: 10px; background: #14141f; padding: .4rem; }
   .mail-page-folder-actions { margin-top: 0; }
   .mail-page-reader-back { display: inline-flex; margin-bottom: 1rem; }
-  .mail-page-inbox[data-reading='true'] .mail-page-folders, .mail-page-inbox[data-reading='true'] .mail-page-messages { display: none; }
-  .mail-page-inbox[data-reading='true'] .mail-page-reader { display: block; flex: 1; }
+  .mail-page-inbox [data-slot='reader'] { display: none; }
+  .mail-page-inbox[data-reading='true'] :is([data-slot='folders'], [data-slot='messages']) { display: none; }
+  .mail-page-inbox[data-reading='true'] [data-slot='reader'] { display: flex; }
 }

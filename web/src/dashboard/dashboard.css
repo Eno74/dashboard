@@ -1,14 +1,4 @@
-/* Dashboard layout, toolbar and shared widget chrome. */
-.dashboard {
-  position: relative;
-  isolation: isolate;
-  min-height: 100svh;
-  box-sizing: border-box;
-  max-width: 96rem;
-  margin: 0 auto;
-  padding: 1rem 1.5rem 2rem;
-}
-
+/* Dashboard toolbar, grid items and widget-only chrome. The card shell and page shell are in styles/layout.css. */
 .dashboard-bar {
   display: flex;
   align-items: center;
@@ -76,7 +66,8 @@
 .dashboard-search {
   display: flex;
   justify-content: center;
-  margin: 1rem auto 2rem;
+  /* With the page gap: 16px above, 44px down to the first widget. */
+  margin: var(--space-1) auto var(--space-8);
 }
 
 .widget {
@@ -87,32 +78,6 @@
 .widget.resizing {
   overflow: visible;
 }
-
-.widget-frame {
-  --widget-accent: #9fb4dc;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  box-sizing: border-box;
-  border-radius: var(--card-radius);
-  /* A tint avoids resampling the sky each time the frame repaints. */
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  box-shadow: var(--card-shadow);
-  overflow: hidden;
-  transition: border-color .25s ease;
-}
-/* Top-edge highlight; overflow clips it to the frame's corners. */
-.widget-frame::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 1px;
-  background: var(--card-highlight);
-  pointer-events: none;
-}
-.widget-frame:hover { border-color: var(--card-border-hover); }
 
 .dashboard-login {
   height: auto;
@@ -137,62 +102,17 @@
   border-color: color-mix(in srgb, var(--widget-accent) 45%, transparent);
 }
 
-.widget-head {
-  display: flex;
-  align-items: center;
-  gap: .5rem;
-  padding: .8rem 1.15rem .2rem;
-  border-bottom: none;
-}
-.widget-head h2 {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  gap: .5rem;
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-  font-size: .75rem;
-  font-weight: 600;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  color: var(--card-title-color);
-}
-.widget-head h2::before {
-  content: '';
-  width: .45rem;
-  height: .45rem;
-  border-radius: 50%;
-  background: var(--widget-accent);
-  box-shadow: 0 0 8px var(--widget-accent);
-}
-
-.widget-head h2.widget-handle {
+.widget-handle {
   cursor: grab;
   touch-action: none;
 }
 
+/* Portal target for widget controls; its children sit in the card's actions row. */
 .widget-header-actions {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.4rem;
-  min-width: 0;
+  display: contents;
 }
-
 
 /* Every widget fills its body so refresh/status footers can sit at the bottom. */
-.widget-body {
-  flex: 1;
-  min-height: 0;
-  padding: .6rem 1.15rem .9rem;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-}
-
 .widget-body > * {
   flex: 1 0 auto;
   display: flex;
@@ -318,17 +238,9 @@
 }
 .pill-danger:hover:not(:disabled) { background: #ff9aa82e; border-color: #ff9aa880; }
 /* Negative margins keep the edit-only delete pill from shifting the title. */
-.widget-head > .pill-danger { margin-block: -.375rem; }
-
-@media (max-width: 640px) {
-  /* The grid already supplies 12px of container padding. */
-  .dashboard { padding-inline: .25rem; }
-  .widget-head { padding: .7rem 1rem .2rem; }
-  .widget-body { padding: .3rem .8rem .6rem; }
-}
+.widget-frame .card-actions > .pill-danger { margin-block: -.375rem; }
 
 @supports (corner-shape: squircle) {
-  .widget-frame,
   .react-grid-item.react-grid-placeholder {
     corner-shape: squircle;
     border-radius: 38px;
@@ -338,8 +250,4 @@
     corner-shape: squircle;
     border-radius: 16px;
   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .widget-frame { transition: none; }
 }
