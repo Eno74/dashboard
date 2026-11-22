@@ -66,8 +66,9 @@
 .dashboard-search {
   display: flex;
   justify-content: center;
-  /* With the page gap: 16px above, 44px down to the first widget. */
-  margin: var(--space-1) auto var(--space-8);
+  /* With the page gap: 16px above, 44px down to the first widget. Block margins only: an auto
+     inline margin would shrink this flex item of .page to its content and the search box with it. */
+  margin-block: var(--space-1) var(--space-8);
 }
 
 .widget {
