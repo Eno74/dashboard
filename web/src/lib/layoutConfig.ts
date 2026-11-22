@@ -56,7 +56,7 @@ export interface BoardPage {
  */
 export const PAGE_CARDS = {
   stocksHome: ['weather', 'indices', 'holdings', 'ranking', 'economy', 'upcoming'],
-  stocksDetail: ['weather', 'quote', 'chart', 'reports', 'range', 'events', 'mine'],
+  stocksDetail: ['weather', 'quote', 'chart', 'reports', 'grade', 'range', 'events', 'mine'],
   stocksHoldings: ['holdings'],
   stocksTrades: ['trades'],
   stocksSchedule: ['schedule'],
@@ -142,7 +142,7 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
       {
         span: 3,
         slots: [
-          { planned: '종합 등급', note: '7단계 등급(+3~−3), 좋게 보는 이유·걸리는 이유, 최근 6개월 등급', issue: 14, order: 4 },
+          { card: 'grade', order: 4 },
           { card: 'range', order: 5 },
           { card: 'events', order: 8 },
           { card: 'mine', order: 9 },

@@ -238,6 +238,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/stocks/trades", s.stocksAuthed(s.getStockTrades))
 	mux.HandleFunc("GET /api/stocks/events", s.stocksAuthed(s.getStockEvents))
 	mux.HandleFunc("GET /api/stocks/consensus", s.stocksAuthed(s.getStockConsensus))
+	mux.HandleFunc("GET /api/stocks/grades", s.stocksAuthed(s.getStockGrades))
+	mux.HandleFunc("GET /api/stocks/grades/history", s.stocksAuthed(s.getStockGradeHistory))
 	mux.HandleFunc("GET /api/stocks/market-weather", s.stocksAuthed(s.getMarketWeather))
 	// public market data (any signed-in account)
 	mux.HandleFunc("GET /api/crypto/tickers", s.authed(getCryptoTickers))
