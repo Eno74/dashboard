@@ -822,7 +822,7 @@ export async function getStockConsensus(symbol: string): Promise<StockConsensus>
 
 const GRADE_FACTORS: readonly GradeFactorId[] = ['momentum', 'revision', 'value', 'quality', 'flow', 'chart'];
 const GRADE_METRICS: readonly GradeMetric[] = [
-  'return12m1m', 'ma60Gap', 'high52Gap', 'earningsYield', 'eps12m', 'epsRevision', 'targetRevision',
+  'return12m1m', 'ma60Gap', 'high52Gap', 'earningsYield', 'eps12m', 'epsTrailing', 'roe', 'epsRevision', 'targetRevision',
 ];
 
 function isGradeValue(v: unknown): v is StockGradeValue {

@@ -254,7 +254,8 @@ CREATE TABLE IF NOT EXISTS stock_grades (
 -- Amounts are in the stock's currency; foreign_rate is the percent of listed shares held by foreigners.
 -- period: fiscal year of the DART business report behind eps, bps and dps (NULL for US stocks).
 -- statement_source: 'dart' (KR) or 'kis' (US) for eps, bps and dps. statements_at: Unix seconds of that
--- fetch (NULL: not fetched). missing: JSON object of field -> reason for every NULL figure.
+-- fetch (NULL: not fetched). missing: JSON object of field -> reason for every NULL figure. The grades read
+-- the newest row before each graded day; rows older than 213 days and rows of untracked symbols are pruned.
 CREATE TABLE IF NOT EXISTS stock_fundamentals (
   symbol           TEXT NOT NULL,
   date             TEXT NOT NULL,
