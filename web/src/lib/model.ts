@@ -414,11 +414,15 @@ export type ConsensusChange = { date: string; broker: string | null; direction: 
   | { field: 'target' | 'eps'; from: number; to: number }
 );
 
-/** Stored consensus of a stock: newest snapshot, EPS history (oldest first) and changes (newest first). */
+/**
+ * Stored consensus of a stock: newest snapshot, EPS history (oldest first) and changes (newest first).
+ * `covered` is whether the configured source serves this stock's market at all.
+ */
 export interface StockConsensus {
   symbol: string;
   currency: StockCurrency;
   configured: boolean;
+  covered: boolean;
   latest: ConsensusSnapshot | null;
   epsHistory: ConsensusPoint[];
   changes: ConsensusChange[];
