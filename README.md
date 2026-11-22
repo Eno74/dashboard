@@ -48,6 +48,7 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 | 식단 | 서울과기대 생활관 식단 페이지 (서버가 조회, 로그인 불필요) | 생활관별 주간 식단 | 서버 메모리 30분 캐시 + 브라우저 캐시 |
 | 코인 시세 | 업비트 시세 API (서버가 조회, 키 불필요) | 위젯에 넣은 마켓의 현재가·전일 대비 등락, 화면에 있는 동안 10초마다 갱신 | 서버 메모리 3초 캐시 + 브라우저 캐시 |
 | 경제 지표 | 한국은행 ECOS 100대 통계지표 (서버가 `ECOS_API_KEY`로 조회) | 고른 지표(기준금리·환율·물가·국고채 등)의 최신 값 | 서버 메모리 1시간 캐시 + 브라우저 캐시 |
+| 시장 날씨 | FRED 10년-2년 금리차·하이일드 스프레드·VIX·미국 10년물 (서버가 `FRED_API_KEY`로 매일 수집) | 주식 화면의 위험 신호 수에 따른 맑음·구름 조금·비, 지표별 값·1개월 변화·추이 | 서버 SQLite + 브라우저 캐시 |
 | 공모전 | 콘테스트코리아·링커리어·씽굿·올콘·위비티 전 분야 공모전, Dev-Event `대회` 항목, Devpost·Devfolio·Unstop·MLH 해커톤 (서버가 조회, 키 불필요). 여러 출처의 같은 공모전은 한 항목으로 합침 | 위젯: 필터에 맞는 마감 임박 항목 몇 개(관심 표시 먼저 `★`, 숨김 제외, 새 공고 개수). 위젯을 더블클릭하면 공모전 화면(`#/hackathons`)에서 전체 목록·분야·대상(청소년·대학생·일반인)·출처·장소 필터, 마감순·상금순·최신순 정렬, 지난 방문 이후 새 공고·마감 변경 표시, 관심·지원함·숨김 표시, 마감일을 Google Calendar 종일 일정으로 추가, 주최·장소·상금·기간 확인 | 서버 메모리 1시간 캐시 + 브라우저 캐시, 처음 본 시각·마감 변경과 계정별 표시는 SQLite, 필터·마지막 방문 시각은 기기별 브라우저 설정 |
 | 메모 | 직접 입력 | 섹션별 메모 | 서버 SQLite + 브라우저 캐시 |
 | 할 일 | 직접 입력 | 할 일 목록 | 서버 SQLite + 브라우저 캐시 |
@@ -86,7 +87,7 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 | 서버 | Go `net/http` (ser8, Linux, systemd) | 정적 홈페이지와 API 제공 |
 | DB | SQLite (`modernc.org/sqlite`) | 계정별 자료를 파일 하나에 저장, cgo 없이 빌드 |
 | 구글 캘린더 | Google 로그인(OAuth, state·PKCE) + Calendar API | 조회와 일정 추가·수정·삭제·이동. refresh token은 AES-256-GCM으로 암호화해 서버에 저장 |
-| 코인·경제 지표 | 업비트 시세 API, 한국은행 ECOS Open API | 조회 전용. 업비트는 키 없음, ECOS 키는 서버 환경변수 |
+| 코인·경제 지표·시장 날씨 | 업비트 시세 API, 한국은행 ECOS Open API, FRED API | 조회 전용. 업비트는 키 없음, ECOS·FRED 키는 서버 환경변수 |
 | 공모전 | Dev-Event README 원문, Devpost·Devfolio·Unstop 공개 JSON, MLH 페이지 내장 JSON, 콘테스트코리아 HTML, 링커리어 GraphQL, 씽굿·올콘 목록 JSON, 위비티 HTML | 조회 전용, 키 없음. 출처별 파일로 격리 |
 | 메일 | Gmail API, Microsoft Graph(OAuth, state·PKCE), IMAP `github.com/emersion/go-imap/v2`, 문자셋·MIME `github.com/emersion/go-message`(`golang.org/x/text`) | 조회 전용. IMAP은 `EXAMINE`(읽기 전용)으로 열고 본문은 `BODY.PEEK`로만 받아(목록은 앞 4KiB, 연 메일은 본문 부분 전체) 읽음 상태가 바뀌지 않음. 공인 IP의 993 포트에만 접속. 제목·이름·본문의 EUC-KR(`ks_c_5601-1987`) 등 인코딩을 풂 |
 | 서버 접속 | `https://dash.eno74.party`(외부), `tailscale serve` HTTPS (`https://ser8.<tailnet>.ts.net`, tailnet 내부) | 서버는 ser8 Tailscale 주소에만 바인드 |

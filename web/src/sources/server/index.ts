@@ -10,6 +10,7 @@ import {
   getHackathons,
   getLinks,
   getMeals,
+  getMarketWeather,
   getMarketIndices,
   getMemoSections,
   getMicrosoftMailBox,
@@ -90,6 +91,10 @@ export function refreshStocksPortfolio(): Promise<boolean> {
 
 export function refreshStocksEvents(): Promise<boolean> {
   return refreshCache(caches.stocksEvents, getStockEvents);
+}
+
+export function refreshStocksWeather(): Promise<boolean> {
+  return refreshCache(caches.stocksWeather, getMarketWeather);
 }
 
 export async function refreshStocksLedger(): Promise<boolean> {
@@ -190,6 +195,7 @@ export async function refreshServer(): Promise<void> {
     ...(stocks ? [refreshStocksMarket(), refreshStocksPortfolio()] : []),
     ...(isRefreshTargetActive('stocksLedger') ? [refreshStocksLedger()] : []),
     ...(isRefreshTargetActive('stocksEvents') ? [refreshStocksEvents()] : []),
+    ...(isRefreshTargetActive('stocksWeather') ? [refreshStocksWeather()] : []),
     ...(economy ? [refreshEconomy()] : []),
     ...(hackathons ? [refreshHackathons(), refreshContestMarks()] : []),
     ...(mail ? [refreshMail()] : []),

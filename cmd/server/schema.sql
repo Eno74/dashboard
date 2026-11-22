@@ -165,6 +165,15 @@ CREATE TABLE IF NOT EXISTS stock_event_fetches (
   PRIMARY KEY (source, key)
 ) STRICT, WITHOUT ROWID;
 
+-- Last successful fetch of one FRED series for the market weather (market_weather.go), shared by every
+-- account. series: 'T10Y2Y', 'BAMLH0A0HYM2', 'VIXCLS' or 'DGS10'. observations: JSON MarketPoint[] of the
+-- fetched window (about 400 days), oldest first. fetched_at: Unix seconds.
+CREATE TABLE IF NOT EXISTS market_series (
+  series       TEXT    NOT NULL PRIMARY KEY,
+  fetched_at   INTEGER NOT NULL,
+  observations TEXT    NOT NULL
+) STRICT, WITHOUT ROWID;
+
 -- Daily broker consensus of a tracked stock (stock_consensus.go), one row per Seoul date, not per account.
 -- source: the provider that answered ('kis', ...); changes only compare snapshots of the same source.
 -- opinion: the consensus investment opinion; target_price: the mean broker target in the stock's currency;

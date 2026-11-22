@@ -374,6 +374,46 @@ export interface StockEventList {
   sources: StockEventSource[];
 }
 
+/** FRED series behind the market weather: 10Y−2Y curve, high-yield spread, VIX and the US 10-year yield. */
+export type MarketSignalId = 'curve' | 'highYield' | 'vix' | 'us10y';
+
+/** One daily FRED observation; `date` is the US date. */
+export interface MarketPoint {
+  date: string;
+  value: number;
+}
+
+/** One risk signal. `value`, `date`, `change` and `risk` are null before the series is stored. */
+export interface MarketWeatherSignal {
+  id: MarketSignalId;
+  /** FRED series id, e.g. `T10Y2Y`. */
+  series: string;
+  /** Percent (curve, spread, yield) or index points (VIX). */
+  value: number | null;
+  date: string | null;
+  /** Change against the last observation at least 30 days before `date`. */
+  change: number | null;
+  /** Risk when curve < threshold, spread or VIX > threshold, or the 10-year `change` ≥ threshold. */
+  threshold: number;
+  risk: boolean | null;
+  /** The last 92 days up to `date`, oldest first. */
+  history: MarketPoint[];
+}
+
+/** 'clear' 0 risks, 'partly-cloudy' 1, 'rain' 2+; null unless every signal has a value. */
+export type MarketWeatherKind = 'clear' | 'partly-cloudy' | 'rain';
+
+/** GET /api/stocks/market-weather. `status` 'unconfigured': the server has no FRED_API_KEY. */
+export interface MarketWeather {
+  status: 'ok' | 'unconfigured' | 'pending' | 'failed';
+  weather: MarketWeatherKind | null;
+  risks: number;
+  /** Oldest series fetch (RFC 3339); null until every series is stored. */
+  updatedAt: string | null;
+  /** Always the four signals in `MarketSignalId` order. */
+  signals: MarketWeatherSignal[];
+}
+
 /** Normalized broker investment opinion, most negative first. */
 export type StockOpinion = 'strong-sell' | 'sell' | 'hold' | 'buy' | 'strong-buy';
 

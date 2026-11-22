@@ -35,6 +35,10 @@ import type {
   ManualTrade,
   ManualTradeInput,
   MarketIndex,
+  MarketPoint,
+  MarketSignalId,
+  MarketWeather,
+  MarketWeatherSignal,
   BrokerConsensus,
   ConsensusChange,
   ConsensusSnapshot,
@@ -718,6 +722,39 @@ export async function getStockEvents(): Promise<StockEventList> {
     events: body.events.map(({ symbol, name, kind, date, estimated, timing, amount, exDate, shares, source }) =>
       ({ symbol, name, kind, date, estimated, timing, amount, exDate, shares, source })),
     sources: body.sources.map(({ id, status, updatedAt }) => ({ id, status, updatedAt })),
+  };
+}
+
+const MARKET_SIGNALS: readonly MarketSignalId[] = ['curve', 'highYield', 'vix', 'us10y'];
+
+function isMarketPoint(v: unknown): v is MarketPoint {
+  return isRecord(v) && typeof v.date === 'string' && isNum(v.value);
+}
+
+function isMarketWeatherSignal(v: unknown): v is MarketWeatherSignal {
+  return isRecord(v) && MARKET_SIGNALS.includes(v.id as MarketSignalId) && typeof v.series === 'string' &&
+    isNumOrNull(v.value) && isStrOrNull(v.date) && isNumOrNull(v.change) && isNum(v.threshold) &&
+    (v.risk === null || typeof v.risk === 'boolean') && Array.isArray(v.history) && v.history.every(isMarketPoint);
+}
+
+export function isMarketWeather(v: unknown): v is MarketWeather {
+  return isRecord(v) && (v.status === 'ok' || v.status === 'unconfigured' || v.status === 'pending' || v.status === 'failed') &&
+    (v.weather === null || v.weather === 'clear' || v.weather === 'partly-cloudy' || v.weather === 'rain') &&
+    isNum(v.risks) && isStrOrNull(v.updatedAt) && Array.isArray(v.signals) &&
+    v.signals.length === MARKET_SIGNALS.length && v.signals.every((s, i) => isMarketWeatherSignal(s) && s.id === MARKET_SIGNALS[i]);
+}
+
+/** GET /api/stocks/market-weather: the stored FRED signals and the weather they give. */
+export async function getMarketWeather(): Promise<MarketWeather> {
+  const body = await readStocks('/market-weather');
+  if (!isMarketWeather(body)) throw new Error(BAD_SHAPE);
+  return {
+    status: body.status,
+    weather: body.weather,
+    risks: body.risks,
+    updatedAt: body.updatedAt,
+    signals: body.signals.map(({ id, series, value, date, change, threshold, risk, history }) =>
+      ({ id, series, value, date, change, threshold, risk, history: history.map(({ date, value }) => ({ date, value })) })),
   };
 }
 

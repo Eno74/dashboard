@@ -1,4 +1,4 @@
-import { isContestField, isContestTarget, isDorm, isHackathonList, isHackathonSource, isMailBox, isMarketIndexList, isSemester, isStockEventList } from './api.ts';
+import { isContestField, isContestTarget, isDorm, isHackathonList, isHackathonSource, isMailBox, isMarketIndexList, isMarketWeather, isSemester, isStockEventList } from './api.ts';
 import { KOREAN_REGIONS } from './hackathons.ts';
 import { isRecord } from './guards.ts';
 import type {
@@ -19,6 +19,7 @@ import type {
   MailBox,
   ManualAccount,
   MarketIndex,
+  MarketWeather,
   MemoSection,
   Portfolio,
   Settings,
@@ -86,6 +87,8 @@ export const caches = {
   stocksAccounts: defineCache<ManualAccount[]>('stocksAccounts'),
   /** Earnings, dividend and lock-up dates of the watchlist and holdings; malformed stored shapes are dropped. */
   stocksEvents: defineCache<StockEventList>('stocksEvents', isStockEventList),
+  /** FRED market weather signals (stocks accounts only); malformed stored shapes are dropped. */
+  stocksWeather: defineCache<MarketWeather>('stocksWeather', isMarketWeather),
   /** Tickers of every market shown by any crypto widget; each widget picks its own. */
   crypto: defineCache<CryptoTicker[]>('crypto'),
   economy: defineCache<EconomyIndicator[]>('economy'),
@@ -105,7 +108,7 @@ const mailCaches = new Map<string, CacheItem<MailBox>>();
 const MAIL_CACHE_PREFIX = 'dashboard:cache:mail:';
 
 function isAccountCacheKey(key: string): boolean {
-  return /^dashboard:cache:(links|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|stocksEvents|contestMarks)$/.test(key) ||
+  return /^dashboard:cache:(links|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|stocksEvents|stocksWeather|contestMarks)$/.test(key) ||
     key.startsWith('dashboard:cache:timetable:') || key.startsWith(MAIL_CACHE_PREFIX);
 }
 
