@@ -27,6 +27,8 @@ type server struct {
 	stocks *stocksService  // nil: DASHBOARD_STOCKS_EMAIL unset
 	events *eventCollector // set with stocks
 
+	weather *weatherCollector // FRED market weather; reports "unconfigured" without FRED_API_KEY
+
 	microsoft *microsoftConfig // nil: Microsoft mail not configured
 	msTokens  accessTokens
 
@@ -236,6 +238,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/stocks/trades", s.stocksAuthed(s.getStockTrades))
 	mux.HandleFunc("GET /api/stocks/events", s.stocksAuthed(s.getStockEvents))
 	mux.HandleFunc("GET /api/stocks/consensus", s.stocksAuthed(s.getStockConsensus))
+	mux.HandleFunc("GET /api/stocks/market-weather", s.stocksAuthed(s.getMarketWeather))
 	// An account removed from the stocks members can still list and delete the broker keys it saved.
 	mux.HandleFunc("GET /api/stocks/links", s.authed(s.getStockLinks))
 	// Saving a link drops its cache and calls the broker again, so link writes are limited per client.
@@ -299,6 +302,10 @@ func main() {
 	}
 	if s.stocks != nil && s.stocks.consensus != nil {
 		go newConsensusCollector(s).run(context.Background())
+	}
+	s.weather = newWeatherCollector(db)
+	if s.weather.configured() {
+		go s.weather.run(context.Background())
 	}
 
 	// Timeouts stop slow clients from holding connections. WriteTimeout covers two chained 15 s
