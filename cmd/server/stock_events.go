@@ -38,7 +38,12 @@ const (
 	stockEventEstimateGap = 30
 )
 
-var stockEventsClient = &http.Client{Timeout: 30 * time.Second}
+// stockEventsClient refuses redirects: keys travel in query strings and must not follow a 3xx to
+// another host or to plain HTTP. A redirect then fails the 200 check in fetchStockEventBody.
+var stockEventsClient = &http.Client{
+	Timeout:       30 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
 
 var errStockEventUpstream = errors.New("stock event upstream failure")
 
