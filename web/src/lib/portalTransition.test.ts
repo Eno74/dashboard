@@ -119,8 +119,9 @@ it('surfaces back into the widget the camera dived into', async () => {
   const { diveIntoWidget, surfaceToDashboard, useDashboardSurface } = await import('./portalTransition.ts');
   await diveIntoWidget(stage.a, '#/stocks', new AbortController().signal);
   expect(location.hash).toBe('#/stocks');
-  await surfaceToDashboard(stage.page, '.card', new AbortController().signal);
-  expect(location.hash).toBe('#/dashboard');
+  // The route has already moved to the dashboard; DivePage keeps the page until the exit ends.
+  location.hash = '#/dashboard';
+  await surfaceToDashboard(stage.page, '.card', new AbortController().signal, '#/stocks');
   stage.keyframes.clear();
   useDashboardSurface(stage.container as never, true);
   expect(stage.scrollTo).toHaveBeenCalledWith(0, 120);
@@ -152,11 +153,11 @@ it.each([
   location.hash = hash;
   // biome-ignore lint/correctness/useHookAtTopLevel: layout effects are mocked to exercise navigation without a DOM renderer
   useDiveArrival({ current: page }, '.panel');
-  await surfaceToDashboard(page, '.panel', signal);
+  await surfaceToDashboard(page, '.panel', signal, hash);
   useDashboardSurface(stage.container as never, true);
   // No arrival animation; the exit shrinks toward the viewport centre (500, 400).
   expect(frames).toHaveLength(1);
-  expect(frames[0]?.[1]?.transform).toBe('translate(75px, 62.5px) scale(0.75)');
+  expect(frames[0]?.at(-1)?.transform).toBe('translate(75px, 62.5px) scale(0.75)');
   expect(stage.scrollTo).toHaveBeenCalledWith(0, 0);
 });
 
@@ -169,8 +170,8 @@ it('surfaces into the viewport centre without a dive after a reload', async () =
   const querySelectorAll = vi.fn(() => [panel]);
   const page = { classList: classes(), querySelectorAll } as unknown as HTMLElement;
   const { surfaceToDashboard } = await import('./portalTransition.ts');
-  await surfaceToDashboard(page, '.card', new AbortController().signal);
+  await surfaceToDashboard(page, '.card', new AbortController().signal, '#/stocks');
   expect(querySelectorAll).toHaveBeenCalledWith('.card');
   // Panel centre (200, 150) shrinks to 0.75 toward (500, 400) as the page leaves.
-  expect(stage.keyframes.get('panel')?.[0]?.[1]?.transform).toBe('translate(75px, 62.5px) scale(0.75)');
+  expect(stage.keyframes.get('panel')?.[0]?.at(-1)?.transform).toBe('translate(75px, 62.5px) scale(0.75)');
 });

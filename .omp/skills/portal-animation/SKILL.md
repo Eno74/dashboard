@@ -11,6 +11,9 @@ description: 시작화면↔대시보드 전환(검색창 포털, 하늘 확대,
 
 - **입장**: 검색창 더블클릭 → `preparePortal`이 검색창 중심을 저장하고 `.app-space`에 `--portal-x/y`를 넣음 → 하늘이 그 점을 향해 확대·회전·어두워짐(CSS 전환 950ms) → 검색창 애니메이션 끝나면 해시 이동 → 대시보드 검색창이 날아와 자리 잡음(`SEARCH_ARRIVE_MS`) → 그 뒤 위젯이 검색창에서 나옴(`WIDGET_MS`, `WIDGET_STAGGER_MS` 간격).
 - **퇴장**: 위젯이 역순으로 검색창에 들어감 → 검색창이 커졌다가 시작화면 위치로 이동 → 해시 이동 → 하늘 복귀, 시작화면 요소가 날아와 자리 잡음.
+- **위젯 페이지(주식·공모전·메일)**: 한 번의 이동을 로그 곡선 하나로 보고 앞 절반(`LOG_FIRST`)은 떠나는 화면과 하늘, 뒤 절반(`LOG_SECOND`)은 도착하는 화면이 쓴다. 들어갈 때는 `diveIntoWidget` → `useDiveArrival`, 나올 때는 `surfaceToDashboard` → `useDashboardSurface`다. 나올 때 하늘은 `.page.portal-leaving`로 첫 프레임부터 같이 물러난다.
+  - 나가는 길(돌아가기 버튼, 브라우저 뒤로가기)은 모두 해시를 먼저 바꾼다. `DivePage`가 `holdRoute`(`lib/route.ts`)로 퇴장이 끝날 때까지 페이지를 화면에 남긴다. 해시를 직접 바꾸는 퇴장 코드를 새로 만들지 않는다.
+  - 스크롤은 앱이 맞춘다(`history.scrollRestoration = 'manual'`). 돌아오는 동안에는 `overflow-anchor: none`으로 브라우저의 스크롤 보정을 끈다.
 
 ## 규칙
 
