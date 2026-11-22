@@ -437,12 +437,17 @@ export type GradeFactorId = 'momentum' | 'revision' | 'value' | 'quality' | 'flo
 /** `peers`: ranked among the account's tracked symbols; `history`: against the symbol's own past year. */
 export type GradeBasis = 'peers' | 'history';
 
-/** Inputs behind a factor, as fractions (0.12 = 12%); `eps12m` is in the stock's currency. */
-export type GradeMetric = 'return12m1m' | 'ma60Gap' | 'high52Gap' | 'earningsYield' | 'eps12m' | 'epsRevision' | 'targetRevision';
+/**
+ * Inputs behind a factor, as fractions (0.12 = 12%); `eps12m` (consensus 12-month forward) and
+ * `epsTrailing` (fundamentals) are in the stock's currency, `roe` is a fraction.
+ */
+export type GradeMetric =
+  | 'return12m1m' | 'ma60Gap' | 'high52Gap' | 'earningsYield' | 'eps12m' | 'epsTrailing' | 'roe'
+  | 'epsRevision' | 'targetRevision';
 
 /**
  * One factor of a grade. `ok` has a percentile (1 = most favorable) and its basis; `no-data`: this
- * symbol lacks it that day; `no-source`: the server has no feed for it yet (quality #19, flow #18).
+ * symbol lacks it that day; `no-source`: the server has no feed for it yet (flow #18).
  */
 export interface GradeFactor {
   id: GradeFactorId;
