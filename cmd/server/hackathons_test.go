@@ -416,3 +416,41 @@ func TestContestAddedAt(t *testing.T) {
 		}
 	}
 }
+
+func TestIsContestEvent(t *testing.T) {
+	events := []string{
+		"한국물기술인증원 창립 7주년 기념, 응원 댓글 이벤트!",
+		"JCA 유튜브 구독 & 초성퀴즈 이벤트",
+		"[#이벤트]  라디오 속 빈칸을 완성하라! EVENT",
+		"제3회 긍정의힘 마라톤",
+		"2027년 서울장애예술창작센터 17기 입주작가 정기공모",
+		"2026 위치정보 맞춤형 컨설팅 참여기업 모집",
+		"2026 K-콘텐츠 관광마케팅 기초 아카데미 모집 (~11/25)",
+	}
+	contests := []string{
+		"2026 청계천의 빛 숏폼 공모전 이벤트",
+		"2026 제11회 장기려봉사상 청소년·대학생 자원봉사 체험수기 발표대회",
+		"[2026 서울관광 프롬프톤] 참가자모집",
+		"「2026 한-아랍 스타트업 공모전」 참가 스타트업 모집",
+		"Eventide Hacks",
+		"2026 브릴리언트 뮤직 아카데미 콩쿠르",
+	}
+	for _, title := range events {
+		if !isContestEvent(Hackathon{Title: title, Fields: []string{"etc"}}) {
+			t.Errorf("%q: want event", title)
+		}
+	}
+	for _, title := range contests {
+		if isContestEvent(Hackathon{Title: title, Fields: []string{"idea"}}) {
+			t.Errorf("%q: want contest", title)
+		}
+	}
+	if isContestEvent(Hackathon{Title: "Community Event Hack Night", Fields: []string{"hackathon"}}) {
+		t.Error("hackathon marked as event")
+	}
+	got := mergeHackathons([]Hackathon{{ID: "thinkgood:1", Source: "thinkgood", Title: events[0], Fields: []string{"idea"}, End: "2026-12-01"}},
+		time.Date(2026, 11, 23, 12, 0, 0, 0, seoul))
+	if len(got) != 1 || !reflect.DeepEqual(got[0].Fields, []string{"event"}) {
+		t.Fatalf("merged %+v", got)
+	}
+}

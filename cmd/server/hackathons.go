@@ -40,7 +40,8 @@ var hackathonTitle = regexp.MustCompile(`(?i)해커톤|hackathon`)
 // Hackathon is one open or upcoming contest (a hackathon or a contest of another field)
 // served to the web client. Start and End are YYYY-MM-DD when the source gives no time (a
 // date-only end lasts until 24:00 Asia/Seoul), otherwise RFC 3339 with +09:00. Fields holds
-// contest fields ("hackathon", "it", "science", "idea", "design", "etc"), never empty.
+// contest fields ("hackathon", "it", "science", "idea", "design", "etc"), never empty, or
+// only "event" for a notice that is not a contest (isContestEvent).
 // Targets is "teen", "university", "adult" in that order (empty when the source does not say).
 // Others lists the same contest from other sources merged into this item. AddedAt is when the
 // contest became new to the server (contestAddedAt; Unix ms, 0 when it was listed before
@@ -137,6 +138,24 @@ func contestFieldOf(name string) string {
 
 // hackathonOnlyFields is the fields of an item from a hackathon-only source.
 func hackathonOnlyFields() []string { return []string{"hackathon"} }
+
+var (
+	// contestEventWord names a notice that is not a contest: a promotion (댓글·구독·퀴즈 이벤트),
+	// a race, or a call for members (입주작가·참여기업·장학생·교육생 모집).
+	contestEventWord = regexp.MustCompile(`(?i)이벤트|\bevent\b|댓글|구독|팔로우|퀴즈|인증샷|경품|마라톤|입주작가|참여기업|장학생|교육생|수강생|아카데미|서포터즈|기자단|체험단|홍보대사|레지던시`)
+	// contestEntryWord names an entry competition; a title with one stays a contest
+	// ("숏폼 공모전 이벤트" is a contest).
+	contestEntryWord = regexp.MustCompile(`(?i)공모전|경진대회|해커톤|hackathon|콘테스트|contest|챌린지|challenge|어워즈|대회|콩쿠르|경연`)
+)
+
+// isContestEvent reports whether h is a promotion, race or call for members rather than a
+// contest: its title names one (contestEventWord) and no entry competition. Hackathons never are.
+func isContestEvent(h Hackathon) bool {
+	if slices.Contains(h.Fields, "hackathon") {
+		return false
+	}
+	return contestEventWord.MatchString(h.Title) && !contestEntryWord.MatchString(h.Title)
+}
 
 // contestFields dedupes fields in order, adds "hackathon" when isHackathon, and falls back
 // to "etc" so the result is never empty.
@@ -295,9 +314,10 @@ func (s *server) getHackathons(w http.ResponseWriter, r *http.Request, _ int64) 
 }
 
 // mergeHackathons moves ends to a time the title gives (titleDeadline), merges the same
-// contest from several sources (dedupeContests), drops ended items, and sorts the rest by
-// end, then title. Items that ended earlier today still take part in the merge: a source
-// that closed a contest at 17:00 closes it for a source that only gives the day.
+// contest from several sources (dedupeContests), drops ended items, marks events
+// (isContestEvent), and sorts the rest by end, then title. Items that ended earlier today
+// still take part in the merge: a source that closed a contest at 17:00 closes it for a
+// source that only gives the day.
 func mergeHackathons(all []Hackathon, now time.Time) []Hackathon {
 	recent := make([]Hackathon, 0, len(all))
 	for _, h := range all {
@@ -323,6 +343,10 @@ func mergeHackathons(all []Hackathon, now time.Time) []Hackathon {
 	entries := make([]entry, 0, len(merged))
 	for _, h := range merged {
 		if end, _ := hackathonEnd(h.End); now.Before(end) {
+			if isContestEvent(h) {
+				// A new slice: fields may share an array with the source caches.
+				h.Fields = []string{"event"}
+			}
 			entries = append(entries, entry{h, end})
 		}
 	}

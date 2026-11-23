@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,6 +50,7 @@ type thinkgoodRow struct {
 	FieldNames     string          `json:"contest_field_nm"`
 	QualifiedNames string          `json:"enter_qualified_nm"`
 	AwardSize      string          `json:"award_size_nm"`
+	PrizeMoney     string          `json:"prize_money"`
 	PutUpAt        string          `json:"putup_sdt"`
 }
 
@@ -134,10 +136,7 @@ func (r thinkgoodRow) hackathon() (Hackathon, bool) {
 			fields = append(fields, f)
 		}
 	}
-	prize := strings.TrimSpace(r.AwardSize)
-	if prize == "기타" {
-		prize = ""
-	}
+	prize := thinkgoodPrize(r.PrizeMoney, r.AwardSize)
 	id := strconv.FormatInt(pk, 10)
 	var posted int64
 	if t, _, ok := thinkgoodDate(r.PutUpAt); ok {
@@ -187,4 +186,28 @@ func splitNames(s string) []string {
 		}
 	}
 	return out
+}
+
+// thinkgoodBareAmount is a prize written as a number alone ("5,000,000").
+var thinkgoodBareAmount = regexp.MustCompile(`^[\d,]+$`)
+
+// thinkgoodPrize is the prize the notice states (prize_money: "450만원", "치킨 모바일
+// 상품권X20명"), or else the size class ("1천만원 미만"; "기타" is none). A bare number is
+// read as won when it is at least 10,000 ("5,000,000" → "5,000,000원") and otherwise
+// ignored, since "100" may be 100만원.
+func thinkgoodPrize(money, size string) string {
+	money = strings.TrimSpace(money)
+	if thinkgoodBareAmount.MatchString(money) {
+		if n, err := strconv.Atoi(strings.ReplaceAll(money, ",", "")); err == nil && n >= 10000 {
+			return money + "원"
+		}
+		money = ""
+	}
+	if money != "" {
+		return money
+	}
+	if size = strings.TrimSpace(size); size != "기타" {
+		return size
+	}
+	return ""
 }

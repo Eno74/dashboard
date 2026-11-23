@@ -141,7 +141,7 @@ export function HackathonsBoard() {
     (item.targets.length === 0 || item.targets.some((t) => !filter.hiddenTargets.includes(t))) &&
     (!filter.freeOnly || item.free !== false));
   const fieldCounts = contestFieldCounts(live);
-  const countries = hackathonCountries(live.filter((item) => matchesFields(item, filter.hiddenFields)), filter.places);
+  const countries = hackathonCountries(live.filter((item) => matchesFields(item, filter)), filter.places);
   const open = countries.find((c) => c.country === expanded);
   const query = search.trim().toLocaleLowerCase('ko-KR');
   const matched = filterHackathons(cached.data?.items ?? [], filter, now).filter((item) =>
@@ -171,12 +171,16 @@ export function HackathonsBoard() {
             <fieldset>
               <legend>분야</legend>
               <div className="hackathons-chips">
-                {CONTEST_FIELDS.map((field) => (
-                  <button key={field} type="button" className="hackathons-chip" aria-pressed={!filter.hiddenFields.includes(field)}
-                    onClick={() => changeFilter({ hiddenFields: filter.hiddenFields.includes(field) ? filter.hiddenFields.filter((f) => f !== field) : [...filter.hiddenFields, field] })}>
-                    {CONTEST_FIELD_NAMES[field]}<span className="hackathons-chip-count">{fieldCounts[field]}</span>
-                  </button>
-                ))}
+                {CONTEST_FIELDS.map((field) => {
+                  const shown = field === 'event' ? filter.showEvents : !filter.hiddenFields.includes(field);
+                  return (
+                    <button key={field} type="button" className="hackathons-chip" aria-pressed={shown}
+                      onClick={() => changeFilter(field === 'event' ? { showEvents: !shown }
+                        : { hiddenFields: shown ? [...filter.hiddenFields, field] : filter.hiddenFields.filter((f) => f !== field) })}>
+                      {CONTEST_FIELD_NAMES[field]}<span className="hackathons-chip-count">{fieldCounts[field]}</span>
+                    </button>
+                  );
+                })}
               </div>
             </fieldset>
             <fieldset>

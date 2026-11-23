@@ -100,13 +100,15 @@ export interface Settings {
 
 /**
  * An item passes when one of its sources (its own or a merged one in `others`) is not
- * hidden, at least one of its fields is not hidden, it has no targets or one of them is not
- * hidden, it is free or `freeOnly` is off, and it is online while `online` is on, offline
- * with no place of a known country, or has a place matching one of `places`. Sources, fields
- * and targets are stored as hidden so newly added ones show up.
+ * hidden, at least one of its fields is shown (`event` only while `showEvents` is on, any
+ * other field unless hidden), it has no targets or one of them is not hidden, it is free or
+ * `freeOnly` is off, and it is online while `online` is on, offline with no place of a known
+ * country, or has a place matching one of `places`. Sources, fields and targets are stored
+ * as hidden so newly added ones show up; events are the exception and start hidden.
  */
 export interface HackathonFilter {
   hiddenSources: HackathonSource[];
+  /** Never holds `event`; `showEvents` decides it. */
   hiddenFields: ContestField[];
   hiddenTargets: ContestTarget[];
   online: boolean;
@@ -116,6 +118,8 @@ export interface HackathonFilter {
    */
   places: string[];
   freeOnly: boolean;
+  /** Show notices that are not contests (`event` field); off unless picked. */
+  showEvents: boolean;
 }
 
 /** 'month': titles in a full-height grid. 'agenda': compact grid with the selected day's events. */
@@ -796,9 +800,11 @@ export type HackathonPeriodKind = 'apply' | 'event' | 'submission';
 /**
  * Contest field. 'hackathon': hackathons and other development contests; 'it': IT·SW·game
  * contests that are not hackathons; 'science': science·engineering·data·AI; 'idea': planning·
- * idea·startup·marketing; 'design': design·video·photo·art·character; 'etc': everything else.
+ * idea·startup·marketing; 'design': design·video·photo·art·character; 'etc': everything else;
+ * 'event': a notice that is not a contest (promotion, race, call for members), never with
+ * another field.
  */
-export type ContestField = 'hackathon' | 'it' | 'science' | 'idea' | 'design' | 'etc';
+export type ContestField = 'hackathon' | 'it' | 'science' | 'idea' | 'design' | 'etc' | 'event';
 
 /** Who may enter: 'teen' (초·중·고·청소년), 'university' (대학·대학원생), 'adult' (일반인·직장인). */
 export type ContestTarget = 'teen' | 'university' | 'adult';

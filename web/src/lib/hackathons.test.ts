@@ -5,7 +5,7 @@ import {
 } from './hackathons.ts';
 import type { Hackathon, HackathonFilter, HackathonPlace } from './model.ts';
 
-const filter: HackathonFilter = { hiddenSources: [], hiddenFields: [], hiddenTargets: [], online: true, places: ['KR:서울', 'KR:경기', 'KR:인천'], freeOnly: false };
+const filter: HackathonFilter = { hiddenSources: [], hiddenFields: [], hiddenTargets: [], online: true, places: ['KR:서울', 'KR:경기', 'KR:인천'], freeOnly: false, showEvents: false };
 const now = Date.parse('2026-11-19T12:00:00+09:00');
 const gangnam: HackathonPlace = { country: 'KR', region: '서울', label: '서울 강남구' };
 const item: Hackathon = {
@@ -140,9 +140,15 @@ describe('contest fields', () => {
     expect(filterHackathons([item], { ...filter, hiddenFields: ['it', 'etc'] }, now)).toEqual([item]);
   });
 
+  it('shows events only while showEvents is on', () => {
+    const event = { ...item, fields: ['event'] as Hackathon['fields'] };
+    expect(filterHackathons([event], filter, now)).toEqual([]);
+    expect(filterHackathons([event], { ...filter, showEvents: true }, now)).toEqual([event]);
+  });
+
   it('counts an item once in each of its fields', () => {
     const counts = contestFieldCounts([item, { ...item, fields: ['hackathon', 'it', 'it'] }]);
-    expect(counts).toEqual({ hackathon: 2, it: 1, science: 0, idea: 0, design: 0, etc: 0 });
+    expect(counts).toEqual({ hackathon: 2, it: 1, science: 0, idea: 0, design: 0, etc: 0, event: 0 });
   });
 });
 
@@ -221,8 +227,24 @@ describe('sorting', () => {
     expect(prizeSortValue('$27,629')).toBe(27_629 * 1400);
     expect(prizeSortValue('₹245,000')).toBe(245_000 * 16);
     expect(prizeSortValue('1100만 원')).toBe(11_000_000);
-    expect(prizeSortValue('1천만원 미만')).toBe(10_000_000);
     expect(prizeSortValue('')).toBe(0);
+  });
+
+  it('reads ranges, won and other currencies', () => {
+    // A lone upper bound counts as half; two bounds as their middle.
+    expect(prizeSortValue('1천만원 미만')).toBe(5_000_000);
+    expect(prizeSortValue('3천만원 미만~1천만원 이상')).toBe(20_000_000);
+    expect(prizeSortValue('1억 미만~5천만원 이상')).toBe(75_000_000);
+    expect(prizeSortValue('1억이상')).toBe(100_000_000);
+    expect(prizeSortValue('천만원')).toBe(10_000_000);
+    expect(prizeSortValue('5,000,000원')).toBe(5_000_000);
+    expect(prizeSortValue('3,000 만원')).toBe(30_000_000);
+    expect(prizeSortValue('2천만 원')).toBe(20_000_000);
+    expect(prizeSortValue('$CAD 9,999')).toBe(9_999 * 1000);
+    expect(prizeSortValue('US$ 500')).toBe(500 * 1400);
+    expect(prizeSortValue('$10K')).toBe(10_000 * 1400);
+    expect(prizeSortValue('₹150,000 · $500')).toBe(150_000 * 16 + 500 * 1400);
+    expect(prizeSortValue('치킨 모바일 상품권X20명')).toBe(0);
   });
 
   const soon: Hackathon = { ...item, id: 'a', title: 'a', end: '2026-11-20', prize: '', addedAt: 0 };
