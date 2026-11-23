@@ -16,9 +16,10 @@ export const HACKATHON_SOURCE_NAMES: Record<HackathonSource, string> = {
 };
 export const HACKATHON_PERIOD_NAMES: Record<HackathonPeriodKind, string> = { apply: '접수 기간', event: '행사 일시', submission: '제출 기간' };
 
-export const CONTEST_FIELDS: readonly ContestField[] = ['hackathon', 'it', 'science', 'idea', 'design', 'etc'];
+export const CONTEST_FIELDS: readonly ContestField[] = ['hackathon', 'it', 'science', 'idea', 'design', 'etc', 'event'];
 export const CONTEST_FIELD_NAMES: Record<ContestField, string> = {
   hackathon: '해커톤', it: 'IT·SW', science: '과학·공학', idea: '기획·아이디어', design: '디자인·영상', etc: '기타',
+  event: '이벤트·모집',
 };
 
 export const CONTEST_TARGETS: readonly ContestTarget[] = ['teen', 'university', 'adult'];
@@ -35,9 +36,9 @@ export function targetsText(targets: readonly ContestTarget[]): string {
   return CONTEST_TARGETS.filter((t) => targets.includes(t)).map((t) => CONTEST_TARGET_NAMES[t]).join(' · ');
 }
 
-/** An item passes while at least one of its fields is shown. */
-export function matchesFields(item: Pick<Hackathon, 'fields'>, hiddenFields: readonly ContestField[]): boolean {
-  return item.fields.some((field) => !hiddenFields.includes(field));
+/** An item passes while at least one of its fields is shown: `event` while `showEvents` is on, others unless hidden. */
+export function matchesFields(item: Pick<Hackathon, 'fields'>, filter: Pick<HackathonFilter, 'hiddenFields' | 'showEvents'>): boolean {
+  return item.fields.some((field) => field === 'event' ? filter.showEvents : !filter.hiddenFields.includes(field));
 }
 
 /** Items per field; an item with several fields counts once in each. */
@@ -60,7 +61,7 @@ export function filterHackathons(items: readonly Hackathon[], filter: HackathonF
   return items.filter((item) => hackathonEndMs(item) > now &&
     sourcesOf(item).some((s) => !filter.hiddenSources.includes(s)) &&
     (item.targets.length === 0 || item.targets.some((t) => !filter.hiddenTargets.includes(t))) &&
-    matchesFields(item, filter.hiddenFields) && (!filter.freeOnly || item.free !== false) && matchesPlaces(item, filter))
+    matchesFields(item, filter) && (!filter.freeOnly || item.free !== false) && matchesPlaces(item, filter))
     .sort(byDeadline);
 }
 
@@ -81,21 +82,53 @@ export function sortHackathons(items: readonly Hackathon[], order: ContestSort):
   return sorted.sort((a, b) => b.addedAt - a.addedAt || byDeadline(a, b));
 }
 
-const PRIZE_RATES: Record<string, number> = { '$': 1400, '€': 1500, '£': 1800, '₹': 16 };
+/** Won per unit, fixed rates for sorting only. */
+const PRIZE_RATES: Record<string, number> = {
+  $: 1400, USD: 1400, US$: 1400, '€': 1500, EUR: 1500, '£': 1800, GBP: 1800, '₹': 16, INR: 16,
+  CAD: 1000, C$: 1000, AUD: 900, A$: 900, SGD: 1050, S$: 1050,
+};
+// A foreign amount: "$1,000", "€500", "US$ 300", "C$2,000", "$CAD 9,999", "CAD 9,999", "$10K".
+const FOREIGN_PRIZE = /(US\$|[CAS]\$|\$\s*(?:USD|CAD|AUD|SGD)\b|\b(?:USD|CAD|AUD|SGD|EUR|GBP|INR)\b\s*\$?|[$€£₹])\s*(\d[\d,]*(?:\.\d+)?)\s*([kKmM]\b)?/g;
+// A won amount: "300만 원", "1억", "2천만원", "천만원", "5,000,000원". A unit without a number is only read for
+// 천만·백만, so the 만 of 미만 is no amount.
+const WON_PRIZE = /(\d[\d,.]*)\s*(억|천만|백만|만)|(?<![\d가-힣])(천만|백만)|(\d[\d,]*)\s*원/g;
+const WON_UNITS: Record<string, number> = { 억: 1e8, 천만: 1e7, 백만: 1e6, 만: 1e4 };
 
 function prizeNumber(text: string | undefined): number {
   const n = Number((text ?? '').replace(/,/g, ''));
   return Number.isFinite(n) ? n : 0;
 }
 
-/** Rough won amount for sorting only (fixed exchange rates); 0 when nothing is readable. */
+function foreignRate(currency: string): number {
+  const code = currency.replace(/\s+/g, '').replace(/^\$(?=[A-Z])/, '').replace(/\$$/, '').toUpperCase();
+  return PRIZE_RATES[code] ?? PRIZE_RATES[currency.trim()] ?? 0;
+}
+
+/**
+ * Rough won amount for sorting only (fixed exchange rates); 0 when nothing is readable. Amounts of several
+ * currencies add up ("₹150,000 · $500"). A range ("3천만원 미만~1천만원 이상") counts as the middle of its
+ * bounds, and a lone upper bound ("1천만원 미만") as half of it.
+ */
 export function prizeSortValue(prize: string): number {
-  let total = 0;
-  for (const m of prize.matchAll(/([$€£₹])\s*([\d,]+(?:\.\d+)?)/g)) total += prizeNumber(m[2]) * (PRIZE_RATES[m[1] ?? ''] ?? 0);
-  for (const m of prize.matchAll(/([\d,.]+)\s*억/g)) total += prizeNumber(m[1]) * 1e8;
-  for (const m of prize.matchAll(/([\d,.]+)\s*천만/g)) total += prizeNumber(m[1]) * 1e7;
-  for (const m of prize.matchAll(/([\d,.]+)\s*만/g)) total += prizeNumber(m[1]) * 1e4;
-  return total;
+  const amounts: number[] = [];
+  const rest = prize.replace(FOREIGN_PRIZE, (_, currency: string, n: string, suffix: string | undefined) => {
+    const scale = suffix === undefined ? 1 : /k/i.test(suffix) ? 1e3 : 1e6;
+    amounts.push(prizeNumber(n) * scale * foreignRate(currency));
+    return ' ';
+  });
+  for (const m of rest.matchAll(WON_PRIZE)) {
+    if (m[2] !== undefined) amounts.push(prizeNumber(m[1]) * (WON_UNITS[m[2]] ?? 0));
+    else if (m[3] !== undefined) amounts.push(WON_UNITS[m[3]] ?? 0);
+    else amounts.push(prizeNumber(m[4]));
+  }
+  const values = amounts.filter((n) => n > 0);
+  const [first] = values;
+  if (first === undefined) return 0;
+  if (/미만|이하|이상|초과|~/.test(prize)) {
+    if (values.length >= 2) return (Math.min(...values) + Math.max(...values)) / 2;
+    return /미만|이하/.test(prize) ? first / 2 : first;
+  }
+  return values.reduce((a, b) => a + b, 0);
 }
 
 /** The latest mark on the item or on any source merged into it. */

@@ -145,3 +145,20 @@ func TestFetchThinkgoodLaterPageFails(t *testing.T) {
 		t.Fatalf("ids %v, want %v", ids, want)
 	}
 }
+
+func TestThinkgoodPrize(t *testing.T) {
+	cases := []struct{ money, size, want string }{
+		{"450만원", "1천만원 미만", "450만원"},
+		{" 치킨 모바일 상품권X20명 ", "기타", "치킨 모바일 상품권X20명"},
+		{"5,000,000", "3천만원 미만~1천만원 이상", "5,000,000원"},
+		// "100" may mean 100만원: the size class is shown instead.
+		{"100", "1천만원 미만", "1천만원 미만"},
+		{"", "1천만원 미만", "1천만원 미만"},
+		{"", "기타", ""},
+	}
+	for _, c := range cases {
+		if got := thinkgoodPrize(c.money, c.size); got != c.want {
+			t.Errorf("%q %q: %q, want %q", c.money, c.size, got, c.want)
+		}
+	}
+}

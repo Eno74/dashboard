@@ -387,7 +387,7 @@ describe('settings', () => {
 
   it('defaults the hackathon filter to every source, online and the capital area', () => {
     expect(settings.get().hackathonFilter).toEqual({
-      hiddenSources: [], hiddenFields: [], hiddenTargets: [], online: true, places: ['KR:서울', 'KR:경기', 'KR:인천'], freeOnly: false,
+      hiddenSources: [], hiddenFields: [], hiddenTargets: [], online: true, places: ['KR:서울', 'KR:경기', 'KR:인천'], freeOnly: false, showEvents: false,
     });
   });
 
@@ -411,15 +411,17 @@ describe('settings', () => {
         places: ['KR:부산', 'US', 'US:California', '', 'kr', 'KR:', 'KOR', '서울', 7, null, 'KR:부산'], freeOnly: true,
       },
     }));
-    expect(settings.get().hackathonFilter).toEqual({ hiddenSources: ['mlh', 'devpost'], hiddenFields: [], hiddenTargets: [], online: false, places: ['KR:부산', 'US', 'US:California'], freeOnly: true });
+    expect(settings.get().hackathonFilter).toEqual({ hiddenSources: ['mlh', 'devpost'], hiddenFields: [], hiddenTargets: [], online: false, places: ['KR:부산', 'US', 'US:California'], freeOnly: true, showEvents: false });
   });
 
   it('drops unknown and repeated hidden fields', () => {
     localStorage.setItem(settings.key, JSON.stringify({
       weatherLocation: null,
-      hackathonFilter: { hiddenSources: [], hiddenFields: ['design', 'sports', 'design', 3, 'it'], online: true, places: [], freeOnly: false },
+      hackathonFilter: { hiddenSources: [], hiddenFields: ['design', 'sports', 'design', 3, 'it', 'event'], online: true, places: [], freeOnly: false },
     }));
+    // Events are decided by showEvents, never hidden as a field; an older filter does not show them.
     expect(settings.get().hackathonFilter.hiddenFields).toEqual(['design', 'it']);
+    expect(settings.get().hackathonFilter.showEvents).toBe(false);
     localStorage.setItem(settings.key, JSON.stringify({
       weatherLocation: null, hackathonFilter: { hiddenSources: [], hiddenFields: 'it', online: true, places: [], freeOnly: false },
     }));
@@ -443,7 +445,7 @@ describe('settings', () => {
       weatherLocation: null,
       hackathonFilter: { hiddenSources: [], online: true, regions: ['부산', '서울', 'India', '', 7, '부산', '서울시'], freeOnly: false },
     }));
-    expect(settings.get().hackathonFilter).toEqual({ hiddenSources: [], hiddenFields: [], hiddenTargets: [], online: true, places: ['KR:부산', 'KR:서울'], freeOnly: false });
+    expect(settings.get().hackathonFilter).toEqual({ hiddenSources: [], hiddenFields: [], hiddenTargets: [], online: true, places: ['KR:부산', 'KR:서울'], freeOnly: false, showEvents: false });
   });
 
   it('prefers places over old regions when both are stored', () => {
@@ -460,14 +462,14 @@ describe('settings', () => {
       localStorage.setItem(settings.key, JSON.stringify({
         weatherLocation: null, hackathonFilter: { sources, online: true, regions: [], freeOnly: false },
       }));
-      expect(settings.get().hackathonFilter).toEqual({ hiddenSources, hiddenFields: [], hiddenTargets: [], online: true, places: [], freeOnly: false });
+      expect(settings.get().hackathonFilter).toEqual({ hiddenSources, hiddenFields: [], hiddenTargets: [], online: true, places: [], freeOnly: false, showEvents: false });
     }
   });
 
   it('keeps an all-hidden source and empty place pick', () => {
     const hackathonFilter: HackathonFilter = {
       hiddenSources: ['devevent', 'devpost', 'devfolio', 'unstop', 'mlh', 'contestkorea', 'linkareer', 'thinkgood', 'allcon', 'wevity'],
-      hiddenFields: ['hackathon', 'it', 'science', 'idea', 'design', 'etc'], hiddenTargets: ['teen', 'university', 'adult'], online: true, places: [], freeOnly: false,
+      hiddenFields: ['hackathon', 'it', 'science', 'idea', 'design', 'etc'], hiddenTargets: ['teen', 'university', 'adult'], online: true, places: [], freeOnly: false, showEvents: true,
     };
     expect(updateSettings({ hackathonFilter })).toBe(true);
     expect(settings.get().hackathonFilter).toEqual(hackathonFilter);

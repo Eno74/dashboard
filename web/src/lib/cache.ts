@@ -287,6 +287,7 @@ export const DEFAULT_HACKATHON_FILTER: HackathonFilter = {
   online: true,
   places: ['KR:서울', 'KR:경기', 'KR:인천'],
   freeOnly: false,
+  showEvents: false,
 };
 
 const DEFAULT_SETTINGS: Settings = { weatherLocation: null, hackathonFilter: DEFAULT_HACKATHON_FILTER };
@@ -303,12 +304,13 @@ const LEGACY_HACKATHON_SOURCES: readonly HackathonSource[] = ['devevent', 'devpo
 /**
  * A missing or malformed filter falls back to the default; unknown sources and malformed places are dropped.
  * Unknown or repeated hidden fields and targets are dropped, and a filter stored before fields existed hides none.
+ * `event` is never a hidden field; a filter stored before events existed does not show them.
  * An old `sources` pick (only Dev-Event and Devpost existed) becomes the hidden set of those two, and old
  * `regions` (Korean 시/도 names) become `KR:<name>` when `places` is absent; other names are dropped.
  */
 function parseHackathonFilter(value: unknown): HackathonFilter {
   if (!isRecord(value)) return DEFAULT_HACKATHON_FILTER;
-  const { hiddenSources, hiddenFields, hiddenTargets, sources, online, places, regions, freeOnly } = value;
+  const { hiddenSources, hiddenFields, hiddenTargets, sources, online, places, regions, freeOnly, showEvents } = value;
   if (typeof online !== 'boolean' || typeof freeOnly !== 'boolean') return DEFAULT_HACKATHON_FILTER;
   let picked: string[];
   if (Array.isArray(places)) {
@@ -323,11 +325,13 @@ function parseHackathonFilter(value: unknown): HackathonFilter {
   else return DEFAULT_HACKATHON_FILTER;
   return {
     hiddenSources: hidden,
-    hiddenFields: Array.isArray(hiddenFields) ? [...new Set<ContestField>(hiddenFields.filter(isContestField))] : [],
+    hiddenFields: Array.isArray(hiddenFields)
+      ? [...new Set<ContestField>(hiddenFields.filter((f): f is ContestField => isContestField(f) && f !== 'event'))] : [],
     hiddenTargets: Array.isArray(hiddenTargets) ? [...new Set<ContestTarget>(hiddenTargets.filter(isContestTarget))] : [],
     online,
     places: [...new Set(picked)],
     freeOnly,
+    showEvents: showEvents === true,
   };
 }
 
