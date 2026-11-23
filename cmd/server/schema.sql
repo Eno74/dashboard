@@ -332,11 +332,17 @@ CREATE TABLE IF NOT EXISTS stock_news (
 ) STRICT, WITHOUT ROWID;
 
 -- Marks an account puts on contests of GET /api/hackathons. contest_id: '<source>:<upstream id>'.
+-- title, url and end_at keep what the contest was when marked, so a mark still shows after the
+-- contest has ended and left the list ('' and NULL for marks saved before they existed; added
+-- later, so appended last).
 CREATE TABLE IF NOT EXISTS contest_marks (
   user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   contest_id TEXT    NOT NULL,
   status     TEXT    NOT NULL CHECK (status IN ('interested', 'applied', 'hidden')),
   updated_at INTEGER NOT NULL,
+  title      TEXT    NOT NULL DEFAULT '',
+  url        TEXT    NOT NULL DEFAULT '',
+  end_at     TEXT,
   PRIMARY KEY (user_id, contest_id)
 ) STRICT;
 

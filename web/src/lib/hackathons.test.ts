@@ -290,8 +290,8 @@ describe('sorting', () => {
 describe('marks and new items', () => {
   it('finds the latest mark on the item or a merged source', () => {
     const merged: Hackathon = { ...item, others: [{ id: 'linkareer:1', source: 'linkareer', url: 'https://linkareer.com/activity/1' }] };
-    const older = { id: item.id, status: 'hidden' as const, updatedAt: 1 };
-    const newer = { id: 'linkareer:1', status: 'interested' as const, updatedAt: 2 };
+    const older = { id: item.id, status: 'hidden' as const, updatedAt: 1, title: '', url: '', end: null };
+    const newer = { id: 'linkareer:1', status: 'interested' as const, updatedAt: 2, title: '', url: '', end: null };
     expect(markOf(merged, [older, newer])).toEqual(newer);
     expect(markOf(item, [newer])).toBeNull();
   });

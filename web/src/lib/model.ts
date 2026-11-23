@@ -862,6 +862,12 @@ export interface ContestMark {
   status: ContestMarkStatus;
   /** Unix ms. */
   updatedAt: number;
+  /** The contest as it was when marked, so the mark still shows after the contest leaves the list; '' when not saved. */
+  title: string;
+  /** https link, '' when not saved. */
+  url: string;
+  /** `Hackathon.end` when marked, null when not saved. */
+  end: string | null;
 }
 
 /** One offline venue. */
