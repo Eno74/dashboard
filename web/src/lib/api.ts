@@ -772,7 +772,8 @@ function isOpinionOrNull(v: unknown): v is StockOpinion | null {
 }
 
 function isBrokerConsensus(v: unknown): v is BrokerConsensus {
-  return isRecord(v) && typeof v.broker === 'string' && isOpinionOrNull(v.opinion) && isNumOrNull(v.targetPrice);
+  return isRecord(v) && typeof v.broker === 'string' && isOpinionOrNull(v.opinion) && isNumOrNull(v.targetPrice) &&
+    isStrOrNull(v.reportDate);
 }
 
 function isConsensusSnapshot(v: unknown): v is ConsensusSnapshot {
@@ -816,7 +817,7 @@ export async function getStockConsensus(symbol: string): Promise<StockConsensus>
       opinion: latest.opinion,
       targetPrice: latest.targetPrice,
       eps12m: latest.eps12m,
-      brokers: latest.brokers.map(({ broker, opinion, targetPrice }) => ({ broker, opinion, targetPrice })),
+      brokers: latest.brokers.map(({ broker, opinion, targetPrice, reportDate }) => ({ broker, opinion, targetPrice, reportDate })),
     },
     epsHistory: epsHistory.filter((p) => p !== null),
     changes: changes.filter((c) => c !== null),
