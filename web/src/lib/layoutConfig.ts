@@ -56,7 +56,7 @@ export interface BoardPage {
  */
 export const PAGE_CARDS = {
   stocksHome: ['weather', 'indices', 'holdings', 'ranking', 'backtest', 'economy', 'upcoming', 'rules'],
-  stocksDetail: ['weather', 'quote', 'chart', 'reports', 'grade', 'range', 'events', 'mine'],
+  stocksDetail: ['weather', 'quote', 'chart', 'flow', 'reports', 'grade', 'range', 'events', 'mine'],
   stocksHoldings: ['holdings'],
   stocksTrades: ['trades'],
   stocksSchedule: ['schedule'],
@@ -132,7 +132,7 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
           { card: 'chart', order: 3 },
           {
             row: [
-              { planned: '수급', note: '외국인·기관·개인 순매수, 공매도, 대차잔고', issue: 18, order: 6 },
+              { card: 'flow', order: 6 },
               { card: 'reports', order: 7 },
             ],
           },

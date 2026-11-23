@@ -440,15 +440,18 @@ export type GradeBasis = 'peers' | 'history';
 
 /**
  * Inputs behind a factor, as fractions (0.12 = 12%); `eps12m` (consensus 12-month forward) and
- * `epsTrailing` (fundamentals) are in the stock's currency, `roe` is a fraction.
+ * `epsTrailing` (fundamentals) are in the stock's currency, `roe` is a fraction. `netBuy20d` and
+ * `netBuy5d` are the foreign and institutional net buying over the 20 and 5 trading days before the
+ * graded day, as fractions of the traded value.
  */
 export type GradeMetric =
   | 'return12m1m' | 'ma60Gap' | 'high52Gap' | 'earningsYield' | 'eps12m' | 'epsTrailing' | 'roe'
-  | 'epsRevision' | 'targetRevision';
+  | 'epsRevision' | 'targetRevision' | 'netBuy20d' | 'netBuy5d';
 
 /**
  * One factor of a grade. `ok` has a percentile (1 = most favorable) and its basis; `no-data`: this
- * symbol lacks it that day; `no-source`: the server has no feed for it yet (flow #18).
+ * symbol lacks it that day; `no-source`: the server has no feed for it (flow of US stocks, and of
+ * grades stored before flows were collected).
  */
 export interface GradeFactor {
   id: GradeFactorId;
@@ -541,6 +544,50 @@ export interface StockFundamentals {
   configured: boolean;
   tracked: boolean;
   latest: FundamentalsSnapshot | null;
+}
+
+/** Net buying by investor type over `days` trading days `from`..`to`, in KRW. */
+export interface InvestorFlowWindow {
+  days: number;
+  from: string;
+  to: string;
+  individual: number;
+  foreign: number;
+  institution: number;
+  tradedValue: number;
+}
+
+/** Short selling over `days` trading days; `share` is the percent of the volume sold short. */
+export interface ShortSaleWindow {
+  days: number;
+  from: string;
+  to: string;
+  volume: number;
+  shortVolume: number;
+  share: number | null;
+}
+
+/** Newest lending balance in shares (`value` in KRW) and its change over 5 and 20 trading days. */
+export interface LendingBalance {
+  date: string;
+  balance: number;
+  value: number | null;
+  change5d: number | null;
+  change20d: number | null;
+}
+
+/**
+ * Stored investor flows of a stock. `covered`: its market has a source (domestic stocks only);
+ * windows are the complete 5- and 20-day ones, shortest first.
+ */
+export interface StockFlows {
+  symbol: string;
+  configured: boolean;
+  covered: boolean;
+  tracked: boolean;
+  investors: InvestorFlowWindow[];
+  shortSales: ShortSaleWindow[];
+  lending: LendingBalance | null;
 }
 
 /** One value per backtest horizon: 1, 2 and 3 months. */

@@ -45,6 +45,9 @@ import type {
   FundamentalField,
   FundamentalReason,
   FundamentalsSnapshot,
+  InvestorFlowWindow,
+  LendingBalance,
+  ShortSaleWindow,
   Portfolio,
   PortfolioAccount,
   StockCandle,
@@ -54,6 +57,7 @@ import type {
   StockEventSource,
   StockInterval,
   StockConsensus,
+  StockFlows,
   StockFundamentals,
   StockOpinion,
   StockQuote,
@@ -827,6 +831,7 @@ export async function getStockConsensus(symbol: string): Promise<StockConsensus>
 const GRADE_FACTORS: readonly GradeFactorId[] = ['momentum', 'revision', 'value', 'quality', 'flow', 'chart'];
 const GRADE_METRICS: readonly GradeMetric[] = [
   'return12m1m', 'ma60Gap', 'high52Gap', 'earningsYield', 'eps12m', 'epsTrailing', 'roe', 'epsRevision', 'targetRevision',
+  'netBuy20d', 'netBuy5d',
 ];
 
 function isGradeValue(v: unknown): v is StockGradeValue {
@@ -949,6 +954,35 @@ export async function getStockFundamentals(symbol: string): Promise<StockFundame
   const latest = body.latest === null ? null : toFundamentalsSnapshot(body.latest);
   if (body.latest !== null && latest === null) throw new Error(BAD_SHAPE);
   return { symbol: body.symbol, currency: body.currency, configured: body.configured, tracked: body.tracked, latest };
+}
+
+function isInvestorFlowWindow(v: unknown): v is InvestorFlowWindow {
+  return isRecord(v) && Number.isInteger(v.days) && typeof v.from === 'string' && typeof v.to === 'string' &&
+    isNum(v.individual) && isNum(v.foreign) && isNum(v.institution) && isNum(v.tradedValue);
+}
+
+function isShortSaleWindow(v: unknown): v is ShortSaleWindow {
+  return isRecord(v) && Number.isInteger(v.days) && typeof v.from === 'string' && typeof v.to === 'string' &&
+    isNum(v.volume) && isNum(v.shortVolume) && isNumOrNull(v.share);
+}
+
+function isLendingBalance(v: unknown): v is LendingBalance {
+  return isRecord(v) && typeof v.date === 'string' && isNum(v.balance) && isNumOrNull(v.value) &&
+    isNumOrNull(v.change5d) && isNumOrNull(v.change20d);
+}
+
+/** GET /api/stocks/flows: the stored investor flows of one symbol over 5 and 20 trading days; never calls a source. */
+export async function getStockFlows(symbol: string): Promise<StockFlows> {
+  const body = await readStocks(`/flows?symbol=${encodeURIComponent(symbol)}`);
+  if (!isRecord(body) || typeof body.symbol !== 'string' || typeof body.configured !== 'boolean' ||
+    typeof body.covered !== 'boolean' || typeof body.tracked !== 'boolean' ||
+    !Array.isArray(body.investors) || !body.investors.every(isInvestorFlowWindow) ||
+    !Array.isArray(body.shortSales) || !body.shortSales.every(isShortSaleWindow) ||
+    !(body.lending === null || isLendingBalance(body.lending))) throw new Error(BAD_SHAPE);
+  return {
+    symbol: body.symbol, configured: body.configured, covered: body.covered, tracked: body.tracked,
+    investors: body.investors, shortSales: body.shortSales, lending: body.lending,
+  };
 }
 
 function isPerHorizon<T>(v: unknown, is: (x: unknown) => x is T): v is PerHorizon<T> {
