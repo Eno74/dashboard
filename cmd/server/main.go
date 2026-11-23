@@ -26,8 +26,9 @@ type server struct {
 	tokens accessTokens
 	stocks *stocksService  // nil: DASHBOARD_STOCKS_EMAIL unset
 	events *eventCollector // set with stocks
-	// fundamentals is set with stocks when KIS is configured; nil: no collector (tests run it themselves).
+	// fundamentals and flows are set with stocks when KIS is configured; nil: no collector (tests run them themselves).
 	fundamentals *fundamentalsCollector
+	flows        *flowCollector
 
 	weather *weatherCollector // FRED market weather; reports "unconfigured" without FRED_API_KEY
 
@@ -265,6 +266,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/stocks/grades/history", s.stocksAuthed(s.getStockGradeHistory))
 	mux.HandleFunc("GET /api/stocks/grades/backtest", s.stocksAuthed(s.getStockGradeBacktest))
 	mux.HandleFunc("GET /api/stocks/fundamentals", s.stocksAuthed(s.getStockFundamentals))
+	mux.HandleFunc("GET /api/stocks/flows", s.stocksAuthed(s.getStockFlows))
 	mux.HandleFunc("GET /api/stocks/market-weather", s.stocksAuthed(s.getMarketWeather))
 	// public market data (any signed-in account)
 	mux.HandleFunc("GET /api/crypto/tickers", s.authed(getCryptoTickers))
@@ -334,6 +336,8 @@ func main() {
 	if s.stocks != nil && s.stocks.kis != nil {
 		s.fundamentals = newFundamentalsCollector(s)
 		go s.fundamentals.run(context.Background())
+		s.flows = newFlowCollector(s)
+		go s.flows.run(context.Background())
 	}
 	s.weather = newWeatherCollector(db)
 	if s.weather.configured() {

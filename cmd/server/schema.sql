@@ -275,6 +275,25 @@ CREATE TABLE IF NOT EXISTS stock_fundamentals (
   PRIMARY KEY (symbol, date)
 ) STRICT, WITHOUT ROWID;
 
+-- Daily investor flows of a tracked domestic stock (stock_flows.go), one row per KRX trading day, not per
+-- account. Three KIS quotations fill their own columns, NULL until fetched: net buy value of individuals,
+-- foreigners and institutions and the traded value (KRW); traded and short-sold volume (shares); the
+-- lending balance (shares, and KRW when given). The grades read the rows before each graded day; rows
+-- older than 223 days and rows of untracked symbols are pruned.
+CREATE TABLE IF NOT EXISTS stock_flows (
+  symbol          TEXT NOT NULL,
+  date            TEXT NOT NULL,
+  individual_net  REAL,
+  foreign_net     REAL,
+  institution_net REAL,
+  traded_value    REAL,
+  volume          REAL,
+  short_volume    REAL,
+  lending_balance REAL,
+  lending_value   REAL,
+  PRIMARY KEY (symbol, date)
+) STRICT, WITHOUT ROWID;
+
 -- Marks an account puts on contests of GET /api/hackathons. contest_id: '<source>:<upstream id>'.
 CREATE TABLE IF NOT EXISTS contest_marks (
   user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
