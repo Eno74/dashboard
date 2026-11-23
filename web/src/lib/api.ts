@@ -882,9 +882,9 @@ export async function getStockConsensus(symbol: string): Promise<StockConsensus>
   };
 }
 
-const GRADE_FACTORS: readonly GradeFactorId[] = ['momentum', 'revision', 'value', 'quality', 'flow', 'chart'];
+const GRADE_FACTORS: readonly GradeFactorId[] = ['momentum', 'revision', 'value', 'quality', 'flow'];
 const GRADE_METRICS: readonly GradeMetric[] = [
-  'return12m1m', 'ma60Gap', 'high52Gap', 'earningsYield', 'eps12m', 'epsTrailing', 'roe', 'epsRevision', 'targetRevision',
+  'return12m1m', 'earningsYield', 'eps12m', 'epsTrailing', 'roe', 'epsRevision', 'targetRevision',
   'netBuy20d', 'netBuy5d',
 ];
 

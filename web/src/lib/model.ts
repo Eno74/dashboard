@@ -497,7 +497,7 @@ export interface StockConsensus {
 export type StockGradeValue = -3 | -2 | -1 | 0 | 1 | 2 | 3;
 
 /** Grade factors in display order; equal weights. */
-export type GradeFactorId = 'momentum' | 'revision' | 'value' | 'quality' | 'flow' | 'chart';
+export type GradeFactorId = 'momentum' | 'revision' | 'value' | 'quality' | 'flow';
 
 /** `peers`: ranked among the account's tracked symbols; `history`: against the symbol's own past year. */
 export type GradeBasis = 'peers' | 'history';
@@ -509,7 +509,7 @@ export type GradeBasis = 'peers' | 'history';
  * graded day, as fractions of the traded value.
  */
 export type GradeMetric =
-  | 'return12m1m' | 'ma60Gap' | 'high52Gap' | 'earningsYield' | 'eps12m' | 'epsTrailing' | 'roe'
+  | 'return12m1m' | 'earningsYield' | 'eps12m' | 'epsTrailing' | 'roe'
   | 'epsRevision' | 'targetRevision' | 'netBuy20d' | 'netBuy5d';
 
 /**

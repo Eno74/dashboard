@@ -23,7 +23,7 @@ func TestWalkGradesNoLookAhead(t *testing.T) {
 				candles[i].close *= math.Exp(-0.002 * float64(k-n/2) * float64(i-600))
 				candles[i].high = candles[i].close * 1.01
 			}
-			se, err := newGradeSeries(fmt.Sprintf("S%02d", k), candles[:end], nil, nil, nil)
+			se, err := backtestSeries(fmt.Sprintf("S%02d", k), candles[:end])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -76,7 +76,7 @@ func TestGradeBacktestAPI(t *testing.T) {
 	var bt GradeBacktest
 	getStocksJSON(t, h, "/api/stocks/grades/backtest", &bt)
 	if bt.Symbols != 12 || bt.Basis != "peers" || bt.Rebalances < 20 || bt.From >= bt.To || bt.Recommended != "seven" ||
-		!slices.Equal(bt.Factors, []string{"momentum", "chart"}) {
+		!slices.Equal(bt.Factors, []string{"momentum"}) {
 		t.Fatalf("backtest %+v", bt)
 	}
 	seven := bt.Scales[0]
