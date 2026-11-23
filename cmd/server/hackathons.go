@@ -292,10 +292,12 @@ func (s *server) getHackathons(w http.ResponseWriter, r *http.Request, _ int64) 
 	json.NewEncoder(w).Encode(HackathonList{Items: mergeHackathons(all, now), Failed: failed})
 }
 
-// mergeHackathons drops ended items, merges the same contest from several sources
-// (dedupeContests), and sorts the rest by end, then title.
+// mergeHackathons moves ends to a time the title gives (titleDeadline), merges the same
+// contest from several sources (dedupeContests), drops ended items, and sorts the rest by
+// end, then title. Items that ended earlier today still take part in the merge: a source
+// that closed a contest at 17:00 closes it for a source that only gives the day.
 func mergeHackathons(all []Hackathon, now time.Time) []Hackathon {
-	open := make([]Hackathon, 0, len(all))
+	recent := make([]Hackathon, 0, len(all))
 	for _, h := range all {
 		// Sources may leave these nil; the JSON is always an array.
 		if h.Targets == nil {
@@ -304,21 +306,23 @@ func mergeHackathons(all []Hackathon, now time.Time) []Hackathon {
 		if h.Others == nil {
 			h.Others = []HackathonAlias{}
 		}
+		h = titleDeadline(h)
 		end, ok := hackathonEnd(h.End)
-		if !ok || !now.Before(end) {
+		if !ok || (!now.Before(end) && contestLastDay(end) != contestLastDay(now.Add(time.Nanosecond))) {
 			continue
 		}
-		open = append(open, h)
+		recent = append(recent, h)
 	}
 	type entry struct {
 		h   Hackathon
 		end time.Time
 	}
-	merged := dedupeContests(open)
-	entries := make([]entry, len(merged))
-	for i, h := range merged {
-		end, _ := hackathonEnd(h.End)
-		entries[i] = entry{h, end}
+	merged := dedupeContests(recent)
+	entries := make([]entry, 0, len(merged))
+	for _, h := range merged {
+		if end, _ := hackathonEnd(h.End); now.Before(end) {
+			entries = append(entries, entry{h, end})
+		}
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
 		if !entries[i].end.Equal(entries[j].end) {
