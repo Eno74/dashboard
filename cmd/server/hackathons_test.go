@@ -388,3 +388,31 @@ func getHackathonListOK(t *testing.T, h http.Handler) HackathonList {
 	list, _ := getHackathonList(t, h, http.StatusOK)
 	return list
 }
+
+func TestContestAddedAt(t *testing.T) {
+	seen := time.Date(2026, 11, 23, 20, 0, 0, 0, seoul).UnixMilli()
+	day := int64(24 * time.Hour / time.Millisecond)
+	old, recent, future := "2026-11-01", "2026-11-20", "2026-12-01T10:00:00+09:00"
+	oldMs := time.Date(2026, 11, 1, 0, 0, 0, 0, seoul).UnixMilli()
+	cases := []struct {
+		name      string
+		firstSeen int64
+		h         Hackathon
+		want      int64
+	}{
+		{"listed before tracking", 0, Hackathon{Start: &old}, 0},
+		{"no dates", seen, Hackathon{}, seen},
+		// Entered a deadline-ordered list three weeks after it opened: not new.
+		{"opened long before first sight", seen, Hackathon{Start: &old}, oldMs},
+		{"opened this week", seen, Hackathon{Start: &recent}, seen},
+		{"opens later", seen, Hackathon{Start: &future}, seen},
+		// The posting date wins over the application start.
+		{"posted recently, opened long ago", seen, Hackathon{Start: &old, Posted: seen - day}, seen},
+		{"posted long ago", seen, Hackathon{Posted: seen - 30*day}, seen - 30*day},
+	}
+	for _, c := range cases {
+		if got := contestAddedAt(c.firstSeen, c.h); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
+	}
+}

@@ -57,7 +57,7 @@ func TestFetchContestKorea(t *testing.T) {
 			return
 		}
 		switch q.Get("Txt_sortkey") + " " + q.Get("Txt_sortword") + " " + q.Get("displayrow") {
-		case "a.str_aedate asc 250":
+		case "a.str_aedate asc 500":
 			if mode.Load() == "missing" {
 				w.Write([]byte(`<html><body><div class="list_style_3"></div></body></html>`))
 				return

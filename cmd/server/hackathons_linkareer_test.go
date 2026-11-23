@@ -13,7 +13,7 @@ import (
 // linkareerFixture is trimmed from the real GraphQL response shape; the names are synthetic.
 const linkareerFixture = `{"data":{
 "korean":{"nodes":[
-	{"id":"365130","title":"Vision AI 해커톤","organizationName":"Org B",
+	{"id":"365130","title":"Vision AI 해커톤","organizationName":"Org B","createdAt":1794700000000,
 	 "recruitStartAt":1794754800000,"recruitCloseAt":1799593199999,"awards":"0",
 	 "regions":[{"name":"지역 제한없음"}],"categories":[{"id":"35","name":"과학/공학"},{"id":"40","name":"학술"}],
 	 "targets":[{"name":"대학생"},{"name":"직장인/일반인"}]},
@@ -39,7 +39,8 @@ const linkareerFixture = `{"data":{
 	 "categories":[{"id":"33","name":"캐릭터/만화/게임"}]},
 	{"id":"370003","title":"요리 경연","recruitCloseAt":1799593199999,"categories":[]}
 ]},
-"contests3":{"nodes":[]}
+"contests3":{"nodes":[]},
+"contests4":{"nodes":[]}
 }}`
 
 func newLinkareerServer(t *testing.T, body string) *httptest.Server {
@@ -47,7 +48,7 @@ func newLinkareerServer(t *testing.T, body string) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query().Get("query")
 		if r.Method != http.MethodGet || r.URL.Path != "/graphql" || strings.Contains(q, "categoryIDs") ||
-			!strings.Contains(q, `contests3: activities(filterBy: {activityTypeID: "3", status: OPEN}`) ||
+			!strings.Contains(q, `contests4: activities(filterBy: {activityTypeID: "3", status: OPEN}`) || !strings.Contains(q, "createdAt") ||
 			!strings.Contains(q, `q: "해커톤"`) || !strings.Contains(q, "targets { name }") || r.Header.Get("User-Agent") == "" {
 			http.Error(w, "nope", http.StatusBadRequest)
 			return
@@ -72,7 +73,7 @@ func TestFetchLinkareer(t *testing.T) {
 		{ID: "linkareer:365130", Source: "linkareer", Title: "Vision AI 해커톤",
 			URL: "https://linkareer.com/activity/365130", Host: "Org B", Places: []HackathonPlace{},
 			Fields: []string{"science", "hackathon"}, Tags: []string{"과학/공학", "학술"}, Targets: []string{"university", "adult"}, PeriodKind: "apply",
-			Start: &start2, End: end},
+			Start: &start2, End: end, Posted: 1794700000000},
 		// From a keyword list: a hackathon whatever its title or categories.
 		{ID: "linkareer:363983", Source: "linkareer", Title: "청년 혁신 캠프",
 			URL: "https://linkareer.com/activity/363983", Host: "Org C",
@@ -100,12 +101,12 @@ func TestFetchLinkareer(t *testing.T) {
 // The keyword lists are read first, so the cap cuts contests, never their hackathons.
 func TestFetchLinkareerCap(t *testing.T) {
 	var nodes []string
-	for i := range 300 {
+	for i := range 600 {
 		nodes = append(nodes, fmt.Sprintf(`{"id":"%d","title":"공모전 %d","recruitCloseAt":1799593199999}`, 1000+i, i))
 	}
 	body := `{"data":{"korean":{"nodes":[{"id":"5","title":"청년 해커톤","recruitCloseAt":1799593199999}]},` +
 		`"english":{"nodes":[]},"contests1":{"nodes":[` + strings.Join(nodes, ",") + `]},` +
-		`"contests2":{"nodes":[]},"contests3":{"nodes":[]}}}`
+		`"contests2":{"nodes":[]},"contests3":{"nodes":[]},"contests4":{"nodes":[]}}}`
 	items, err := fetchLinkareer(context.Background(), newLinkareerServer(t, body).URL)
 	if err != nil {
 		t.Fatal(err)
@@ -116,11 +117,11 @@ func TestFetchLinkareerCap(t *testing.T) {
 }
 
 func TestFetchLinkareerFailures(t *testing.T) {
-	lists := `"korean":{"nodes":[]},"english":{"nodes":[]},"contests1":{"nodes":[]},"contests2":{"nodes":[]}`
+	lists := `"korean":{"nodes":[]},"english":{"nodes":[]},"contests1":{"nodes":[]},"contests2":{"nodes":[]},"contests3":{"nodes":[]}`
 	for name, body := range map[string]string{
 		"graphql error": `{"errors":[{"message":"Cannot query field"}],"data":null}`,
 		"missing list":  `{"data":{` + lists + `}}`,
-		"null nodes":    `{"data":{` + lists + `,"contests3":{"nodes":null}}}`,
+		"null nodes":    `{"data":{` + lists + `,"contests4":{"nodes":null}}}`,
 		"not json":      `<html></html>`,
 	} {
 		t.Run(name, func(t *testing.T) {

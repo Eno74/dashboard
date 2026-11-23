@@ -19,8 +19,9 @@ import (
 const (
 	contestkoreaDefaultBase = "https://www.contestkorea.com"
 	// contestkoreaMaxItems is the cap and the 접수중 page size: that list runs earliest 접수
-	// end first, so its rows past the cap could never be kept.
-	contestkoreaMaxItems     = 250
+	// end first, so its rows past the cap could never be kept. 500 holds every open contest
+	// (about 300) in one request.
+	contestkoreaMaxItems     = 500
 	contestkoreaUpcomingRows = 100
 )
 
