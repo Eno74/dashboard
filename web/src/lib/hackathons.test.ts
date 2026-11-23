@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  contestCalendarInput, contestFieldCounts, countryName, filterHackathons, hackathonCountries, hackathonDeadlineLabel, hackathonEndMs, hackathonPeriodText,
-  isNewContest, keepFailedSources, markOf, nextHackathonTickMs, placeKey, prizeSortValue, sortHackathons, targetsText,
+  contestCalendarInput, contestFieldCounts, countryName, filterHackathons, hackathonCountries, hackathonDeadlineLabel, hackathonEndMs,
+  hackathonLocationText, hackathonPeriodText, isContestCalendarEvent, isNewContest, keepFailedSources, markOf, matchesSearch,
+  nextHackathonTickMs, placeKey, prizeSortValue, sortHackathons, targetsText,
 } from './hackathons.ts';
 import type { Hackathon, HackathonFilter, HackathonPlace } from './model.ts';
 
@@ -87,6 +88,12 @@ describe('hackathon labels', () => {
     expect(hackathonDeadlineLabel({ ...item, end: '2026-11-20' }, Date.parse('2026-11-19T15:00:00Z'))).toBe('오늘 마감');
   });
 
+  it('gives the time of a deadline due today, except for MLH filler times', () => {
+    expect(hackathonDeadlineLabel({ ...item, end: '2026-11-19T21:00:00+09:00' }, now)).toBe('오늘 21:00 마감');
+    expect(hackathonDeadlineLabel({ ...item, periodKind: 'event', end: '2026-11-19T18:30:00+09:00' }, now)).toBe('오늘 18:30 종료');
+    expect(hackathonDeadlineLabel({ ...item, source: 'mlh', periodKind: 'event', end: '2026-11-19T19:11:11+09:00' }, now)).toBe('오늘 종료');
+  });
+
   it('shows an upcoming event date with a Korean weekday', () => {
     expect(hackathonDeadlineLabel({ ...item, periodKind: 'event', start: '2026-11-21' }, now)).toBe('행사 11.21(토)');
     expect(hackathonDeadlineLabel({ ...item, periodKind: 'event', start: '2026-11-18', end: '2026-11-19' }, now)).toBe('오늘 종료');
@@ -96,6 +103,28 @@ describe('hackathon labels', () => {
   it('formats full periods', () => {
     expect(hackathonPeriodText({ ...item, start: '2026-11-21T09:30:00+09:00' })).toBe('2026.11.21(토) 09:30 ~ 2026.11.22(일)');
     expect(hackathonPeriodText(item)).toBe('~ 2026.11.22(일)');
+    expect(hackathonPeriodText({ ...item, source: 'mlh', start: '2026-11-21T10:11:11+09:00', end: '2026-11-23T08:59:59+09:00' }))
+      .toBe('2026.11.21(토) ~ 2026.11.23(월)');
+  });
+
+  it('says where to take part, or nothing when unknown', () => {
+    expect(hackathonLocationText(item)).toBe('서울 강남구');
+    expect(hackathonLocationText({ online: true, places: [] })).toBe('온라인');
+    expect(hackathonLocationText({ online: true, places: [gangnam] })).toBe('온·오프라인 병행 · 서울 강남구');
+    expect(hackathonLocationText({ online: false, places: [] })).toBe('');
+  });
+});
+
+describe('matchesSearch', () => {
+  const english = { ...item, title: 'Global AI Hackathon', fields: ['hackathon'] as Hackathon['fields'] };
+  const design = { ...item, title: '포스터 공모전', host: '서울시', tags: ['포스터'], fields: ['design'] as Hackathon['fields'] };
+  it('finds a hackathon by either name and a contest by its field name', () => {
+    expect(matchesSearch(english, '해커톤')).toBe(true);
+    expect(matchesSearch({ ...english, title: '청년 해커톤', fields: ['idea'] }, 'hackathon')).toBe(true);
+    expect(matchesSearch(design, '디자인')).toBe(true);
+    expect(matchesSearch(design, '서울시')).toBe(true);
+    expect(matchesSearch(design, '해커톤')).toBe(false);
+    expect(matchesSearch(design, '')).toBe(true);
   });
 });
 
@@ -281,6 +310,15 @@ describe('contestCalendarInput', () => {
     });
     expect(contestCalendarInput({ ...item, end: '2026-11-22T23:59:00+09:00' }).start).toBe('2026-11-22');
     expect(contestCalendarInput({ ...item, end: '2026-11-22T00:00:00+09:00' })).toMatchObject({ start: '2026-11-21', end: '2026-11-22' });
+  });
+
+  it('writes the deadline time in the title and still knows events added without it', () => {
+    const early = { ...item, end: '2026-11-25T03:29:00+09:00' };
+    expect(contestCalendarInput(early)).toMatchObject({ title: '[마감 03:29] 해커톤', start: '2026-11-25' });
+    expect(isContestCalendarEvent({ allDay: true, title: '[마감 03:29] 해커톤', start: '2026-11-25' }, early)).toBe(true);
+    expect(isContestCalendarEvent({ allDay: true, title: '[마감] 해커톤', start: '2026-11-25' }, early)).toBe(true);
+    expect(isContestCalendarEvent({ allDay: true, title: '[마감] 해커톤', start: '2026-11-24' }, early)).toBe(false);
+    expect(isContestCalendarEvent({ allDay: false, title: '[마감 03:29] 해커톤', start: '2026-11-25' }, early)).toBe(false);
   });
 
   it('cuts long titles and drops long links', () => {
