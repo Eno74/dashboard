@@ -53,7 +53,7 @@ func TestFactorStudyLowVolatilityWins(t *testing.T) {
 	dates := gradeDays(time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC), 900)
 	var all []*gradeSeries
 	for k := range 12 {
-		se, err := backtestSeries(fmt.Sprintf("S%02d", k), noisyCandles(dates, 0.002-0.0003*float64(k), 0.005+0.003*float64(k), uint64(k)))
+		se, err := newGradeSeries(fmt.Sprintf("S%02d", k), noisyCandles(dates, 0.002-0.0003*float64(k), 0.005+0.003*float64(k), uint64(k)), nil, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

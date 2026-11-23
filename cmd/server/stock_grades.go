@@ -36,7 +36,7 @@ import (
 // gradeModel versions the grade computation; a change rebuilds every account's rows once. 1 (rows
 // without a build record) predates the ROE quality, the trailing-EPS value and the flows (#47, #50);
 // 2 adds them and the accumulating status; 3 drops the chart factor, which added nothing to momentum
-// in the factor study (#53).
+// in the factor study (#53), and grades a symbol on a single factor (momentum alone).
 const gradeModel = 3
 
 const (
@@ -55,9 +55,10 @@ const (
 	gradeMinOwn    = 60
 	// gradeStaleDays: a symbol whose newest candle is older than this (halted, delisted) sits out.
 	gradeStaleDays = 10
-	// gradeMinFactors is how many factors a grade needs (gradeSeries.minFactors; the backtest, which
-	// has momentum only, lowers it for its own series).
-	gradeMinFactors = 2
+	// gradeMinFactors is how many factors a grade needs: one, so a symbol with momentum alone (a US
+	// stock before its fundamentals build up) is graded on it (gradeSeries.minFactors; the factor
+	// study raises it to require its pair).
+	gradeMinFactors = 1
 	gradeHysteresis = 0.05
 	// Momentum: 12-month return without the latest month.
 	momentumLookback = 252
@@ -245,8 +246,8 @@ type gradeSeries struct {
 	raw     [gradeFactorCount][]float64
 	own     []float64 // own-past composite memo
 	ownDone []bool
-	// minFactors is how many factors a grade of this series needs: gradeMinFactors, or fewer in the
-	// backtest, which has momentum only.
+	// minFactors is how many factors a grade of this series needs: gradeMinFactors, or two in the
+	// factor study's pairs.
 	minFactors int
 }
 

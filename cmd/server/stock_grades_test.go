@@ -166,9 +166,12 @@ func TestScoreDayPeersAndOwnHistory(t *testing.T) {
 		t.Fatalf("missing value %+v", v)
 	}
 
-	// Momentum alone is one factor, under gradeMinFactors: no grade.
-	if got := scoreDay(build(3, 0, 0, 0), day); len(got) != 0 {
-		t.Fatalf("momentum only graded %v", got)
+	// Momentum alone is enough for a grade: three symbols without other inputs are graded against their
+	// own past on it, with one of five factors used.
+	only := build(3, 0, 0, 0)
+	if got := scoreDay(only, day); len(got) != 3 || got[only[0]].basis != "history" ||
+		factorOf(t, got[only[0]], "momentum").Status != "ok" || factorOf(t, got[only[0]], "value").Status != "no-data" {
+		t.Fatalf("momentum only %+v", got)
 	}
 	// Three symbols with a fundamentals snapshot every day: each is ranked against its own past year.
 	all = nil

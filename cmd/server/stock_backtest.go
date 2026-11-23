@@ -22,8 +22,7 @@ import (
 // weight ("hold", the buy-and-hold of the list over the same window).
 //
 // Only momentum has a past: consensus, fundamentals and flows begin with their collection
-// (fundamentals are kept 213 days, flows 223), so the backtest grades on momentum alone, with its
-// series needing one factor instead of gradeMinFactors (backtestSeries).
+// (fundamentals are kept 213 days, flows 223), so the backtest grades on momentum alone.
 
 const (
 	backtestStep = 21
@@ -40,16 +39,6 @@ var backtestHorizons = [3]int{21, 42, 63}
 
 // backtestFactors are the factors the backtest grades on.
 var backtestFactors = []string{gradeFactorIDs[factorMomentum]}
-
-// backtestSeries is a series of candles only, graded on momentum alone.
-func backtestSeries(symbol string, candles []gradeCandle) (*gradeSeries, error) {
-	se, err := newGradeSeries(symbol, candles, nil, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-	se.minFactors = 1
-	return se, nil
-}
 
 // BacktestGrade is one grade's forward returns per horizon as fractions; nil without observations.
 type BacktestGrade struct {
@@ -153,7 +142,7 @@ func walkGrades(all []*gradeSeries, alone bool) (grades [][]int8, basis [][]byte
 }
 
 // runGradeBacktest grades all walking forward (walkGrades) and measures the forward returns of
-// each grade. The series come from backtestSeries, so only momentum counts.
+// each grade. The series carry candles only, so only momentum counts.
 func runGradeBacktest(all []*gradeSeries, alone bool) GradeBacktest {
 	out := GradeBacktest{Factors: backtestFactors, Horizons: backtestHorizons}
 	grades, basis, days, first := walkGrades(all, alone)
@@ -335,7 +324,7 @@ func recommendScale(scales [2]BacktestScale) string {
 	return "none"
 }
 
-// loadBacktestSeries reads every stored candle of each symbol into a backtestSeries.
+// loadBacktestSeries reads every stored candle of each symbol, without other factor inputs.
 func loadBacktestSeries(ctx context.Context, q queryer, symbols []string) ([]*gradeSeries, error) {
 	out := make([]*gradeSeries, 0, len(symbols))
 	for _, sym := range symbols {
@@ -343,7 +332,7 @@ func loadBacktestSeries(ctx context.Context, q queryer, symbols []string) ([]*gr
 		if err != nil {
 			return nil, err
 		}
-		se, err := backtestSeries(sym, candles)
+		se, err := newGradeSeries(sym, candles, nil, nil, nil)
 		if err != nil {
 			return nil, err
 		}

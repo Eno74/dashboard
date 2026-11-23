@@ -333,7 +333,7 @@ func withCandidate(all []*gradeSeries, c studyCandidate) []*gradeSeries {
 				cp.raw[studySlot][i] = c.sign * v
 			}
 		}
-		cp.own, cp.ownDone, cp.minFactors = make([]float64, len(se.days)), make([]bool, len(se.days)), gradeMinFactors
+		cp.own, cp.ownDone, cp.minFactors = make([]float64, len(se.days)), make([]bool, len(se.days)), 2
 		out[k] = &cp
 	}
 	return out
