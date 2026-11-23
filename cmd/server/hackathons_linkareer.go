@@ -16,30 +16,32 @@ const (
 	// it); the code GETs <base>/graphql. Activity pages live on linkareerWebBase.
 	linkareerDefaultBase = "https://api.linkareer.com"
 	linkareerWebBase     = "https://linkareer.com"
-	linkareerMaxItems    = 250
+	// linkareerMaxItems holds every open contest (about 380) and the keyword lists.
+	linkareerMaxItems = 500
 	// linkareerNoRegion is the region Linkareer gives an activity open to every region.
 	linkareerNoRegion = "지역 제한없음"
 )
 
 // linkareerQuery reads, in one request, open activities of any type whose text mentions
-// 해커톤 or hackathon, and the first 300 open contests (activity type 3, every category; the
-// API caps pageSize at 100). Each list runs earliest application deadline first. awards is
-// the prize in 만원.
+// 해커톤 or hackathon, and the first 400 open contests (activity type 3, every category; the
+// API caps pageSize at 100), which is every open contest. Each list runs earliest
+// application deadline first. awards is the prize in 만원; createdAt is when the notice went up.
 const linkareerQuery = `query Hackathons {
 korean: activities(filterBy: {status: OPEN, q: "해커톤"}, orderBy: {field: RECRUIT_CLOSE_AT, direction: ASC}, pagination: {page: 1, pageSize: 50}) { nodes { ...item } }
 english: activities(filterBy: {status: OPEN, q: "hackathon"}, orderBy: {field: RECRUIT_CLOSE_AT, direction: ASC}, pagination: {page: 1, pageSize: 50}) { nodes { ...item } }
 contests1: activities(filterBy: {activityTypeID: "3", status: OPEN}, orderBy: {field: RECRUIT_CLOSE_AT, direction: ASC}, pagination: {page: 1, pageSize: 100}) { nodes { ...item } }
 contests2: activities(filterBy: {activityTypeID: "3", status: OPEN}, orderBy: {field: RECRUIT_CLOSE_AT, direction: ASC}, pagination: {page: 2, pageSize: 100}) { nodes { ...item } }
 contests3: activities(filterBy: {activityTypeID: "3", status: OPEN}, orderBy: {field: RECRUIT_CLOSE_AT, direction: ASC}, pagination: {page: 3, pageSize: 100}) { nodes { ...item } }
+contests4: activities(filterBy: {activityTypeID: "3", status: OPEN}, orderBy: {field: RECRUIT_CLOSE_AT, direction: ASC}, pagination: {page: 4, pageSize: 100}) { nodes { ...item } }
 }
-fragment item on Activity { id title organizationName recruitStartAt recruitCloseAt awards regions { name } categories { id name } targets { name } }`
+fragment item on Activity { id title organizationName createdAt recruitStartAt recruitCloseAt awards regions { name } categories { id name } targets { name } }`
 
 // linkareerLists are the query's lists in reading order; keyword lists come first so their
 // hackathons always fit under linkareerMaxItems.
 var linkareerLists = []struct {
 	alias   string
 	keyword bool
-}{{"korean", true}, {"english", true}, {"contests1", false}, {"contests2", false}, {"contests3", false}}
+}{{"korean", true}, {"english", true}, {"contests1", false}, {"contests2", false}, {"contests3", false}, {"contests4", false}}
 
 // linkareerCategoryFields maps contest category ids to contest fields. 39 (해외) and the
 // categories of other activity types (멘토링, ...) name no field.
@@ -77,6 +79,7 @@ type linkareerActivity struct {
 	ID               string `json:"id"`
 	Title            string `json:"title"`
 	OrganizationName string `json:"organizationName"`
+	CreatedAt        *int64 `json:"createdAt"`
 	RecruitStartAt   *int64 `json:"recruitStartAt"`
 	RecruitCloseAt   *int64 `json:"recruitCloseAt"`
 	Awards           string `json:"awards"`
@@ -179,12 +182,21 @@ func (a linkareerActivity) hackathon(keyword bool) (Hackathon, bool) {
 		PeriodKind: "apply",
 		Start:      start,
 		End:        linkareerTime(*a.RecruitCloseAt),
+		Posted:     linkareerPosted(a.CreatedAt),
 	}, true
 }
 
 // linkareerTime formats epoch milliseconds as RFC 3339 in Asia/Seoul.
 func linkareerTime(ms int64) string {
 	return time.UnixMilli(ms).In(seoul).Format(time.RFC3339)
+}
+
+// linkareerPosted is createdAt (epoch ms), 0 when missing.
+func linkareerPosted(ms *int64) int64 {
+	if ms == nil || *ms <= 0 {
+		return 0
+	}
+	return *ms
 }
 
 // linkareerPrize renders the 시상 규모 (an integer in 만원, as the site shows it); zero or

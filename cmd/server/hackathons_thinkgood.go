@@ -19,12 +19,20 @@ const (
 	thinkgoodDefaultBase = "https://www.thinkcontest.com"
 	thinkgoodWebBase     = "https://www.thinkcontest.com"
 	thinkgoodListPath    = "/thinkgood/user/contest/subList.do"
-	// The page size is fixed at 10 and a page takes over a second, so only the first pages
-	// (open contests, nearest deadline first) are read, concurrently.
-	thinkgoodPages    = 6
-	thinkgoodMaxItems = 250
-	thinkgoodTime     = "2006-01-02 15:04:05"
+	// The page size is fixed at 10 and the site answers about five pages a second, so all
+	// open contests (about 290) do not fit the fetch deadline. One concurrent round reads the
+	// nearest deadlines and the newest notices (new contests whatever their deadline).
+	thinkgoodDeadlinePages = 5
+	thinkgoodNewestPages   = 10
+	thinkgoodMaxItems      = 250
+	thinkgoodTime          = "2006-01-02 15:04:05"
 )
+
+// thinkgoodLists are the list orders read: nearest deadline first, then newest notice first.
+var thinkgoodLists = []struct {
+	sidx, sord string
+	pages      int
+}{{"d_day", "ASC", thinkgoodDeadlinePages}, {"putup_sdt", "DESC", thinkgoodNewestPages}}
 
 type thinkgoodResponse struct {
 	// Raw rows so one malformed row is skipped; a pointer tells a missing list from an empty one.
@@ -41,20 +49,29 @@ type thinkgoodRow struct {
 	FieldNames     string          `json:"contest_field_nm"`
 	QualifiedNames string          `json:"enter_qualified_nm"`
 	AwardSize      string          `json:"award_size_nm"`
+	PutUpAt        string          `json:"putup_sdt"`
 }
 
 // fetchThinkgood reads open contests from ThinkGood's list API (JSON POSTs, read-only, no
-// login). Only a failed or malformed first page fails the source.
+// login), every page of thinkgoodLists concurrently. Only a failed or malformed first page
+// of the deadline list fails the source.
 func fetchThinkgood(ctx context.Context, base string) ([]Hackathon, error) {
-	pages := make([][]json.RawMessage, thinkgoodPages)
-	errs := make([]error, thinkgoodPages)
+	n := 0
+	for _, list := range thinkgoodLists {
+		n += list.pages
+	}
+	pages := make([][]json.RawMessage, n)
+	errs := make([]error, n)
 	var wg sync.WaitGroup
-	for i := range thinkgoodPages {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			pages[i], errs[i] = thinkgoodPage(ctx, base, i+1)
-		}()
+	i := 0
+	for _, list := range thinkgoodLists {
+		for p := range list.pages {
+			k := i
+			wg.Go(func() {
+				pages[k], errs[k] = thinkgoodPage(ctx, base, list.sidx, list.sord, p+1)
+			})
+			i++
+		}
 	}
 	wg.Wait()
 	if errs[0] != nil {
@@ -62,10 +79,7 @@ func fetchThinkgood(ctx context.Context, base string) ([]Hackathon, error) {
 	}
 	out := []Hackathon{}
 	seen := map[string]bool{}
-	for i, rows := range pages {
-		if errs[i] != nil {
-			continue
-		}
+	for _, rows := range pages {
 		for _, raw := range rows {
 			if len(out) >= thinkgoodMaxItems {
 				return out, nil
@@ -83,8 +97,8 @@ func fetchThinkgood(ctx context.Context, base string) ([]Hackathon, error) {
 	return out, nil
 }
 
-func thinkgoodPage(ctx context.Context, base string, page int) ([]json.RawMessage, error) {
-	req := fmt.Sprintf(`{"recordsPerPage":10,"currentPageNo":%d,"searchProcess":"ING","searchStatus":"Y","sidx":"d_day","sord":"ASC"}`, page)
+func thinkgoodPage(ctx context.Context, base, sidx, sord string, page int) ([]json.RawMessage, error) {
+	req := fmt.Sprintf(`{"recordsPerPage":10,"currentPageNo":%d,"searchProcess":"ING","searchStatus":"Y","sidx":%q,"sord":%q}`, page, sidx, sord)
 	body, err := hackathonRequest(ctx, "thinkgood", http.MethodPost, base+thinkgoodListPath, "application/json", "application/json", []byte(req))
 	if err != nil {
 		return nil, err
@@ -125,6 +139,10 @@ func (r thinkgoodRow) hackathon() (Hackathon, bool) {
 		prize = ""
 	}
 	id := strconv.FormatInt(pk, 10)
+	var posted int64
+	if t, _, ok := thinkgoodDate(r.PutUpAt); ok {
+		posted = t.UnixMilli()
+	}
 	return Hackathon{
 		ID:         "thinkgood:" + id,
 		Source:     "thinkgood",
@@ -140,6 +158,7 @@ func (r thinkgoodRow) hackathon() (Hackathon, bool) {
 		PeriodKind: "apply",
 		Start:      start,
 		End:        end,
+		Posted:     posted,
 	}, true
 }
 

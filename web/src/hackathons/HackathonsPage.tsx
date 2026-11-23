@@ -32,12 +32,6 @@ const VIEW_NAMES: readonly (readonly [ContestView, string])[] = [['all', '전체
 export function HackathonsPage() {
   const { session, account } = useActiveAccount();
 
-  // "New" contests are the ones first seen after the previous visit to this page on this device.
-  useEffect(() => {
-    contestsSeenAt.set(Date.now());
-    return () => { contestsSeenAt.set(Date.now()); };
-  }, []);
-
   return (
     <DivePage className="hackathons" bar={<h1>공모전</h1>}>
       {account === null ? <LoginPanel session={session} /> : <HackathonsBoard />}
@@ -61,8 +55,9 @@ export function HackathonsBoard() {
   const limit = more.key === listKey ? more.limit : CARDS_PER_PAGE;
   const marks = useCached(caches.contestMarks);
   const calendar = useCached(caches.calendar);
-  // "New" means first seen by the server after the previous visit on this device.
+  // "New" means made new by the server (addedAt) after the list last shown on this device.
   const [seenAt] = useState(() => contestsSeenAt.get());
+  const shownAt = cached.fetchedAt;
   // Keyed by the mark id being written; null is a pending removal.
   const [pending, setPending] = useState<Record<string, ContestMarkStatus | null>>({});
   const [markError, setMarkError] = useState<string | null>(null);
@@ -74,6 +69,12 @@ export function HackathonsBoard() {
     void requestRefresh('hackathons');
     return stop;
   }, []);
+
+  // Only what was actually shown counts as seen: a stale or failed refresh leaves the newer
+  // contests new for the next visit.
+  useEffect(() => {
+    if (shownAt !== null) contestsSeenAt.set(Math.max(contestsSeenAt.get() ?? 0, shownAt));
+  }, [shownAt]);
 
   useEffect(() => {
     const stop = trackRefreshTarget('contestMarks', {});

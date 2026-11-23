@@ -9,7 +9,40 @@ import (
 const (
 	contestSeenKeep     = 60 * 24 * time.Hour
 	contestEndChangeFor = 14 * 24 * time.Hour
+	// contestNewFor is how long after its notice went up (or its application opened) a
+	// contest first seen by the server still counts as new.
+	contestNewFor = 7 * 24 * time.Hour
 )
+
+// contestAddedAt is when h became new: the server's first sight, unless the source says the
+// notice went up (Posted) or the application opened (Start) more than contestNewFor before
+// that. Then the notice is old and only entered the fetched list late (lists read by
+// deadline, or a source that was down), and that earlier time is used instead, so the contest
+// is not shown as new and sorts by its age. firstSeen 0 (listed before tracking) stays 0.
+func contestAddedAt(firstSeen int64, h Hackathon) int64 {
+	if firstSeen == 0 {
+		return 0
+	}
+	opened := h.Posted
+	if opened == 0 && h.Start != nil {
+		if t, ok := hackathonStart(*h.Start); ok {
+			opened = t.UnixMilli()
+		}
+	}
+	if opened > 0 && opened < firstSeen-contestNewFor.Milliseconds() {
+		return opened
+	}
+	return firstSeen
+}
+
+// hackathonStart is the instant a start value begins; a date-only start begins at Seoul midnight.
+func hackathonStart(s string) (time.Time, bool) {
+	if d, err := time.ParseInLocation(dateLayout, s, seoul); err == nil {
+		return d, true
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	return t, err == nil
+}
 
 // contestSeen is what the server knows of one contest across requests.
 type contestSeen struct {

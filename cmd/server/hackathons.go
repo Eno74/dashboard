@@ -43,8 +43,9 @@ var hackathonTitle = regexp.MustCompile(`(?i)해커톤|hackathon`)
 // contest fields ("hackathon", "it", "science", "idea", "design", "etc"), never empty.
 // Targets is "teen", "university", "adult" in that order (empty when the source does not say).
 // Others lists the same contest from other sources merged into this item. AddedAt is when the
-// server first saw the contest (Unix ms, 0 when it was listed before tracking began);
-// PreviousEnd is the end before a change within the last 14 days.
+// contest became new to the server (contestAddedAt; Unix ms, 0 when it was listed before
+// tracking began); PreviousEnd is the end before a change within the last 14 days. Posted is
+// when the source says the notice went up (Unix ms, 0 when it does not say); it is not served.
 type Hackathon struct {
 	ID          string           `json:"id"`
 	Source      string           `json:"source"`
@@ -64,6 +65,7 @@ type Hackathon struct {
 	Others      []HackathonAlias `json:"others"`
 	AddedAt     int64            `json:"addedAt"`
 	PreviousEnd *string          `json:"previousEnd"`
+	Posted      int64            `json:"-"`
 }
 
 // HackathonAlias is the same contest as listed by another source.
@@ -277,7 +279,7 @@ func (s *server) getHackathons(w http.ResponseWriter, r *http.Request, _ int64) 
 	}
 	for i := range all {
 		if c, ok := seen[all[i].ID]; ok {
-			all[i].AddedAt = c.firstSeen
+			all[i].AddedAt = contestAddedAt(c.firstSeen, all[i])
 			all[i].PreviousEnd = c.previousEnd
 		} else {
 			all[i].AddedAt = 0

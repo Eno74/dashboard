@@ -14,11 +14,11 @@ import (
 
 const (
 	unstopDefaultBase = "https://unstop.com"
-	// The public search has no deadline sort, so every open hackathon (~170) is read
+	// The public search has no deadline sort, so every open hackathon (~180) is read
 	// (page 1, then the rest in parallel) and sorted here. 60 items are ~0.7 MB.
 	unstopPerPage  = 60
-	unstopMaxPages = 3
-	unstopMaxItems = 150
+	unstopMaxPages = 5
+	unstopMaxItems = 300
 	unstopMaxTags  = 5
 )
 
