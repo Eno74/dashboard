@@ -385,11 +385,12 @@ export interface MarketWeather {
 /** Normalized broker investment opinion, most negative first. */
 export type StockOpinion = 'strong-sell' | 'sell' | 'hold' | 'buy' | 'strong-buy';
 
-/** One broker's latest opinion and target price in the stock's currency. */
+/** One broker's latest opinion and target price in the stock's currency; `reportDate` is that report's date. */
 export interface BrokerConsensus {
   broker: string;
   opinion: StockOpinion | null;
   targetPrice: number | null;
+  reportDate: string | null;
 }
 
 /** Broker consensus of one stock on one Seoul date; `targetPrice` is the mean broker target. */

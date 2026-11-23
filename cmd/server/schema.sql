@@ -211,6 +211,7 @@ CREATE TABLE IF NOT EXISTS stock_consensus_brokers (
   broker       TEXT NOT NULL,
   opinion      TEXT CHECK (opinion IN ('strong-sell', 'sell', 'hold', 'buy', 'strong-buy')),
   target_price REAL,
+  report_date  TEXT, -- YYYY-MM-DD of the broker report the row comes from; NULL for rows stored before it
   PRIMARY KEY (symbol, date, broker),
   FOREIGN KEY (symbol, date) REFERENCES stock_consensus (symbol, date) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;

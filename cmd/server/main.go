@@ -74,6 +74,9 @@ func applySchema(db *sql.DB, schema string) error {
 	if err = addSessionCreatedColumn(tx); err != nil {
 		return err
 	}
+	if err = addConsensusReportDateColumn(tx); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(schema); err != nil {
 		return err
 	}
@@ -154,6 +157,20 @@ func addSessionCreatedColumn(tx *sql.Tx) error {
 		return err
 	}
 	_, err := tx.Exec(`UPDATE sessions SET created_at = ?`, nowMillis())
+	return err
+}
+
+// addConsensusReportDateColumn appends stock_consensus_brokers.report_date; rows stored before it
+// have no report date (NULL).
+func addConsensusReportDateColumn(tx *sql.Tx) error {
+	var exists, has bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'stock_consensus_brokers')`).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('stock_consensus_brokers') WHERE name = 'report_date')`).Scan(&has); err != nil || has {
+		return err
+	}
+	_, err := tx.Exec(`ALTER TABLE stock_consensus_brokers ADD COLUMN report_date TEXT`)
 	return err
 }
 
