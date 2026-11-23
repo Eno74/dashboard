@@ -513,16 +513,23 @@ export type GradeMetric =
   | 'epsRevision' | 'targetRevision' | 'netBuy20d' | 'netBuy5d';
 
 /**
- * One factor of a grade. `ok` has a percentile (1 = most favorable) and its basis; `no-data`: this
- * symbol lacks it that day; `no-source`: the server has no feed for it (flow of US stocks, and of
- * grades stored before flows were collected).
+ * One factor of a grade. `ok` has a percentile (1 = most favorable) and its basis; `accumulating`:
+ * still building up, `remaining` more days to the next requirement, which `waitFor` names (`history`:
+ * own past values to rank against, trading days; `input`: the input history the value needs, calendar
+ * days of consensus for revision, trading days otherwise); `no-data`: this symbol lacks it that day;
+ * `no-source`: the server has no feed for it (revision and flow of US stocks; grades of the previous
+ * model also say so for quality and domestic flows).
  */
 export interface GradeFactor {
   id: GradeFactorId;
-  status: 'ok' | 'no-data' | 'no-source';
+  status: 'ok' | 'accumulating' | 'no-data' | 'no-source';
   percentile: number | null;
   basis: GradeBasis | null;
   metrics: Partial<Record<GradeMetric, number>>;
+  /** Days still needed when `accumulating`, else null. */
+  remaining: number | null;
+  /** What an `accumulating` factor waits for, else null. */
+  waitFor: 'history' | 'input' | null;
 }
 
 /** The grade of one trading day. */

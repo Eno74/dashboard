@@ -900,16 +900,23 @@ function toGradePoint(v: unknown): GradePoint | null {
   return isRecord(v) && typeof v.date === 'string' && isGradeValue(v.grade) ? { date: v.date, grade: v.grade } : null;
 }
 
+const GRADE_STATUSES: readonly GradeFactor['status'][] = ['ok', 'accumulating', 'no-data', 'no-source'];
+
+/** A grade factor; `remaining` and `waitFor` are absent from grades cached before the accumulating status. */
 function toGradeFactor(v: unknown, id: GradeFactorId): GradeFactor | null {
-  if (!isRecord(v) || v.id !== id || (v.status !== 'ok' && v.status !== 'no-data' && v.status !== 'no-source') ||
+  if (!isRecord(v) || v.id !== id || !GRADE_STATUSES.includes(v.status as GradeFactor['status']) ||
     !isNumOrNull(v.percentile) || !(v.basis === null || isGradeBasis(v.basis)) || !isRecord(v.metrics) ||
     (v.status === 'ok') !== (v.percentile !== null && v.basis !== null)) return null;
+  const remaining = v.remaining ?? null;
+  const waitFor = v.waitFor ?? null;
+  if (!isNumOrNull(remaining) || !(waitFor === null || waitFor === 'history' || waitFor === 'input') ||
+    (v.status === 'accumulating') !== (remaining !== null && waitFor !== null)) return null;
   const metrics: GradeFactor['metrics'] = {};
   for (const [name, value] of Object.entries(v.metrics)) {
     if (!GRADE_METRICS.includes(name as GradeMetric) || !isNum(value)) return null;
     metrics[name as GradeMetric] = value;
   }
-  return { id, status: v.status, percentile: v.percentile, basis: v.basis, metrics };
+  return { id, status: v.status as GradeFactor['status'], percentile: v.percentile, basis: v.basis, metrics, remaining, waitFor };
 }
 
 function toStockGrade(v: unknown): StockGrade | null {
