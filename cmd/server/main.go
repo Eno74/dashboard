@@ -82,6 +82,9 @@ func applySchema(db *sql.DB, schema string) error {
 	if err = addConsensusReportDateColumn(tx); err != nil {
 		return err
 	}
+	if err = addContestMarkSnapshotColumns(tx); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(schema); err != nil {
 		return err
 	}
@@ -177,6 +180,30 @@ func addConsensusReportDateColumn(tx *sql.Tx) error {
 	}
 	_, err := tx.Exec(`ALTER TABLE stock_consensus_brokers ADD COLUMN report_date TEXT`)
 	return err
+}
+
+// addContestMarkSnapshotColumns appends contest_marks.title, url and end_at; marks stored
+// before them keep no snapshot (empty title and url, NULL end).
+func addContestMarkSnapshotColumns(tx *sql.Tx) error {
+	var exists bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'contest_marks')`).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	for _, column := range []struct{ name, def string }{
+		{"title", "TEXT NOT NULL DEFAULT ''"}, {"url", "TEXT NOT NULL DEFAULT ''"}, {"end_at", "TEXT"},
+	} {
+		var has bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('contest_marks') WHERE name = ?)`, column.name).Scan(&has); err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		if _, err := tx.Exec("ALTER TABLE contest_marks ADD COLUMN " + column.name + " " + column.def); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *server) routes() http.Handler {

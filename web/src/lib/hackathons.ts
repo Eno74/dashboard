@@ -233,6 +233,11 @@ function formatDate(value: string, full: boolean, withTime = full): string {
   return `${prefix}${day}${time}`;
 }
 
+/** A full Seoul date, with its time when it has one ("2026.11.25(수) 18:00"). */
+export function hackathonDateText(value: string): string {
+  return formatDate(value, true);
+}
+
 export function hackathonDeadlineLabel(item: Hackathon, now: number): string {
   if (hackathonEndMs(item) <= now) return '마감';
   if (item.periodKind === 'event' && item.start !== null && dateMs(item.start) > now) {

@@ -1297,20 +1297,36 @@ const CONTEST_MARK_STATUSES: readonly unknown[] = ['interested', 'applied', 'hid
 
 function isContestMark(v: unknown): v is ContestMark {
   return isRecord(v) && typeof v.id === 'string' && CONTEST_MARK_STATUSES.includes(v.status) &&
-    typeof v.updatedAt === 'number' && Number.isFinite(v.updatedAt);
+    typeof v.updatedAt === 'number' && Number.isFinite(v.updatedAt) && typeof v.title === 'string' &&
+    typeof v.url === 'string' && (typeof v.end === 'string' || v.end === null);
+}
+
+/** A stored list of marks; one cached before marks kept their contest is dropped and fetched again. */
+export function isContestMarkList(v: unknown): v is ContestMark[] {
+  return Array.isArray(v) && v.every(isContestMark);
 }
 
 /** GET /api/contest-marks: this account's marks, latest first. */
 export async function getContestMarks(): Promise<ContestMark[]> {
   const response = await request('/api/contest-marks', { headers: JSON_HEADERS });
   const body = await readJson(response);
-  if (!Array.isArray(body) || !body.every(isContestMark)) throw new Error(BAD_SHAPE);
-  return body.map(({ id, status, updatedAt }) => ({ id, status, updatedAt }));
+  if (!isContestMarkList(body)) throw new Error(BAD_SHAPE);
+  return body.map(({ id, status, updatedAt, title, url, end }) => ({
+    id, status, updatedAt, title, url: url.startsWith('https://') ? url : '', end,
+  }));
 }
 
-/** PUT /api/contest-marks sets one mark; a null status removes it. */
-export async function putContestMark(id: string, status: ContestMarkStatus | null): Promise<void> {
-  await request('/api/contest-marks', { method: 'PUT', headers: JSON_BODY_HEADERS, body: JSON.stringify({ id, status }) });
+/** What a mark keeps of its contest (`ContestMark.title`, `url`, `end`). */
+export type ContestMarkSnapshot = Pick<ContestMark, 'title' | 'url' | 'end'>;
+
+/**
+ * PUT /api/contest-marks sets one mark with the contest as shown; a null status removes it. The title is cut and an
+ * over-long link dropped to fit the server's limits (500 characters, 1000 bytes).
+ */
+export async function putContestMark(id: string, status: ContestMarkStatus | null, contest: ContestMarkSnapshot): Promise<void> {
+  const url = new TextEncoder().encode(contest.url).length <= 1000 ? contest.url : '';
+  const body = { id, status, title: [...contest.title].slice(0, 500).join(''), url, end: contest.end };
+  await request('/api/contest-marks', { method: 'PUT', headers: JSON_BODY_HEADERS, body: JSON.stringify(body) });
 }
 
 // ---- mail ----

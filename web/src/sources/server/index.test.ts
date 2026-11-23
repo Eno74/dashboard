@@ -307,7 +307,7 @@ describe('refreshHackathons', () => {
 
 describe('refreshContestMarks', () => {
   it('caches the marks returned by the server', async () => {
-    const marks = [{ id: 'devpost:1', status: 'interested', updatedAt: 5 }];
+    const marks = [{ id: 'devpost:1', status: 'interested', updatedAt: 5, title: '해커톤', url: 'https://devpost.com/1', end: '2026-12-01' }];
     const fetchMock = vi.fn(async (_input: RequestInfo | URL) => Response.json(marks));
     vi.stubGlobal('fetch', fetchMock);
 

@@ -514,6 +514,19 @@ describe('hackathons cache', () => {
   });
 });
 
+describe('contest marks cache', () => {
+  beforeEach(() => vi.stubGlobal('localStorage', memoryStorage()));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps marks with their contest and drops a list stored before marks kept it', () => {
+    const data = [{ id: 'devpost:1', status: 'applied', updatedAt: 5, title: '해커톤', url: 'https://devpost.com/1', end: null }];
+    localStorage.setItem(caches.contestMarks.key, JSON.stringify({ data, fetchedAt: 1, error: null }));
+    expect(caches.contestMarks.get().data).toEqual(data);
+    localStorage.setItem(caches.contestMarks.key, JSON.stringify({ data: [{ id: 'devpost:1', status: 'applied', updatedAt: 5 }], fetchedAt: 1, error: null }));
+    expect(caches.contestMarks.get()).toEqual({ data: null, fetchedAt: null, error: null });
+  });
+});
+
 describe('stocks indices cache', () => {
   beforeEach(() => vi.stubGlobal('localStorage', memoryStorage()));
   afterEach(() => vi.unstubAllGlobals());

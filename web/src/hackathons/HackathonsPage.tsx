@@ -2,12 +2,12 @@ import { Fragment, useEffect, useState } from 'react';
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
 import { DivePage } from '../layout/DivePage.tsx';
 import { PageLayout } from '../layout/PageLayout.tsx';
-import { CALENDAR_NOT_CONNECTED, createCalendarEvent, LOGIN_PATH, putContestMark } from '../lib/api.ts';
+import { CALENDAR_NOT_CONNECTED, type ContestMarkSnapshot, createCalendarEvent, LOGIN_PATH, putContestMark } from '../lib/api.ts';
 import { caches, contestsSeenAt, settings, updateSettings } from '../lib/cache.ts';
 import {
   CONTEST_FIELD_NAMES, CONTEST_FIELDS, CONTEST_TARGET_NAMES, CONTEST_TARGETS, contestCalendarInput, contestFieldCounts,
   type ContestSort, countryName, filterHackathons, HACKATHON_PERIOD_NAMES, HACKATHON_SOURCE_NAMES, HACKATHON_SOURCES,
-  hackathonCountries, hackathonDeadlineLabel, hackathonEndMs, hackathonLocationText, hackathonPeriodText, isContestCalendarEvent,
+  hackathonCountries, hackathonDateText, hackathonDeadlineLabel, hackathonEndMs, hackathonLocationText, hackathonPeriodText, isContestCalendarEvent,
   isNewContest, markOf, matchesFields, matchesSearch, sortHackathons, sourcesOf, targetsText,
 } from '../lib/hackathons.ts';
 import type { ContestMark, ContestMarkStatus, Hackathon, HackathonFilter } from '../lib/model.ts';
@@ -109,14 +109,13 @@ export function HackathonsBoard() {
     return waiting !== undefined ? waiting : mark?.status ?? null;
   }
 
-  // Shown at once, written to the server, rolled back when the write fails.
-  async function setMark(item: Hackathon, status: ContestMarkStatus | null) {
-    const id = markOf(item, markList)?.id ?? item.id;
+  // Shown at once, written to the server with the contest as shown, rolled back when the write fails.
+  async function setMark(id: string, contest: ContestMarkSnapshot, status: ContestMarkStatus | null) {
     const settle = () => setPending((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)));
     setPending((current) => ({ ...current, [id]: status }));
     setMarkError(null);
     try {
-      await putContestMark(id, status);
+      await putContestMark(id, status, contest);
     } catch (err) {
       settle();
       setMarkError(errorMessage(err));
@@ -148,25 +147,38 @@ export function HackathonsBoard() {
   const countries = hackathonCountries(live.filter((item) => matchesFields(item, filter)), filter.places);
   const open = countries.find((c) => c.country === expanded);
   const query = search.trim().toLocaleLowerCase('ko-KR');
-  const matched = filterHackathons(cached.data?.items ?? [], filter, now).filter((item) => matchesSearch(item, query));
-  const statuses = new Map(matched.map((item) => [item.id, markStatus(item)]));
+  const listed = (cached.data?.items ?? []).filter((item) => hackathonEndMs(item) > now);
+  const listedIds = new Set(listed.flatMap((item) => [item.id, ...item.others.map((o) => o.id)]));
+  const searched = listed.filter((item) => matchesSearch(item, query));
+  const statuses = new Map(searched.map((item) => [item.id, markStatus(item)]));
+  const matched = filterHackathons(searched, filter, now);
   const fresh = new Set(matched.filter((item) => isNewContest(item, seenAt)).map((item) => item.id));
+  // Interested and applied contests that left the list (ended or taken down) stay in their views, shown from what
+  // the mark saved.
+  const kept = markList.flatMap((mark) => {
+    const status = pending[mark.id] !== undefined ? pending[mark.id] : mark.status;
+    if (listedIds.has(mark.id) || (status !== 'interested' && status !== 'applied')) return [];
+    return query === '' || mark.title.toLocaleLowerCase('ko-KR').includes(query) ? [{ ...mark, status }] : [];
+  });
   const viewCounts: Record<ContestView, number> = { all: 0, new: 0, interested: 0, applied: 0, hidden: 0 };
   for (const item of matched) {
     const status = statuses.get(item.id) ?? null;
     if (status !== 'hidden') viewCounts.all++;
     if (status !== 'hidden' && fresh.has(item.id)) viewCounts.new++;
+  }
+  // Marked views ignore the filters: a pick of places or fields must not hide what was marked.
+  for (const item of searched) {
+    const status = statuses.get(item.id) ?? null;
     if (status !== null) viewCounts[status]++;
   }
-  const sorted = sortHackathons(matched.filter((item) => {
-    const status = statuses.get(item.id) ?? null;
-    if (view === 'all') return status !== 'hidden';
-    if (view === 'new') return status !== 'hidden' && fresh.has(item.id);
-    return status === view;
-  }), sort);
+  for (const mark of kept) viewCounts[mark.status]++;
+  const sorted = sortHackathons(view === 'all' || view === 'new'
+    ? matched.filter((item) => statuses.get(item.id) !== 'hidden' && (view === 'all' || fresh.has(item.id)))
+    : searched.filter((item) => statuses.get(item.id) === view), sort);
   // Interested contests lead the list, in the chosen order, like on the widget.
   const items = [...sorted.filter((item) => statuses.get(item.id) === 'interested'),
     ...sorted.filter((item) => statuses.get(item.id) !== 'interested')];
+  const keptShown = kept.filter((mark) => mark.status === view);
   const picks = filter.places.length + (filter.online ? 1 : 0) + filter.hiddenSources.length + filter.hiddenFields.length +
     filter.hiddenTargets.length + (filter.freeOnly ? 1 : 0) + (filter.showEvents ? 1 : 0);
 
@@ -262,7 +274,7 @@ export function HackathonsBoard() {
         status: (
           <Card aria-label="조회 상태">
             <div className="hackathons-status-row">
-              <strong>{items.length}개</strong>
+              <strong>{items.length + keptShown.length}개</strong>
               <fieldset className="hackathons-chips hackathons-view">
                 <legend className="hackathons-visually-hidden">보기</legend>
                 {VIEW_NAMES.map(([key, name]) => (
@@ -292,7 +304,7 @@ export function HackathonsBoard() {
               <CardState kind="empty">{loading ? '공모전 목록을 불러오는 중… 처음에는 몇 초 걸립니다.' : '아직 자료를 가져오지 않았습니다.'}</CardState>
             )}
             {cached.data !== null && loading && <p className="hackathons-sub" role="status">새 목록을 받는 중…</p>}
-            {cached.data !== null && items.length === 0 && <CardState kind="empty">필터에 맞는 공모전이 없습니다</CardState>}
+            {cached.data !== null && items.length === 0 && keptShown.length === 0 && <CardState kind="empty">필터에 맞는 공모전이 없습니다</CardState>}
           </Card>
         ),
         contests: (
@@ -334,7 +346,8 @@ export function HackathonsBoard() {
                     <div className="hackathons-card-actions">
                       {MARK_NAMES.map(([key, name]) => (
                         <button key={key} type="button" className="hackathons-chip" aria-pressed={status === key}
-                          onClick={() => void setMark(item, status === key ? null : key)}>
+                          onClick={() => void setMark(markOf(item, markList)?.id ?? item.id, { title: item.title, url: item.url, end: item.end },
+                            status === key ? null : key)}>
                           {name}
                         </button>
                       ))}
@@ -348,6 +361,32 @@ export function HackathonsBoard() {
                         {calendarError === CALENDAR_NOT_CONNECTED && <> <a href={LOGIN_PATH}>Google 캘린더 연결</a></>}
                       </p>
                     )}
+                  </article>
+                );
+              })}
+              {keptShown.map((mark) => {
+                const source = HACKATHON_SOURCES.find((s) => mark.id.startsWith(`${s}:`));
+                const ended = mark.end !== null && hackathonEndMs({ end: mark.end }) <= now;
+                const title = mark.title || '제목을 저장하기 전에 표시한 공모전';
+                return (
+                  <article className="card hackathons-card" key={mark.id}>
+                    <div className="hackathons-card-top">
+                      <span className="hackathons-source">{source ? HACKATHON_SOURCE_NAMES[source] : mark.id}</span>
+                      <span className="hackathons-deadline">{ended ? '마감' : '목록에 없음'}</span>
+                    </div>
+                    <h2>{mark.url ? <a href={mark.url} target="_blank" rel="noopener noreferrer">{title}</a> : title}</h2>
+                    <p className="hackathons-sub">
+                      {ended ? '마감이 지나 목록에서 빠졌습니다.' : '출처 목록에서 내려갔습니다.'} 표시한 때의 정보입니다.
+                    </p>
+                    {mark.end !== null && <p className="hackathons-period"><span>마감</span> {hackathonDateText(mark.end)}</p>}
+                    <div className="hackathons-card-actions">
+                      {MARK_NAMES.map(([key, name]) => (
+                        <button key={key} type="button" className="hackathons-chip" aria-pressed={mark.status === key}
+                          onClick={() => void setMark(mark.id, { title: mark.title, url: mark.url, end: mark.end }, mark.status === key ? null : key)}>
+                          {name}
+                        </button>
+                      ))}
+                    </div>
                   </article>
                 );
               })}

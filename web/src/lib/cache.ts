@@ -1,5 +1,5 @@
 import {
-  isContestField, isContestTarget, isDorm, isHackathonList, isHackathonSource, isMailBox, isMarketIndexList, isMarketWeather,
+  isContestField, isContestMarkList, isContestTarget, isDorm, isHackathonList, isHackathonSource, isMailBox, isMarketIndexList, isMarketWeather,
   isPortfolio, isSemester, isStockEventList, isStockGradeList, isStockRuleList, isStockTradeList,
 } from './api.ts';
 import { KOREAN_REGIONS } from './hackathons.ts';
@@ -104,8 +104,8 @@ export const caches = {
   economy: defineCache<EconomyIndicator[]>('economy'),
   /** Public listing from all sources; shown through `settings.hackathonFilter`. Older stored shapes are dropped. */
   hackathons: defineCache<HackathonList>('hackathons', isHackathonList),
-  /** This account's interested / applied / hidden marks on contests. */
-  contestMarks: defineCache<ContestMark[]>('contestMarks'),
+  /** This account's interested / applied / hidden marks on contests; a list stored before marks kept their contest is dropped. */
+  contestMarks: defineCache<ContestMark[]>('contestMarks', isContestMarkList),
 };
 
 /** When this device last opened the contests page; null before the first visit. */
