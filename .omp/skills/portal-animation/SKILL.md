@@ -5,7 +5,7 @@ description: 시작화면↔대시보드 전환(검색창 포털, 하늘 확대,
 
 # 포털 전환 애니메이션
 
-코드: `web/src/lib/portalTransition.ts`(`preparePortal`, `useWidgetEntrance`, `returnThroughSearch`, `useStartReturn`), `web/src/start/SearchBox.tsx`(시작), `web/src/styles/shared.css`(`.app-space` 하늘, `follow-receding-search`).
+코드: `web/src/lib/portalTransition.ts`(`preparePortal`, `useWidgetEntrance`, `returnThroughSearch`, `useStartReturn`), `web/src/start/SearchBox.tsx`(시작), `web/src/styles/shared.css`(`.app-space` 하늘, `follow-receding-search`), `web/src/lib/spaceSky.ts`·`useSpaceSky.ts`(하늘 그림).
 
 ## 흐름
 
@@ -25,6 +25,7 @@ description: 시작화면↔대시보드 전환(검색창 포털, 하늘 확대,
 6. **효과 정리.** `useLayoutEffect` 안에서 만든 애니메이션은 cleanup에서 `cancel()`한다. 취소된 애니메이션의 `finished` 처리(클래스 제거 등)는 `active` 플래그로 막는다. StrictMode가 효과를 두 번 실행해 첫 실행의 정리가 두 번째 실행의 클래스를 지운 적이 있다(위젯이 칸 모양으로 잘림).
 7. **측정 후 레이아웃이 움직이지 않게.** 출발점은 마운트 때 잰다. 스크롤바가 생겨 옆으로 밀리지 않도록 `html { scrollbar-gutter: stable }`.
 8. **하늘 변형 여유.** 회전·오버슈트 동안 모서리가 비지 않게 정지 배율을 1보다 크게 둔다(16:9에서 5°는 약 1.16배 필요, 기준점이 가운데가 아니면 더).
+   - 하늘은 사진이 아니라 워커가 WebGL로 한 번 그린 캔버스다. 가장 깊은 배율(`SKY_DEPTH`, 지금 1.487)에서 텍셀 하나가 기기 픽셀 하나가 되게 그리므로, 더 깊은 배율을 추가하면 `SKY_DEPTH`도 같이 바꾼다(아니면 그 깊이에서 흐려진다). 크기 상한은 4096²픽셀(64MB)이고 4K를 넘는 화면은 상한 안에서 그린다. 전환 중에는 다시 그리지 않는다(창 크기·DPR 변경 때만).
 9. **동작 줄이기**: `prefers-reduced-motion: reduce`면 애니메이션 없이 바로 이동한다. 새 애니메이션도 같은 분기를 둔다.
 
 ## 확인

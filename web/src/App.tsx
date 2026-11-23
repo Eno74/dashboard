@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Dashboard } from './dashboard/Dashboard.tsx';
 import { HackathonsPage } from './hackathons/HackathonsPage.tsx';
 import { LayoutPage } from './layout/LayoutPage.tsx';
 import { type Route, useRoute } from './lib/route.ts';
+import { useSpaceSky } from './lib/useSpaceSky.ts';
 import { MailPage } from './mail/MailPage.tsx';
 import { StartScreen } from './start/StartScreen.tsx';
 import { StocksPage } from './stocks/StocksPage.tsx';
@@ -30,6 +31,8 @@ function view(route: Route) {
 /** One page, six views; only the visible view is mounted, so hidden ones run no animation or timers. */
 export default function App() {
   const route = useRoute();
+  const sky = useRef<HTMLCanvasElement>(null);
+  useSpaceSky(sky);
 
   useEffect(() => {
     document.title = TITLES[route];
@@ -42,7 +45,9 @@ export default function App() {
       <div
         className={`app-space ${route !== 'start' ? 'app-space-deep' : ''} ${dived ? 'app-space-dive' : ''}`}
         aria-hidden="true"
-      />
+      >
+        <canvas ref={sky} className="app-space-canvas" />
+      </div>
       {view(route)}
     </>
   );
