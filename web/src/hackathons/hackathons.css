@@ -73,7 +73,12 @@
 .hackathons-view { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; }
 .hackathons-sort { display: flex; align-items: center; gap: .4rem; color: #a7b4cc; font-size: .8rem; }
 .hackathons-sort select { padding: 4px 8px; border: 1px solid #dbe8ff26; border-radius: 8px; background: #0a0f1c80; color: #e6ecf5; font: inherit; }
+/* Wide screens show every filter; the fold button is for phones. */
+.hackathons-filter-toggle { display: none; }
 @media (max-width: 640px) {
   .hackathons-search { flex: 1 1 100%; margin-left: 0; }
   .hackathons-search input { flex: 1; }
+  .hackathons-filter-toggle { display: inline-flex; align-items: center; align-self: flex-start; border-color: #dbe8ff40; color: #e6ecf5; }
+  .hackathons-filters[data-open='false'] fieldset,
+  .hackathons-filters[data-open='false'] .hackathons-filter-bottom > :not(.hackathons-search) { display: none; }
 }

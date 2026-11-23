@@ -7,8 +7,8 @@ import { caches, contestsSeenAt, settings, updateSettings } from '../lib/cache.t
 import {
   CONTEST_FIELD_NAMES, CONTEST_FIELDS, CONTEST_TARGET_NAMES, CONTEST_TARGETS, contestCalendarInput, contestFieldCounts,
   type ContestSort, countryName, filterHackathons, HACKATHON_PERIOD_NAMES, HACKATHON_SOURCE_NAMES, HACKATHON_SOURCES,
-  hackathonCountries, hackathonDeadlineLabel, hackathonEndMs, hackathonPeriodText, isNewContest, markOf, matchesFields,
-  sortHackathons, sourcesOf, targetsText,
+  hackathonCountries, hackathonDeadlineLabel, hackathonEndMs, hackathonLocationText, hackathonPeriodText, isContestCalendarEvent,
+  isNewContest, markOf, matchesFields, matchesSearch, sortHackathons, sourcesOf, targetsText,
 } from '../lib/hackathons.ts';
 import type { ContestMark, ContestMarkStatus, Hackathon, HackathonFilter } from '../lib/model.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
@@ -63,10 +63,14 @@ export function HackathonsBoard() {
   const [markError, setMarkError] = useState<string | null>(null);
   // 'adding', 'added', or an error message, per contest id.
   const [calendarState, setCalendarState] = useState<Record<string, string>>({});
+  // The first refresh of this visit; the card says so instead of showing an empty list.
+  const [loading, setLoading] = useState(true);
+  // Phones fold the filter fieldsets away so the list starts on the first screen (CSS shows them on wide screens).
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   useEffect(() => {
     const stop = trackRefreshTarget('hackathons', {});
-    void requestRefresh('hackathons');
+    void requestRefresh('hackathons').finally(() => setLoading(false));
     return stop;
   }, []);
 
@@ -144,8 +148,7 @@ export function HackathonsBoard() {
   const countries = hackathonCountries(live.filter((item) => matchesFields(item, filter)), filter.places);
   const open = countries.find((c) => c.country === expanded);
   const query = search.trim().toLocaleLowerCase('ko-KR');
-  const matched = filterHackathons(cached.data?.items ?? [], filter, now).filter((item) =>
-    !query || [item.title, item.host, ...item.tags].some((text) => text.toLocaleLowerCase('ko-KR').includes(query)));
+  const matched = filterHackathons(cached.data?.items ?? [], filter, now).filter((item) => matchesSearch(item, query));
   const statuses = new Map(matched.map((item) => [item.id, markStatus(item)]));
   const fresh = new Set(matched.filter((item) => isNewContest(item, seenAt)).map((item) => item.id));
   const viewCounts: Record<ContestView, number> = { all: 0, new: 0, interested: 0, applied: 0, hidden: 0 };
@@ -155,19 +158,28 @@ export function HackathonsBoard() {
     if (status !== 'hidden' && fresh.has(item.id)) viewCounts.new++;
     if (status !== null) viewCounts[status]++;
   }
-  const items = sortHackathons(matched.filter((item) => {
+  const sorted = sortHackathons(matched.filter((item) => {
     const status = statuses.get(item.id) ?? null;
     if (view === 'all') return status !== 'hidden';
     if (view === 'new') return status !== 'hidden' && fresh.has(item.id);
     return status === view;
   }), sort);
+  // Interested contests lead the list, in the chosen order, like on the widget.
+  const items = [...sorted.filter((item) => statuses.get(item.id) === 'interested'),
+    ...sorted.filter((item) => statuses.get(item.id) !== 'interested')];
+  const picks = filter.places.length + (filter.online ? 1 : 0) + filter.hiddenSources.length + filter.hiddenFields.length +
+    filter.hiddenTargets.length + (filter.freeOnly ? 1 : 0) + (filter.showEvents ? 1 : 0);
 
   return (
     <PageLayout
       page="hackathons"
       cards={{
         filters: (
-          <Card className="hackathons-filters" aria-label="공모전 필터">
+          <Card className="hackathons-filters" aria-label="공모전 필터" data-open={filtersOpen}>
+            <button type="button" className="hackathons-chip hackathons-filter-toggle" aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen(!filtersOpen)}>
+              {filtersOpen ? '필터 접기' : '필터 펼치기'}<span className="hackathons-chip-count">{picks}개 선택</span>
+            </button>
             <fieldset>
               <legend>분야</legend>
               <div className="hackathons-chips">
@@ -241,7 +253,7 @@ export function HackathonsBoard() {
               <button type="button" className="hackathons-chip" aria-pressed={filter.freeOnly} onClick={() => changeFilter({ freeOnly: !filter.freeOnly })}>무료만</button>
               <span className="hackathons-sub">참가비 미확인 대회 포함</span>
               <label className="hackathons-search">검색
-                <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="제목 · 주최 · 태그" />
+                <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="제목 · 주최 · 태그 · 분야" />
               </label>
             </div>
             {saveFailed && <p className="cache-error" role="status">이 브라우저에 필터를 저장하지 못했습니다. 현재 화면에는 적용되었습니다.</p>}
@@ -276,7 +288,10 @@ export function HackathonsBoard() {
               <p className="hackathons-notice" role="status">{cached.data?.failed.map((source) => HACKATHON_SOURCE_NAMES[source]).join(' · ')} 갱신 실패 — 이전에 가져온 자료가 있으면 표시합니다.</p>
             )}
             <p className="hackathons-sub">참가 자격과 정확한 마감 시각은 주최 측 안내를 확인하세요. 시각이 없는 날짜는 서울 기준입니다.</p>
-            {cached.data === null && cached.error === null && <CardState kind="empty">아직 자료를 가져오지 않았습니다.</CardState>}
+            {cached.data === null && cached.error === null && (
+              <CardState kind="empty">{loading ? '공모전 목록을 불러오는 중… 처음에는 몇 초 걸립니다.' : '아직 자료를 가져오지 않았습니다.'}</CardState>
+            )}
+            {cached.data !== null && loading && <p className="hackathons-sub" role="status">새 목록을 받는 중…</p>}
             {cached.data !== null && items.length === 0 && <CardState kind="empty">필터에 맞는 공모전이 없습니다</CardState>}
           </Card>
         ),
@@ -286,8 +301,8 @@ export function HackathonsBoard() {
               {items.slice(0, limit).map((item) => {
                 const status = statuses.get(item.id) ?? null;
                 const targets = targetsText(item.targets);
-                const input = contestCalendarInput(item);
-                const inCalendar = calendar.data?.some((event) => event.allDay && event.title === input.title && event.start === input.start) ?? false;
+                const location = hackathonLocationText(item);
+                const inCalendar = calendar.data?.some((event) => isContestCalendarEvent(event, item)) ?? false;
                 const adding = calendarState[item.id];
                 const calendarError = adding !== undefined && adding !== 'adding' && adding !== 'added' ? adding : null;
                 return (
@@ -307,8 +322,8 @@ export function HackathonsBoard() {
                     <h2><a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a></h2>
                     {item.host && <p className="hackathons-host">주최 {item.host}</p>}
                     {targets && <p className="hackathons-sub">대상 {targets}</p>}
-                    <p className="hackathons-location">{[...(item.online ? ['온라인'] : []), ...item.places.map((p) => p.label)].join(' · ') || '장소 미정'}</p>
-                    <p className="hackathons-sub">{item.free === true ? '무료' : item.free === false ? '유료' : '참가비 미확인'}</p>
+                    {location && <p className="hackathons-location">{location}</p>}
+                    {item.free !== null && <p className="hackathons-sub">{item.free ? '무료' : '유료'}</p>}
                     {item.tags.length > 0 && <ul className="hackathons-tags">{[...new Set(item.tags)].map((tag) => <li key={tag}>{tag}</li>)}</ul>}
                     {item.prize && <p className="hackathons-prize">상금 · 혜택 {item.prize}</p>}
                     <p className="hackathons-period"><span>{HACKATHON_PERIOD_NAMES[item.periodKind]}</span> {hackathonPeriodText(item)}</p>

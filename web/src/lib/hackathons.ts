@@ -1,5 +1,6 @@
 import type {
-  CalendarEventInput, ContestField, ContestMark, ContestTarget, Hackathon, HackathonFilter, HackathonList, HackathonPeriodKind, HackathonPlace, HackathonSource,
+  CalendarEvent, CalendarEventInput, ContestField, ContestMark, ContestTarget, Hackathon, HackathonFilter, HackathonList, HackathonPeriodKind,
+  HackathonPlace, HackathonSource,
 } from './model.ts';
 
 const DAY_MS = 86_400_000;
@@ -150,16 +151,27 @@ function dayDate(day: number): string {
   return new Date(day * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** All-day event on the last Seoul day before the (exclusive) end, titled '[마감] <title>'. */
+/**
+ * All-day event on the last Seoul day before the (exclusive) end, titled '[마감] <title>', or
+ * '[마감 03:29] <title>' when the deadline has a time, so an early-morning deadline is not read as the whole day.
+ */
 export function contestCalendarInput(item: Hackathon): CalendarEventInput {
   const day = seoulDay(hackathonEndMs(item) - 1);
+  const time = DATE_ONLY.test(item.end) ? '' : ` ${clockText(item.end)}`;
   return {
-    title: [...`[마감] ${item.title}`].slice(0, CALENDAR_TITLE_MAX).join(''),
+    title: [...`[마감${time}] ${item.title}`].slice(0, CALENDAR_TITLE_MAX).join(''),
     start: dayDate(day),
     end: dayDate(day + 1),
     allDay: true,
     location: [...item.url].length <= CALENDAR_LOCATION_MAX ? item.url : '',
   };
+}
+
+/** Whether an all-day calendar event is the deadline of item, also as added before deadline times were in titles. */
+export function isContestCalendarEvent(event: Pick<CalendarEvent, 'allDay' | 'title' | 'start'>, item: Hackathon): boolean {
+  const input = contestCalendarInput(item);
+  return event.allDay && event.start === input.start &&
+    (event.title === input.title || event.title === [...`[마감] ${item.title}`].slice(0, CALENDAR_TITLE_MAX).join(''));
 }
 
 /**
@@ -207,12 +219,17 @@ export function nextHackathonTickMs(items: readonly Hackathon[], now: number): n
   return Math.min(MAX_TICK_MS, Math.max(MIN_TICK_MS, next - now));
 }
 
-function formatDate(value: string, full: boolean): string {
+/** "HH:MM" in Seoul. */
+function clockText(value: string): string {
+  const date = new Date(dateMs(value) + SEOUL_OFFSET_MS);
+  return `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}`;
+}
+
+function formatDate(value: string, full: boolean, withTime = full): string {
   const date = new Date(dateMs(value) + SEOUL_OFFSET_MS);
   const day = `${date.getUTCMonth() + 1}.${date.getUTCDate()}(${WEEKDAYS[date.getUTCDay()]})`;
   const prefix = full ? `${date.getUTCFullYear()}.` : '';
-  const time = full && !DATE_ONLY.test(value)
-    ? ` ${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}` : '';
+  const time = withTime && !DATE_ONLY.test(value) ? ` ${clockText(value)}` : '';
   return `${prefix}${day}${time}`;
 }
 
@@ -222,16 +239,43 @@ export function hackathonDeadlineLabel(item: Hackathon, now: number): string {
     return `행사 ${formatDate(item.start, false)}`;
   }
   const days = seoulDay(dateMs(item.end)) - seoulDay(now);
-  if (days === 0) return item.periodKind === 'event' ? '오늘 종료' : '오늘 마감';
+  if (days === 0) {
+    // MLH times are filler ("10:11:11" UTC) rather than the venue's schedule, so they are left out.
+    const at = item.source !== 'mlh' && !DATE_ONLY.test(item.end) ? ` ${clockText(item.end)}` : '';
+    return item.periodKind === 'event' ? `오늘${at} 종료` : `오늘${at} 마감`;
+  }
   const prefix = item.periodKind === 'apply' ? '접수 마감' : item.periodKind === 'submission' ? '제출 마감' : '행사 종료';
   return `${prefix} D-${days}`;
 }
 
-/** Full dates are always Seoul-local, independent of the browser's time zone. */
+/** Full dates are always Seoul-local, independent of the browser's time zone; MLH dates go without their filler times. */
 export function hackathonPeriodText(item: Hackathon): string {
-  const end = formatDate(item.end, true);
+  const withTime = item.source !== 'mlh';
+  const end = formatDate(item.end, true, withTime);
   if (item.start === null) return `~ ${end}`;
-  return item.start === item.end ? end : `${formatDate(item.start, true)} ~ ${end}`;
+  return item.start === item.end ? end : `${formatDate(item.start, true, withTime)} ~ ${end}`;
+}
+
+/**
+ * Where to take part: '온라인', the places, or '온·오프라인 병행 · <places>' for an online contest that also has a
+ * venue (hybrid); '' when the source does not say.
+ */
+export function hackathonLocationText(item: Pick<Hackathon, 'online' | 'places'>): string {
+  const places = item.places.map((p) => p.label).join(' · ');
+  if (item.online) return places === '' ? '온라인' : `온·오프라인 병행 · ${places}`;
+  return places;
+}
+
+// A word typed in one language finds the other too.
+const SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = { 해커톤: ['hackathon'], hackathon: ['해커톤'] };
+
+/** Whether a lower-cased query is in the title, organizer, tags or field names of item, or an alias of it is. */
+export function matchesSearch(item: Pick<Hackathon, 'title' | 'host' | 'tags' | 'fields'>, query: string): boolean {
+  if (query === '') return true;
+  const texts = [item.title, item.host, ...item.tags, ...item.fields.map((f) => CONTEST_FIELD_NAMES[f])]
+    .map((text) => text.toLocaleLowerCase('ko-KR'));
+  const words = [query, ...(SEARCH_ALIASES[query] ?? [])];
+  return words.some((word) => texts.some((text) => text.includes(word)));
 }
 
 /** The 17 Korean 시/도 short names in their customary order. */
