@@ -4,12 +4,22 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: #03050b url('../start/sky.jpg') center / cover no-repeat;
-  /* Rasterize the photo once; camera movement only transforms its layer. */
+  /* Shown until the sky is drawn, and where WebGL is unavailable. */
+  background: #03050b;
+  /* The sky is drawn once (lib/spaceSky.ts); camera movement only transforms its layer. */
   will-change: transform;
   transform-origin: var(--portal-x, 50%) var(--portal-y, 50%);
   transform: scale(1.04) rotate(0deg);
   transition: transform var(--sky-ms, 950ms) var(--sky-ease, cubic-bezier(.7, 0, .2, 1.08));
+}
+/* Drawn for the deepest zoom (SKY_DEPTH), so every camera depth samples it at or below one texel per pixel. */
+.app-space-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .app-space::after {
