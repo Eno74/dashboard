@@ -294,6 +294,32 @@ CREATE TABLE IF NOT EXISTS stock_flows (
   PRIMARY KEY (symbol, date)
 ) STRICT, WITHOUT ROWID;
 
+-- Auxiliary sentiment observations (market_sentiment.go), shared by every account. series: KOSPI200
+-- option totals 'KOSPI200_CALL_VOLUME', 'KOSPI200_PUT_VOLUME', 'KOSPI200_CALL_OI', 'KOSPI200_PUT_OI'
+-- (data.go.kr), 'VKOSPI' (data.go.kr), 'KOSPI200_ATM_IV' (KIS), the Cboe FRED ids 'VXNCLS', 'VXAPLCLS',
+-- 'VXAZNCLS', 'VXGOGCLS', 'VXGSCLS', 'VXIBMCLS', and 'PPI_DRAM', 'PPI_FLASH' (ECOS, monthly).
+-- date: YYYY-MM-DD of the market (a month is its first day). fetched_at: Unix seconds of the last write.
+-- Rows older than 450 days are pruned.
+CREATE TABLE IF NOT EXISTS market_sentiment (
+  series     TEXT    NOT NULL,
+  date       TEXT    NOT NULL,
+  value      REAL    NOT NULL,
+  fetched_at INTEGER NOT NULL,
+  PRIMARY KEY (series, date)
+) STRICT, WITHOUT ROWID;
+
+-- News headlines of tracked stocks from KIS (stock_news.go), shared by every account. id: the KIS
+-- news serial (KR cntt_usiq_srno, US news_key). at: RFC 3339 UTC. press: the provider KIS names. KIS
+-- gives no article URL. Rows older than 14 days and rows of untracked symbols are pruned.
+CREATE TABLE IF NOT EXISTS stock_news (
+  symbol TEXT NOT NULL,
+  id     TEXT NOT NULL,
+  at     TEXT NOT NULL,
+  title  TEXT NOT NULL,
+  press  TEXT NOT NULL,
+  PRIMARY KEY (symbol, id)
+) STRICT, WITHOUT ROWID;
+
 -- Marks an account puts on contests of GET /api/hackathons. contest_id: '<source>:<upstream id>'.
 CREATE TABLE IF NOT EXISTS contest_marks (
   user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,

@@ -382,6 +382,70 @@ export interface MarketWeather {
   signals: MarketWeatherSignal[];
 }
 
+/** Sources of the auxiliary sentiment indicators (#24), each with its own key and status. */
+export type SentimentSourceId = 'datagokr-options' | 'datagokr-index' | 'kis' | 'fred' | 'ecos';
+
+/**
+ * 'unconfigured': the server has no key for it; 'unregistered': data.go.kr 활용신청 is not approved yet;
+ * 'pending': not fetched since the server started and nothing stored; 'failed': the last run failed
+ * (stored points are still served).
+ */
+export type SentimentStatus = 'ok' | 'unconfigured' | 'unregistered' | 'pending' | 'failed';
+
+export interface SentimentSource {
+  id: SentimentSourceId;
+  status: SentimentStatus;
+  /** Last successful fetch since the server started (RFC 3339). */
+  updatedAt: string | null;
+}
+
+/**
+ * putCallVolume/putCallOpenInterest: KOSPI200 regular option put ÷ call (data.go.kr, a business day late);
+ * vkospi; atmIv: KOSPI200 front-month at-the-money implied volatility (KIS, same day); vxn: Cboe Nasdaq-100
+ * volatility; dram/flash: ECOS producer price index (2020=100, monthly, dated the 1st); stockIv: Cboe
+ * single-stock volatility of `symbol`.
+ */
+export type SentimentIndicatorId =
+  | 'putCallVolume' | 'putCallOpenInterest' | 'vkospi' | 'atmIv' | 'vxn' | 'dram' | 'flash' | 'stockIv';
+
+export interface SentimentIndicator {
+  id: SentimentIndicatorId;
+  source: SentimentSourceId;
+  series: string;
+  /** Set for 'stockIv'. */
+  symbol: string | null;
+  /** Stored points, oldest first: the last 92 days (about 15 months for dram/flash); the newest is the value. */
+  history: MarketPoint[];
+}
+
+/** GET /api/stocks/sentiment: auxiliary indicators only, never part of the grades. */
+export interface MarketSentiment {
+  sources: SentimentSource[];
+  /** The fixed indicators in order, then 'stockIv' for each tracked US symbol Cboe covers. */
+  indicators: SentimentIndicator[];
+}
+
+/** One KIS headline: title, press and time only (KIS gives no article link). `at` is RFC 3339. */
+export interface StockNewsItem {
+  id: string;
+  symbol: string;
+  name: string;
+  title: string;
+  press: string;
+  at: string;
+}
+
+/**
+ * GET /api/stocks/news. `configured`: the server has a KIS key. `tracked`: the session account tracks the
+ * asked symbol (true for the account-wide list). `fetchedAt`: oldest last fetch of the listed symbols.
+ */
+export interface StockNewsList {
+  configured: boolean;
+  tracked: boolean;
+  fetchedAt: string | null;
+  items: StockNewsItem[];
+}
+
 /** Normalized broker investment opinion, most negative first. */
 export type StockOpinion = 'strong-sell' | 'sell' | 'hold' | 'buy' | 'strong-buy';
 

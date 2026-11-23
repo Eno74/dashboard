@@ -39,6 +39,14 @@ import type {
   MarketSignalId,
   MarketWeather,
   MarketWeatherSignal,
+  MarketSentiment,
+  SentimentIndicator,
+  SentimentIndicatorId,
+  SentimentSource,
+  SentimentSourceId,
+  SentimentStatus,
+  StockNewsItem,
+  StockNewsList,
   BrokerConsensus,
   ConsensusChange,
   ConsensusSnapshot,
@@ -762,6 +770,52 @@ export async function getMarketWeather(): Promise<MarketWeather> {
     updatedAt: body.updatedAt,
     signals: body.signals.map(({ id, series, value, date, change, threshold, risk, history }) =>
       ({ id, series, value, date, change, threshold, risk, history: history.map(({ date, value }) => ({ date, value })) })),
+  };
+}
+
+const SENTIMENT_SOURCES: readonly SentimentSourceId[] = ['datagokr-options', 'datagokr-index', 'kis', 'fred', 'ecos'];
+const SENTIMENT_STATUSES: readonly SentimentStatus[] = ['ok', 'unconfigured', 'unregistered', 'pending', 'failed'];
+const SENTIMENT_INDICATORS: readonly SentimentIndicatorId[] =
+  ['putCallVolume', 'putCallOpenInterest', 'vkospi', 'atmIv', 'vxn', 'dram', 'flash', 'stockIv'];
+
+function isSentimentSource(v: unknown): v is SentimentSource {
+  return isRecord(v) && SENTIMENT_SOURCES.includes(v.id as SentimentSourceId) &&
+    SENTIMENT_STATUSES.includes(v.status as SentimentStatus) && isStrOrNull(v.updatedAt);
+}
+
+function isSentimentIndicator(v: unknown): v is SentimentIndicator {
+  return isRecord(v) && SENTIMENT_INDICATORS.includes(v.id as SentimentIndicatorId) &&
+    SENTIMENT_SOURCES.includes(v.source as SentimentSourceId) && typeof v.series === 'string' && isStrOrNull(v.symbol) &&
+    Array.isArray(v.history) && v.history.every(isMarketPoint);
+}
+
+/** GET /api/stocks/sentiment: the stored auxiliary indicators and each source's status. */
+export async function getMarketSentiment(): Promise<MarketSentiment> {
+  const body = await readStocks('/sentiment');
+  if (!isRecord(body) || !Array.isArray(body.sources) || !body.sources.every(isSentimentSource) ||
+    !Array.isArray(body.indicators) || !body.indicators.every(isSentimentIndicator)) throw new Error(BAD_SHAPE);
+  return {
+    sources: body.sources.map(({ id, status, updatedAt }) => ({ id, status, updatedAt })),
+    indicators: body.indicators.map(({ id, source, series, symbol, history }) =>
+      ({ id, source, series, symbol, history: history.map(({ date, value }) => ({ date, value })) })),
+  };
+}
+
+function isStockNewsItem(v: unknown): v is StockNewsItem {
+  return isRecord(v) && typeof v.id === 'string' && typeof v.symbol === 'string' && typeof v.name === 'string' &&
+    typeof v.title === 'string' && typeof v.press === 'string' && typeof v.at === 'string' && Number.isFinite(Date.parse(v.at));
+}
+
+/** GET /api/stocks/news: headlines of symbol, or of every symbol the account tracks when omitted. */
+export async function getStockNews(symbol?: string): Promise<StockNewsList> {
+  const body = await readStocks(symbol === undefined ? '/news' : `/news?symbol=${encodeURIComponent(symbol)}`);
+  if (!isRecord(body) || typeof body.configured !== 'boolean' || typeof body.tracked !== 'boolean' ||
+    !isStrOrNull(body.fetchedAt) || !Array.isArray(body.items) || !body.items.every(isStockNewsItem)) throw new Error(BAD_SHAPE);
+  return {
+    configured: body.configured,
+    tracked: body.tracked,
+    fetchedAt: body.fetchedAt,
+    items: body.items.map(({ id, symbol, name, title, press, at }) => ({ id, symbol, name, title, press, at })),
   };
 }
 

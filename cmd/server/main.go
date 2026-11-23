@@ -29,6 +29,10 @@ type server struct {
 	// fundamentals and flows are set with stocks when KIS is configured; nil: no collector (tests run them themselves).
 	fundamentals *fundamentalsCollector
 	flows        *flowCollector
+	// news is set with stocks when KIS is configured; nil: GET /api/stocks/news answers configured false.
+	news *newsCollector
+	// sentiment is set with stocks; nil (tests): the handler reads the stored rows with a fresh collector.
+	sentiment *sentimentCollector
 
 	weather *weatherCollector // FRED market weather; reports "unconfigured" without FRED_API_KEY
 
@@ -268,6 +272,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/stocks/fundamentals", s.stocksAuthed(s.getStockFundamentals))
 	mux.HandleFunc("GET /api/stocks/flows", s.stocksAuthed(s.getStockFlows))
 	mux.HandleFunc("GET /api/stocks/market-weather", s.stocksAuthed(s.getMarketWeather))
+	mux.HandleFunc("GET /api/stocks/sentiment", s.stocksAuthed(s.getMarketSentiment))
+	mux.HandleFunc("GET /api/stocks/news", s.stocksAuthed(s.getStockNews))
 	// public market data (any signed-in account)
 	mux.HandleFunc("GET /api/crypto/tickers", s.authed(getCryptoTickers))
 	mux.HandleFunc("GET /api/economy/indicators", s.authed(getEconomyIndicators))
@@ -338,6 +344,11 @@ func main() {
 		go s.fundamentals.run(context.Background())
 		s.flows = newFlowCollector(s)
 		go s.flows.run(context.Background())
+		s.news = newNewsCollector(s)
+	}
+	if s.stocks != nil {
+		s.sentiment = newSentimentCollector(db, s.stocks.kis)
+		go s.sentiment.run(context.Background())
 	}
 	s.weather = newWeatherCollector(db)
 	if s.weather.configured() {

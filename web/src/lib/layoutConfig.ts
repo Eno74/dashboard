@@ -55,8 +55,8 @@ export interface BoardPage {
  * (TypeScript checks it); the layouts below decide where they go.
  */
 export const PAGE_CARDS = {
-  stocksHome: ['weather', 'indices', 'holdings', 'ranking', 'backtest', 'economy', 'upcoming', 'rules'],
-  stocksDetail: ['weather', 'quote', 'chart', 'flow', 'reports', 'grade', 'range', 'events', 'mine'],
+  stocksHome: ['weather', 'indices', 'holdings', 'ranking', 'backtest', 'economy', 'upcoming', 'rules', 'news', 'sentiment'],
+  stocksDetail: ['weather', 'quote', 'chart', 'flow', 'reports', 'grade', 'range', 'events', 'mine', 'news'],
   stocksHoldings: ['holdings'],
   stocksTrades: ['trades'],
   stocksSchedule: ['schedule'],
@@ -114,8 +114,8 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
           'economy',
           'upcoming',
           'rules',
-          { planned: '내 종목 뉴스', note: '보유·관심 종목 뉴스 헤드라인', issue: 22 },
-          { planned: '보조 심리 지표', note: '풋/콜 비율·내재변동성·네이버 데이터랩·반도체 현물가', issue: 24 },
+          'news',
+          'sentiment',
         ],
       },
     ],
@@ -136,7 +136,7 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
               { card: 'reports', order: 7 },
             ],
           },
-          { planned: '뉴스', note: '이 종목의 뉴스 헤드라인', issue: 22, order: 10 },
+          { card: 'news', order: 10 },
         ],
       },
       {
