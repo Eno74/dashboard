@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"dashboard/internal/testutil"
 )
 
 // useMailImageNet points the image fetcher at loopback (the test server's port and 80) and
@@ -74,7 +76,7 @@ func TestMailImageProxy(t *testing.T) {
 
 	for _, path := range []string{"/a.png", "/redirect"} {
 		rec := getMailImage(upstream.URL + path)
-		expect(t, rec, http.StatusOK)
+		testutil.Expect(t, rec, http.StatusOK)
 		if rec.Header().Get("Content-Type") != "image/png" || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "sandbox") ||
 			rec.Body.String() != "\x89PNG\r\n\x1a\npixels" {
 			t.Fatalf("%s: headers %v body %q", path, rec.Header(), rec.Body.String())
@@ -86,7 +88,7 @@ func TestMailImageProxy(t *testing.T) {
 	// Not a raster image, or not there: nothing of the upstream body is passed on.
 	for _, path := range []string{"/svg", "/page", "/missing"} {
 		rec := getMailImage(upstream.URL + path)
-		expect(t, rec, http.StatusBadGateway)
+		testutil.Expect(t, rec, http.StatusBadGateway)
 		if strings.Contains(rec.Body.String(), "alert") {
 			t.Fatalf("%s: upstream body passed on", path)
 		}
@@ -106,5 +108,5 @@ func TestMailImageRouteRequiresSession(t *testing.T) {
 	s, _ := newTestServer(t, t.TempDir()+"/d.db")
 	rec := httptest.NewRecorder()
 	s.routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/mail/image?url=https%3A%2F%2Fexample.com%2Fa.png", nil))
-	expect(t, rec, http.StatusUnauthorized)
+	testutil.Expect(t, rec, http.StatusUnauthorized)
 }

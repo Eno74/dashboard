@@ -6,8 +6,8 @@
 
 | 항목 | 확인한 현재 상태 / 설계와의 구분 |
 |---|---|
-| 서버 | `main.go`에 Todo, 링크, 메모, 시간표, 일정, 식단 라우트가 있다. `net/http`, 단일 `package main`, 고정 바인드 `100.88.225.5:8090`이다. |
-| 영속화 | Todo, 링크, 메모와 시간표는 계정별로 embed된 `schema.sql`을 적용한 SQLite에 저장한다. 대시보드 배치는 계정별·기기별 브라우저 저장소에 둔다. DB 경로는 `DASHBOARD_DB`, 기본값은 작업 디렉터리의 `dashboard.db`다. |
+| 서버 | `cmd/server/main.go`가 라우트 표와 설정·DB 열기·수집기 시작을 맡고, 기능은 `cmd/server`의 리소스 파일과 `internal/<기능>` 패키지에 있다('서버 경계'). `net/http`, 고정 바인드 `100.88.225.5:8090`이다. |
+| 영속화 | Todo, 링크, 메모와 시간표는 계정별로 embed된 `internal/store/schema.sql`을 적용한 SQLite에 저장한다. 대시보드 배치는 계정별·기기별 브라우저 저장소에 둔다. DB 경로는 `DASHBOARD_DB`, 기본값은 작업 디렉터리의 `dashboard.db`다. |
 | 웹 | 일반 홈페이지의 시작화면과 대시보드가 브라우저 캐시를 사용한다. 학교 연동은 아직 검증되지 않았다. |
 | 스택 | Vite·React·react-grid-layout·TypeScript·Vitest와 Go SQLite 드라이버를 사용한다. |
 | 운영 | `scripts/deploy.ps1`로 ser8에 배포한다('배포' 절). 네트워크 접근은 tailnet ACL, 계정 자료 접근은 Google 로그인과 세션 쿠키로 통제한다(6절). |
@@ -34,7 +34,7 @@ flowchart LR
 
 ## 3. 모듈과 연동 격리
 
-`web/`은 홈페이지, 위젯, 브라우저 저장소 및 독립 서버·날씨 source를 포함한다. `cmd/server/`는 기존 API와 정적 파일을 제공한다. FOR-S 저장 HTML은 브라우저에서 파싱한다. eclass 강의실 이동은 `web/src/lib/eclassCourses.ts`가 맡는다. 새 탭을 먼저 `/ilos/cls/st/co/eclass_room2.acl?KJKEY=<과목 ID>…`(GET, 로그인 세션에 과목 지정)으로 보내고 0.4초 뒤 `/ilos/cls/st/submain/submain_form.acl`로 보낸다. 다른 사이트의 POST·iframe 요청은 SameSite 기본값 때문에 eclass 로그인 쿠키가 붙지 않아 직전 과목이 열리는 것을 Orca 브라우저에서 확인했고, 최상위 GET 이동으로 바꿔 과목이 정확히 열리는 것을 확인했다. 학교 로그인 세션은 그 브라우저의 eclass 쿠키뿐이며 앱은 읽지 않는다.
+`web/`은 홈페이지, 위젯, 브라우저 저장소 및 독립 서버·날씨 source를 포함한다. `cmd/server/`와 `internal/`의 기능 패키지가 기존 API와 정적 파일을 제공한다. FOR-S 저장 HTML은 브라우저에서 파싱한다. eclass 강의실 이동은 `web/src/lib/eclassCourses.ts`가 맡는다. 새 탭을 먼저 `/ilos/cls/st/co/eclass_room2.acl?KJKEY=<과목 ID>…`(GET, 로그인 세션에 과목 지정)으로 보내고 0.4초 뒤 `/ilos/cls/st/submain/submain_form.acl`로 보낸다. 다른 사이트의 POST·iframe 요청은 SameSite 기본값 때문에 eclass 로그인 쿠키가 붙지 않아 직전 과목이 열리는 것을 Orca 브라우저에서 확인했고, 최상위 GET 이동으로 바꿔 과목이 정확히 열리는 것을 확인했다. 학교 로그인 세션은 그 브라우저의 eclass 쿠키뿐이며 앱은 읽지 않는다.
 
 과목별 강의실 번호(`A`+숫자)는 가져온 시간표 항목에 저장된 과목코드·강좌번호로 자동 계산하고, 사용자가 직접 입력한 번호(번호 또는 `KJKEY=`가 들어 있는 주소)가 있으면 그것을 쓴다. 정규식에 맞는 번호만 저장·전송한다. 표시 학기와 학기별 과목명→ID 직접 연결은 계정별 `TimetableSettings`로 저장하며 같은 계정의 모든 기기에서 공유한다. 학교 로그인 세션은 공유하지 않으므로 해당 브라우저에서 eclass에 로그인해야 하며, 모바일에서도 동작한다.
 
@@ -81,7 +81,7 @@ flowchart LR
   - 국내주식 공매도 일별추이(`/uapi/domestic-stock/v1/quotations/daily-short-sale`, `FHPST04830000`): 기간 안 최대 100거래일의 거래량(`acml_vol`)과 공매도 체결 수량(`ssts_cntg_qty`). 공매도 비중은 기간 합 공매도 수량 ÷ 거래량이다(한투의 `ssts_vol_rlim`과 같은 값).
   - 종목별 일별 대차거래추이(`/uapi/domestic-stock/v1/quotations/daily-loan-trans`, `HHPST074500C0`, 조회구분 3 종목): 기간 안 최대 100거래일의 대차잔고 주식수(`rmnd_stcn`)와 금액(`rmnd_amt`, 백만 원). 다른 두 출처보다 하루 늦게 나올 수 있다.
   - 미국 종목은 출처가 없다: 한투 해외주식 시세 API에는 투자자별 매매·공매도·대차 자료가 없고, 미국 시장은 투자자 유형별 일별 매매를 공개하지 않는다(기관 보유는 분기 13F뿐). FINRA 일별 공매도 거래량은 무료지만 새 연동이라 이번에 넣지 않았다. API는 `covered: false`로 답하고 카드가 그렇게 알린다. 공공데이터포털·KRX의 같은 국내 자료는 한투로 모두 받을 수 있어 쓰지 않는다(새 키 없음).
-- 업비트(`crypto.go`)와 한국은행 ECOS(`economy.go`)는 공개 시세·통계 조회만 하며 파일 하나씩에 격리한다. 업비트는 키 없이 시세 API만 부르고 주문·계정 API는 부르지 않는다. 두 API는 로그인한 모든 계정에 열려 있고 `DASHBOARD_STOCKS_EMAIL`과 관계없다.
+- 업비트(`crypto.go`)와 한국은행 ECOS(`internal/economy/economy.go`)는 공개 시세·통계 조회만 하며 파일 하나씩에 격리한다. 업비트는 키 없이 시세 API만 부르고 주문·계정 API는 부르지 않는다. 두 API는 로그인한 모든 계정에 열려 있고 `DASHBOARD_STOCKS_EMAIL`과 관계없다.
 - 시장 일정(`web/src/lib/marketSchedule.ts`)은 서버 연동 없이 브라우저에서 만든다. FOMC(연준 발표)와 미국 CPI(BLS 일정표) 날짜는 표로 두고, 국내 옵션 만기(둘째 목요일, 휴장이면 앞 거래일)·미국 옵션 만기(셋째 금요일, 휴장이면 앞 거래일)·한국 수출 통계(월간 1일, 관세청 10일·20일은 11일·21일부터 다음 거래일)는 규칙과 KRX·NYSE 휴장일 표로 계산한다. 미국 발표 시각은 한국 시간으로 바꿔 보여 준다. 표는 `SCHEDULE_COVERAGE_END`(2027-12-31)까지이며 해마다 늘려야 한다.
 - 종목 일정(`stock_events.go`, #16)은 주식 계정 전체의 추적 종목(관심 종목·직접 입력 보유)의 실적 발표·배당 기준일·보호예수 해제를 모으고, 응답에는 세션 계정의 추적 종목 일정만 넣는다. 출처마다 파일 하나(`stock_events_<출처>.go`)에 격리하며 모두 조회 전용이고, 한 출처가 실패하거나 키가 없어도 나머지는 표시된다. 수집기는 서버 시작 시 한 번, 매일 서울 06:30, 그리고 요청이 들어왔을 때(10분 간격, 백그라운드) 유효 기간이 지난 키만 받아 `stock_event_fetches`에 저장하므로 재시작해도 상위 호출 한도를 다시 쓰지 않는다. 실패한 키는 1시간 뒤에 다시 받는다. 로그에는 출처별 종목 수·실패 수와 상위 상태 코드만 남기고 심볼·키·URL은 남기지 않는다.
   - SEC EDGAR(키 없음): 미국 종목의 최근 1년 8-K Item 2.02(실적 공시) 접수일 + 52주를 실적 예상일로 낸다. 그 날짜 30일 안에 이미 공시가 있으면 그 분기는 끝난 것으로 보고 뺀다. 접수 시각(뉴욕 9:30 전·16:00 이후)으로 장 전·장 후를 붙인다. SEC 정책대로 `User-Agent`에 연락처(`DASHBOARD_STOCKS_EMAIL`)를 넣고 요청 간격은 200ms다. 종목→CIK 표(`company_tickers.json`)는 7일 메모리 캐시다.
@@ -116,9 +116,22 @@ flowchart LR
 
 ### 서버 경계
 
-`cmd/server`는 단일 `package main`과 **리소스 1개 = 파일 1개**를 유지한다. `main.go`는 라우트·설정·DB 초기화, 각 리소스 파일은 해당 핸들러와 저장을 맡는다.
+서버는 조립을 맡는 `cmd/server`(`package main`)와 기능별 `internal/<기능>` 패키지로 나뉜다. 어느 쪽이든 **리소스 1개 = 파일 1개**다.
 
-DB를 사용하는 핸들러는 `*server`의 메서드로 만들고 DB·설정을 주입한다. 흐름은 핸들러의 입력 해석 → 리소스별 처리 → SQL 또는 외부 API다. 단순 CRUD를 위한 별도 서비스·저장소 인터페이스 계층은 만들지 않는다. 공유 로직이 실제로 필요해질 때만 분리한다.
+| 패키지 | 맡는 일 |
+|---|---|
+| `cmd/server` | `main.go`: 설정·DB 열기·라우트 표·수집기 시작·`http.Server`. 로그인·세션(`auth.go`), 정적 제공(`static.go`), origin 검사(`origin.go`), 요청 제한(`ratelimit.go`), 백업(`backup.go`)과 아직 패키지로 옮기지 않은 리소스 파일 |
+| `internal/store` | SQLite 열기(`store.Open`), embed한 `schema.sql` 적용과 예전 스키마 이전 |
+| `internal/shared` | 모든 기능이 쓰는 작은 도우미: `WriteJSON`, `InternalError`, `EnvOr`(상위 주소 재정의), `Seoul`, `DateLayout`, `NowMillis` |
+| `internal/stocks` | `/api/stocks/*`(`Register`), 시장 자료 수집기(`Start`), `backtest` 하위 명령(`RunBacktestCommand`). 파일 이름은 옮기기 전(`stock_*.go`, `stocks_*.go`, `market_*.go`) 그대로다 |
+| `internal/economy` | ECOS 주요 통계(`GET /api/economy/indicators`) |
+| `internal/testutil` | 기능 패키지 테스트가 같이 쓰는 요청 도우미. 테스트만 import한다 |
+
+의존 방향은 `cmd/server` → `internal/<기능>` → `internal/store`·`internal/shared`다. 기능 패키지는 다른 기능 패키지를 import하지 않는다. 예외는 `stocks` → `economy`(보조 심리 지표가 ECOS 주소와 오류를 같이 쓴다) 하나다. 로그인·세션은 `cmd/server`에 있으므로 기능 패키지는 `Register(mux, authed)`로 세션 확인 함수를 받아 자기 라우트를 등록한다. 핸들러 모양은 `func(w http.ResponseWriter, r *http.Request, uid int64)`다. 주식처럼 계정 확인이 더 있으면 패키지가 `authed` 안쪽에 덧씌운다.
+
+`backtest -study`와 `backtest -range`의 요인·범위 연구(`stock_factor_study.go`, `stock_range_study.go`)는 `RunBacktestCommand`에서만 부르고 어떤 라우트나 수집기도 부르지 않는다. 요인 연구가 등급 계산의 내부(`gradeSeries`의 필드, `walkGrades`)에 붙은 메서드이고 범위 연구가 그 통계(`StudyStat`)를 쓰므로, 따로 패키지로 빼려면 등급 내부를 20개 넘게 공개해야 해서 `internal/stocks`에 둔다.
+
+DB를 사용하는 핸들러는 그 패키지의 서버 구조체(`cmd/server`의 `*server`, `internal/stocks`의 `*stocks.Server`)의 메서드로 만들고 DB·설정을 주입한다. 흐름은 핸들러의 입력 해석 → 리소스별 처리 → SQL 또는 외부 API다. 단순 CRUD를 위한 별도 서비스·저장소 인터페이스 계층은 만들지 않는다. 공유 로직이 실제로 필요해질 때만 분리한다.
 
 DB·상위 API가 꺼져도 다른 리소스의 요청을 불필요하게 묶어 실패시키지 않는다. 핸들러 검증은 `httptest`로 하며 ser8 전용 서버를 `go run`으로 실행하지 않는다.
 

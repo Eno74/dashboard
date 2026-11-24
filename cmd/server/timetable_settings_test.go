@@ -7,12 +7,14 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"dashboard/internal/testutil"
 )
 
 func expectTimetableSettings(t *testing.T, h http.Handler, want string) {
 	t.Helper()
-	rec := do(h, "GET", "/api/timetable-settings", "")
-	expect(t, rec, http.StatusOK)
+	rec := testutil.Do(h, "GET", "/api/timetable-settings", "")
+	testutil.Expect(t, rec, http.StatusOK)
 	if got := rec.Header().Get("Content-Type"); got != "application/json" {
 		t.Fatalf("Content-Type = %q", got)
 	}
@@ -37,8 +39,8 @@ func TestTimetableSettingsRoundTripAndReplacement(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.db")
 	s, h := newTestServer(t, path)
 	body := `{"semester":"2026-2","eclassCourses":{"2026-1":{"자료구조":"A123"},"2026-2":{"운영체제":"A456"},"2026-summer":{},"2026-winter":{"겨울 강의":"A789"}}}`
-	rec := do(h, "PUT", "/api/timetable-settings", body)
-	expect(t, rec, http.StatusNoContent)
+	rec := testutil.Do(h, "PUT", "/api/timetable-settings", body)
+	testutil.Expect(t, rec, http.StatusNoContent)
 	if rec.Body.Len() != 0 {
 		t.Fatalf("PUT response must be empty: %q", rec.Body.String())
 	}
@@ -57,7 +59,7 @@ func TestTimetableSettingsRoundTripAndReplacement(t *testing.T) {
 		`{"semester":"2027-winter","eclassCourses":{}}`,
 		`{"semester":null,"eclassCourses":{}}`,
 	} {
-		expect(t, do(h, "PUT", "/api/timetable-settings", replacement), http.StatusNoContent)
+		testutil.Expect(t, testutil.Do(h, "PUT", "/api/timetable-settings", replacement), http.StatusNoContent)
 		expectTimetableSettings(t, h, replacement)
 	}
 }
@@ -65,7 +67,7 @@ func TestTimetableSettingsRoundTripAndReplacement(t *testing.T) {
 func TestTimetableSettingsInvalidInputKeepsExisting(t *testing.T) {
 	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	body := `{"semester":"2026-2","eclassCourses":{"2026-2":{"강의":"A123"}}}`
-	expect(t, do(h, "PUT", "/api/timetable-settings", body), http.StatusNoContent)
+	testutil.Expect(t, testutil.Do(h, "PUT", "/api/timetable-settings", body), http.StatusNoContent)
 	for _, tc := range []struct{ name, body string }{
 		{"empty", ""},
 		{"malformed", `{"semester":`},
@@ -94,7 +96,7 @@ func TestTimetableSettingsInvalidInputKeepsExisting(t *testing.T) {
 		{"oversize whitespace", body + strings.Repeat(" ", maxTimetableSettingsBody-len(body)+1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			expect(t, do(h, "PUT", "/api/timetable-settings", tc.body), http.StatusBadRequest)
+			testutil.Expect(t, testutil.Do(h, "PUT", "/api/timetable-settings", tc.body), http.StatusBadRequest)
 			expectTimetableSettings(t, h, body)
 		})
 	}
@@ -104,18 +106,18 @@ func TestTimetableSettingsBodyLimit(t *testing.T) {
 	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	body := `{"semester":null,"eclassCourses":{}}`
 	padded := body + strings.Repeat(" ", maxTimetableSettingsBody-len(body))
-	expect(t, do(h, "PUT", "/api/timetable-settings", padded), http.StatusNoContent)
+	testutil.Expect(t, testutil.Do(h, "PUT", "/api/timetable-settings", padded), http.StatusNoContent)
 	expectTimetableSettings(t, h, body)
 }
 
 func TestTimetableSettingsAccountIsolation(t *testing.T) {
 	s, a := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	bodyA := `{"semester":"2026-2","eclassCourses":{"2026-2":{"강의":"A123"}}}`
-	expect(t, do(a, "PUT", "/api/timetable-settings", bodyA), http.StatusNoContent)
+	testutil.Expect(t, testutil.Do(a, "PUT", "/api/timetable-settings", bodyA), http.StatusNoContent)
 	b := withSession(s.routes(), signInForTest(t, s, "sub-b", "b@example.com"))
 	expectTimetableSettings(t, b, `{"semester":null,"eclassCourses":{}}`)
 	bodyB := `{"semester":"2027-1","eclassCourses":{"2027-1":{"강의":"A456"}}}`
-	expect(t, do(b, "PUT", "/api/timetable-settings", bodyB), http.StatusNoContent)
+	testutil.Expect(t, testutil.Do(b, "PUT", "/api/timetable-settings", bodyB), http.StatusNoContent)
 	expectTimetableSettings(t, a, bodyA)
 	expectTimetableSettings(t, b, bodyB)
 }

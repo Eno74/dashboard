@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -37,7 +39,7 @@ func contestAddedAt(firstSeen int64, h Hackathon) int64 {
 
 // hackathonStart is the instant a start value begins; a date-only start begins at Seoul midnight.
 func hackathonStart(s string) (time.Time, bool) {
-	if d, err := time.ParseInLocation(dateLayout, s, seoul); err == nil {
+	if d, err := time.ParseInLocation(shared.DateLayout, s, shared.Seoul); err == nil {
 		return d, true
 	}
 	t, err := time.Parse(time.RFC3339, s)

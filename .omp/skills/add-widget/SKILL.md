@@ -12,7 +12,7 @@ description: dashboard에 새 위젯을 추가하거나 기존 위젯을 크게 
 | 경우 | 할 일 |
 |---|---|
 | 기존 캐시만 읽음 (`caches.links`·`memo`·`timetable`·`weather`·`calendar`·`meals`) | 위젯 파일 + `registry.ts` 한 줄 + `lib/layoutConfig.ts` 자리 한 줄 |
-| 새 서버 리소스 | 계약 먼저: `docs/data-model.md`, `docs/architecture.md` API 표, `cmd/server/schema.sql`, `web/src/lib/model.ts`. 그다음 `cmd/server/<resource>.go`+테스트, `lib/api.ts` 함수, `lib/cache.ts`의 `caches`, `lib/refresh.ts`의 `REFRESH_TARGETS`, `sources/server/index.ts` 갱신기 |
+| 새 서버 리소스 | 계약 먼저: `docs/data-model.md`, `docs/architecture.md` API 표, `internal/store/schema.sql`, `web/src/lib/model.ts`. 그다음 `cmd/server/<resource>.go`+테스트(그 기능 패키지가 있으면 `internal/<기능>/`에, 라우트는 그 패키지의 `Register`), `lib/api.ts` 함수, `lib/cache.ts`의 `caches`, `lib/refresh.ts`의 `REFRESH_TARGETS`, `sources/server/index.ts` 갱신기 |
 | 외부 조회 (서버 거치지 않음) | `sources/<연동>/`에 격리. README 기술 스택에 없으면 사용자에게 먼저 묻는다 |
 
 import 방향: 화면 → `widgets` → `lib`. 위젯은 `sources`를 import하지 않고 `requestRefresh`만 부른다.

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -201,7 +203,7 @@ func listMeals(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid dorm", http.StatusBadRequest)
 		return
 	}
-	base := strings.TrimRight(envOr("DORM_MEAL_BASE_URL", mealsDefaultBase), "/")
+	base := strings.TrimRight(shared.EnvOr("DORM_MEAL_BASE_URL", mealsDefaultBase), "/")
 	key := base + "|" + dorm
 
 	e, fresh := cachedMeals(key)

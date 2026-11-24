@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"regexp"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const maxTimetableSettingsBody = 64 << 10
@@ -25,18 +27,18 @@ func (s *server) getTimetableSettings(w http.ResponseWriter, r *http.Request, ui
 		`SELECT semester, eclass_courses FROM timetable_settings WHERE user_id = ?`, uid).
 		Scan(&out.Semester, &courses)
 	if err == sql.ErrNoRows {
-		writeJSON(w, http.StatusOK, out)
+		shared.WriteJSON(w, http.StatusOK, out)
 		return
 	}
 	if err != nil {
-		internalError(w, "get timetable settings", err)
+		shared.InternalError(w, "get timetable settings", err)
 		return
 	}
 	if err := json.Unmarshal([]byte(courses), &out.EclassCourses); err != nil {
-		internalError(w, "decode timetable settings", err)
+		shared.InternalError(w, "decode timetable settings", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	shared.WriteJSON(w, http.StatusOK, out)
 }
 
 func (s *server) putTimetableSettings(w http.ResponseWriter, r *http.Request, uid int64) {
@@ -70,7 +72,7 @@ func (s *server) putTimetableSettings(w http.ResponseWriter, r *http.Request, ui
 	}
 	courses, err := json.Marshal(in.EclassCourses)
 	if err != nil {
-		internalError(w, "encode timetable settings", err)
+		shared.InternalError(w, "encode timetable settings", err)
 		return
 	}
 	if _, err := s.db.ExecContext(r.Context(),
@@ -79,7 +81,7 @@ func (s *server) putTimetableSettings(w http.ResponseWriter, r *http.Request, ui
 		 ON CONFLICT (user_id) DO UPDATE SET semester = excluded.semester,
 		 eclass_courses = excluded.eclass_courses, updated_at = excluded.updated_at`,
 		uid, in.Semester, string(courses), time.Now().UnixMilli()); err != nil {
-		internalError(w, "put timetable settings", err)
+		shared.InternalError(w, "put timetable settings", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

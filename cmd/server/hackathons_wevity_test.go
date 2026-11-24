@@ -8,6 +8,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const wevityPage1 = `<html><body>
@@ -58,7 +60,7 @@ func setWevityNow(t *testing.T) {
 	t.Helper()
 	orig := hackathonNow
 	// 23:30 Seoul on Nov 20 is still 2026-11-20 in Seoul (UTC is 14:30 the same day).
-	hackathonNow = func() time.Time { return time.Date(2026, 11, 20, 23, 30, 0, 0, seoul) }
+	hackathonNow = func() time.Time { return time.Date(2026, 11, 20, 23, 30, 0, 0, shared.Seoul) }
 	t.Cleanup(func() { hackathonNow = orig })
 }
 

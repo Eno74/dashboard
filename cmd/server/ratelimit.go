@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 // serverIP is the bind address host. cloudflared and tailscale serve run on ser8 itself,
@@ -90,7 +92,7 @@ func clientIP(r *http.Request) string {
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	if cf := r.Header.Get("CF-Connecting-IP"); cf != "" && (host == serverIP || isLoopback(host)) {
+	if cf := r.Header.Get("CF-Connecting-IP"); cf != "" && (host == serverIP || shared.IsLoopback(host)) {
 		if ip := net.ParseIP(cf); ip != nil {
 			return ip.String()
 		}

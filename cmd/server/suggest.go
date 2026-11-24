@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -41,7 +43,7 @@ func getSearchSuggestions(w http.ResponseWriter, r *http.Request, _ int64) {
 }
 
 func fetchSuggestions(r *http.Request, q string) ([]string, bool) {
-	u, err := url.Parse(envOr("GOOGLE_SUGGEST_URL", defaultSuggestURL))
+	u, err := url.Parse(shared.EnvOr("GOOGLE_SUGGEST_URL", defaultSuggestURL))
 	if err != nil {
 		return nil, false
 	}

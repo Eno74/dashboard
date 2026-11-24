@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -61,7 +63,7 @@ type mlhEvent struct {
 // season's first page failing fails the source.
 func fetchMLH(ctx context.Context, base string) ([]Hackathon, error) {
 	now := hackathonNow()
-	local := now.In(seoul)
+	local := now.In(shared.Seoul)
 	season := local.Year()
 	if local.Month() >= time.August {
 		season++
@@ -174,7 +176,7 @@ func (e mlhEvent) hackathon(base string, now time.Time) (Hackathon, bool) {
 		if st.After(end) {
 			return Hackathon{}, false
 		}
-		v := st.In(seoul).Format(time.RFC3339)
+		v := st.In(shared.Seoul).Format(time.RFC3339)
 		start = &v
 	}
 
@@ -217,7 +219,7 @@ func (e mlhEvent) hackathon(base string, now time.Time) (Hackathon, bool) {
 		Tags:       tags,
 		PeriodKind: "event",
 		Start:      start,
-		End:        end.In(seoul).Format(time.RFC3339),
+		End:        end.In(shared.Seoul).Format(time.RFC3339),
 	}, true
 }
 

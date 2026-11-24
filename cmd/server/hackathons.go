@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -225,7 +227,7 @@ func resetHackathonCaches() {
 // previous successful items. The lock is held during the fetch so concurrent requests reach
 // the upstream once.
 func (src *hackathonSource) get(ctx context.Context, now time.Time) (items []Hackathon, ok bool, fetched bool) {
-	base := envOr(src.baseEnv, src.defaultBase)
+	base := shared.EnvOr(src.baseEnv, src.defaultBase)
 	src.mu.Lock()
 	defer src.mu.Unlock()
 	ttl := hackathonCacheTTL
@@ -365,7 +367,7 @@ func mergeHackathons(all []Hackathon, now time.Time) []Hackathon {
 
 // hackathonEnd is the instant an end value passes; a date-only end lasts the whole Seoul day.
 func hackathonEnd(s string) (time.Time, bool) {
-	if d, err := time.ParseInLocation(dateLayout, s, seoul); err == nil {
+	if d, err := time.ParseInLocation(shared.DateLayout, s, shared.Seoul); err == nil {
 		return d.AddDate(0, 0, 1), true
 	}
 	t, err := time.Parse(time.RFC3339, s)

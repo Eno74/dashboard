@@ -6,30 +6,32 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"dashboard/internal/testutil"
 )
 
 func TestTimetableCatalogIsUniqueOrderedAndReadOnly(t *testing.T) {
 	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	if got := body(t, h, http.MethodGet, "/api/timetable", "", http.StatusOK); got != "[]" {
+	if got := testutil.Body(t, h, http.MethodGet, "/api/timetable", "", http.StatusOK); got != "[]" {
 		t.Fatalf("empty catalog = %s", got)
 	}
 	entry := `[{"course":"edited course","day":1,"start":"09:00","end":"09:50","room":"101","professor":""}]`
 	for _, semester := range []string{"2025-2", "2026-1", "2026-summer", "2026-2", "2026-winter"} {
-		expect(t, do(h, http.MethodPut, "/api/timetable/"+semester, entry), http.StatusNoContent)
+		testutil.Expect(t, testutil.Do(h, http.MethodPut, "/api/timetable/"+semester, entry), http.StatusNoContent)
 	}
 	// Multiple classes in a semester must still produce only one catalog entry.
 	two := `[{"course":"edited course","day":1,"start":"09:00","end":"09:50","room":"101","professor":""},{"course":"second","day":2,"start":"10:00","end":"10:50","room":"102","professor":""}]`
-	expect(t, do(h, http.MethodPut, "/api/timetable/2026-2", two), http.StatusNoContent)
-	before := body(t, h, http.MethodGet, "/api/timetable/2026-2", "", http.StatusOK)
-	got := body(t, h, http.MethodGet, "/api/timetable", "", http.StatusOK)
+	testutil.Expect(t, testutil.Do(h, http.MethodPut, "/api/timetable/2026-2", two), http.StatusNoContent)
+	before := testutil.Body(t, h, http.MethodGet, "/api/timetable/2026-2", "", http.StatusOK)
+	got := testutil.Body(t, h, http.MethodGet, "/api/timetable", "", http.StatusOK)
 	if got != `["2026-winter","2026-2","2026-summer","2026-1","2025-2"]` {
 		t.Fatalf("catalog = %s", got)
 	}
-	if after := body(t, h, http.MethodGet, "/api/timetable/2026-2", "", http.StatusOK); after != before {
+	if after := testutil.Body(t, h, http.MethodGet, "/api/timetable/2026-2", "", http.StatusOK); after != before {
 		t.Fatalf("listing semesters changed saved classes")
 	}
-	expect(t, do(h, http.MethodPut, "/api/timetable/2026-winter", `[]`), http.StatusNoContent)
-	if got := body(t, h, http.MethodGet, "/api/timetable", "", http.StatusOK); got != `["2026-2","2026-summer","2026-1","2025-2"]` {
+	testutil.Expect(t, testutil.Do(h, http.MethodPut, "/api/timetable/2026-winter", `[]`), http.StatusNoContent)
+	if got := testutil.Body(t, h, http.MethodGet, "/api/timetable", "", http.StatusOK); got != `["2026-2","2026-summer","2026-1","2025-2"]` {
 		t.Fatalf("cleared semester remains in catalog: %s", got)
 	}
 }
@@ -37,7 +39,7 @@ func TestTimetableCatalogIsUniqueOrderedAndReadOnly(t *testing.T) {
 func TestRemovedLayoutIsGoneNotAnEmptyDocument(t *testing.T) {
 	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	for _, method := range []string{http.MethodGet, http.MethodPut} {
-		expect(t, do(h, method, "/api/layout", `{}`), http.StatusGone)
+		testutil.Expect(t, testutil.Do(h, method, "/api/layout", `{}`), http.StatusGone)
 	}
 }
 
@@ -85,16 +87,16 @@ func TestTimetableCodeColumnsMigrateInPlace(t *testing.T) {
 			t.Fatalf("reopen %d columns = %s, want %s", reopen, got, want)
 		}
 		if reopen == 0 {
-			if got := body(t, h, http.MethodGet, "/api/timetable/2026-2", "", http.StatusOK); got != `[]` {
+			if got := testutil.Body(t, h, http.MethodGet, "/api/timetable/2026-2", "", http.StatusOK); got != `[]` {
 				t.Fatalf("unowned row visible: %s", got)
 			}
 			var subjectCode, section string
 			if err := s.db.QueryRow(`SELECT subject_code, section FROM timetable_entries WHERE user_id IS NULL`).Scan(&subjectCode, &section); err != nil || subjectCode != "" || section != "" {
 				t.Fatalf("migrated codes = %q, %q, err = %v", subjectCode, section, err)
 			}
-			expect(t, do(h, http.MethodPut, "/api/timetable/2026-2", coded), http.StatusNoContent)
+			testutil.Expect(t, testutil.Do(h, http.MethodPut, "/api/timetable/2026-2", coded), http.StatusNoContent)
 		}
-		if got := body(t, h, http.MethodGet, "/api/timetable/2026-2", "", http.StatusOK); got != coded {
+		if got := testutil.Body(t, h, http.MethodGet, "/api/timetable/2026-2", "", http.StatusOK); got != coded {
 			t.Fatalf("reopen %d = %s", reopen, got)
 		}
 		_ = s.db.Close()

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+
+	"dashboard/internal/shared"
 )
 
 const maxTimetableBody = 1 << 20
@@ -39,7 +41,7 @@ func (s *server) listTimetableSemesters(w http.ResponseWriter, r *http.Request, 
 		CASE substr(semester, 6)
 			WHEN 'winter' THEN 4 WHEN '2' THEN 3 WHEN 'summer' THEN 2 ELSE 1 END DESC`, uid)
 	if err != nil {
-		internalError(w, "list timetable semesters", err)
+		shared.InternalError(w, "list timetable semesters", err)
 		return
 	}
 	defer rows.Close()
@@ -48,16 +50,16 @@ func (s *server) listTimetableSemesters(w http.ResponseWriter, r *http.Request, 
 	for rows.Next() {
 		var semester string
 		if err := rows.Scan(&semester); err != nil {
-			internalError(w, "scan timetable semester", err)
+			shared.InternalError(w, "scan timetable semester", err)
 			return
 		}
 		semesters = append(semesters, semester)
 	}
 	if err := rows.Err(); err != nil {
-		internalError(w, "list timetable semesters", err)
+		shared.InternalError(w, "list timetable semesters", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, semesters)
+	shared.WriteJSON(w, http.StatusOK, semesters)
 }
 
 func (s *server) getTimetable(w http.ResponseWriter, r *http.Request, uid int64) {
@@ -70,7 +72,7 @@ func (s *server) getTimetable(w http.ResponseWriter, r *http.Request, uid int64)
 		`SELECT course, day, start_time, end_time, room, professor, subject_code, section
 		 FROM timetable_entries WHERE semester = ? AND user_id = ? ORDER BY id`, sem, uid)
 	if err != nil {
-		internalError(w, "get timetable", err)
+		shared.InternalError(w, "get timetable", err)
 		return
 	}
 	defer rows.Close()
@@ -79,16 +81,16 @@ func (s *server) getTimetable(w http.ResponseWriter, r *http.Request, uid int64)
 	for rows.Next() {
 		var e TimetableEntry
 		if err := rows.Scan(&e.Course, &e.Day, &e.Start, &e.End, &e.Room, &e.Professor, &e.SubjectCode, &e.Section); err != nil {
-			internalError(w, "scan timetable entry", err)
+			shared.InternalError(w, "scan timetable entry", err)
 			return
 		}
 		out = append(out, e)
 	}
 	if err := rows.Err(); err != nil {
-		internalError(w, "get timetable", err)
+		shared.InternalError(w, "get timetable", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	shared.WriteJSON(w, http.StatusOK, out)
 }
 
 // putTimetable replaces only the given semester's entries in one transaction.
@@ -112,13 +114,13 @@ func (s *server) putTimetable(w http.ResponseWriter, r *http.Request, uid int64)
 
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		internalError(w, "put timetable", err)
+		shared.InternalError(w, "put timetable", err)
 		return
 	}
 	defer tx.Rollback()
 
 	if _, err := tx.ExecContext(r.Context(), `DELETE FROM timetable_entries WHERE semester = ? AND user_id = ?`, sem, uid); err != nil {
-		internalError(w, "put timetable", err)
+		shared.InternalError(w, "put timetable", err)
 		return
 	}
 	for _, e := range in {
@@ -126,12 +128,12 @@ func (s *server) putTimetable(w http.ResponseWriter, r *http.Request, uid int64)
 			`INSERT INTO timetable_entries (semester, course, day, start_time, end_time, room, professor, user_id, subject_code, section)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			sem, e.Course, e.Day, e.Start, e.End, e.Room, e.Professor, uid, e.SubjectCode, e.Section); err != nil {
-			internalError(w, "put timetable", err)
+			shared.InternalError(w, "put timetable", err)
 			return
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		internalError(w, "put timetable", err)
+		shared.InternalError(w, "put timetable", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -239,11 +241,11 @@ func parseContestKoreaPeriod(s string, now time.Time) (string, string, bool) {
 	if sm < 1 || sm > 12 || em < 1 || em > 12 {
 		return "", "", false
 	}
-	now = now.In(seoul)
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, seoul)
+	now = now.In(shared.Seoul)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, shared.Seoul)
 	var end time.Time
 	for year := now.Year() - 1; year <= now.Year()+1; year++ {
-		d := time.Date(year, time.Month(em), ed, 0, 0, 0, 0, seoul)
+		d := time.Date(year, time.Month(em), ed, 0, 0, 0, 0, shared.Seoul)
 		if d.Day() != ed {
 			continue
 		}
@@ -258,9 +260,9 @@ func parseContestKoreaPeriod(s string, now time.Time) (string, string, bool) {
 	if sm > em || sm == em && sd > ed {
 		year--
 	}
-	start := time.Date(year, time.Month(sm), sd, 0, 0, 0, 0, seoul)
+	start := time.Date(year, time.Month(sm), sd, 0, 0, 0, 0, shared.Seoul)
 	if start.Day() != sd {
 		return "", "", false
 	}
-	return start.Format(dateLayout), end.Format(dateLayout), true
+	return start.Format(shared.DateLayout), end.Format(shared.DateLayout), true
 }

@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 // thinkgoodPage1 is trimmed from the real list response shape; the names are synthetic.
@@ -94,7 +96,7 @@ func TestFetchThinkgoodMapping(t *testing.T) {
 			Tags:    []string{"디자인", "미술", "사진", "영상/UCC"},
 			Targets: []string{"university", "adult"}, Others: []HackathonAlias{},
 			Prize: "1천만원 미만", PeriodKind: "apply", Start: &start, End: "2026-11-25T18:00:00+09:00",
-			Posted: time.Date(2026, 9, 28, 10, 0, 0, 0, seoul).UnixMilli(),
+			Posted: time.Date(2026, 9, 28, 10, 0, 0, 0, shared.Seoul).UnixMilli(),
 		},
 		{
 			ID: "thinkgood:102", Source: "thinkgood", Title: "AI 해커톤",

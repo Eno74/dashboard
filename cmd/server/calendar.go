@@ -7,11 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
-	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -19,6 +16,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -30,19 +29,9 @@ const (
 	calendarTokenSkew            = time.Minute
 	maxCalendarUpstreamBody      = 4 << 20
 	untitledEvent                = "(제목 없음)"
-	dateLayout                   = "2006-01-02"
 )
 
 var googleClient = &http.Client{Timeout: 15 * time.Second}
-var seoul = loadSeoul()
-
-func loadSeoul() *time.Location {
-	loc, err := time.LoadLocation("Asia/Seoul")
-	if err != nil {
-		return time.UTC
-	}
-	return loc
-}
 
 // CalendarEvent is the event shape served to the web client.
 // Timed events use RFC 3339; all-day events use YYYY-MM-DD with an exclusive end.
@@ -129,26 +118,6 @@ func (c *accessTokens) drop(uid int64) {
 var errCalendarUpstream = errors.New("calendar upstream failure")
 var errCalendarNotConnected = errors.New("calendar not connected")
 
-// envOr reads an upstream base URL override. Only HTTPS, or plain HTTP to a loopback
-// test server, is accepted: a stray value must not send secrets or tokens elsewhere.
-func envOr(key, fallback string) string {
-	v := strings.TrimRight(os.Getenv(key), "/")
-	if v == "" {
-		return fallback
-	}
-	u, err := url.Parse(v)
-	if err != nil || u.Host == "" || u.User != nil || !(u.Scheme == "https" || u.Scheme == "http" && isLoopback(u.Hostname())) {
-		log.Printf("%s ignored: not an HTTPS URL", key)
-		return fallback
-	}
-	return v
-}
-
-func isLoopback(host string) bool {
-	ip := net.ParseIP(host)
-	return host == "localhost" || ip != nil && ip.IsLoopback()
-}
-
 func (s *server) calendarAccessToken(ctx context.Context, uid int64) (string, error) {
 	if value, ok := s.tokens.get(uid); ok {
 		return value, nil
@@ -171,7 +140,7 @@ func (s *server) calendarAccessToken(ctx context.Context, uid int64) (string, er
 		"client_secret": {s.auth.clientSecret},
 		"refresh_token": {refreshToken},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, envOr("GOOGLE_TOKEN_URL", defaultGoogleTokenURL), strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, shared.EnvOr("GOOGLE_TOKEN_URL", defaultGoogleTokenURL), strings.NewReader(form.Encode()))
 	if err != nil {
 		return "", errCalendarUpstream
 	}
@@ -238,7 +207,7 @@ func (s *server) listCalendarEvents(w http.ResponseWriter, r *http.Request, uid 
 		"timeMax":      {now.AddDate(0, 0, days).Format(time.RFC3339)},
 		"maxResults":   {calendarMaxResults},
 	}
-	endpoint := envOr("GOOGLE_CALENDAR_BASE_URL", defaultGoogleCalendarBaseURL) + "/calendars/primary/events?" + q.Encode()
+	endpoint := shared.EnvOr("GOOGLE_CALENDAR_BASE_URL", defaultGoogleCalendarBaseURL) + "/calendars/primary/events?" + q.Encode()
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, endpoint, nil)
 	if err != nil {
 		http.Error(w, "calendar upstream error", http.StatusBadGateway)
@@ -285,13 +254,13 @@ func (s *server) listCalendarEvents(w http.ResponseWriter, r *http.Request, uid 
 // first within a day, then timed events by start instant. Invalid starts sort
 // last and retain their input order, as do events with equivalent starts.
 func eventLess(a, b CalendarEvent) bool {
-	loc := seoul
+	loc := shared.Seoul
 	layoutA, layoutB := time.RFC3339, time.RFC3339
 	if a.AllDay {
-		layoutA = dateLayout
+		layoutA = shared.DateLayout
 	}
 	if b.AllDay {
-		layoutB = dateLayout
+		layoutB = shared.DateLayout
 	}
 	ta, errA := time.ParseInLocation(layoutA, a.Start, loc)
 	tb, errB := time.ParseInLocation(layoutB, b.Start, loc)
@@ -335,7 +304,7 @@ func validEventInput(in CalendarEventInput) bool {
 	}
 	layout := time.RFC3339
 	if in.AllDay {
-		layout = dateLayout
+		layout = shared.DateLayout
 	}
 	start, err := time.Parse(layout, in.Start)
 	if err != nil {
@@ -443,12 +412,12 @@ func (s *server) writeCalendar(w http.ResponseWriter, r *http.Request, uid int64
 	if body != nil {
 		encoded, err := json.Marshal(body)
 		if err != nil {
-			internalError(w, "encode calendar event", err)
+			shared.InternalError(w, "encode calendar event", err)
 			return nil, false
 		}
 		reader = bytes.NewReader(encoded)
 	}
-	endpoint := envOr("GOOGLE_CALENDAR_BASE_URL", defaultGoogleCalendarBaseURL) + "/calendars/primary/events" + path
+	endpoint := shared.EnvOr("GOOGLE_CALENDAR_BASE_URL", defaultGoogleCalendarBaseURL) + "/calendars/primary/events" + path
 	req, err := http.NewRequestWithContext(r.Context(), method, endpoint, reader)
 	if err != nil {
 		http.Error(w, "calendar upstream error", http.StatusBadGateway)
@@ -494,7 +463,7 @@ func respondEvent(w http.ResponseWriter, resp *http.Response, status int) {
 		http.Error(w, "calendar upstream error", http.StatusBadGateway)
 		return
 	}
-	writeJSON(w, status, ev)
+	shared.WriteJSON(w, status, ev)
 }
 
 func (s *server) createCalendarEvent(w http.ResponseWriter, r *http.Request, uid int64) {

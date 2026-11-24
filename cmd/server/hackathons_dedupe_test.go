@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 func TestDedupeContestsMerges(t *testing.T) {
@@ -187,7 +189,7 @@ func TestDedupeContestsPriority(t *testing.T) {
 }
 
 func TestMergeHackathonsClosedEarlierToday(t *testing.T) {
-	now := time.Date(2026, 11, 23, 20, 0, 0, 0, seoul)
+	now := time.Date(2026, 11, 23, 20, 0, 0, 0, shared.Seoul)
 	got := mergeHackathons([]Hackathon{
 		// Closed at 17:00 by its title; the other site gives only the day.
 		{ID: "linkareer:1", Source: "linkareer", Title: "「2026 한-아랍 스타트업 공모전」 참가 스타트업 모집(~11. 23.(월) 17:00)", End: "2026-11-23T23:59:59+09:00"},

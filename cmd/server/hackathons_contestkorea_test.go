@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 // contestkoreaUpcoming is a 접수예정 list page: upcoming rows of other categories and one
@@ -151,7 +153,7 @@ func TestContestKoreaFields(t *testing.T) {
 }
 
 func TestParseContestKoreaPeriod(t *testing.T) {
-	newYear := time.Date(2026, 1, 3, 9, 0, 0, 0, seoul)
+	newYear := time.Date(2026, 1, 3, 9, 0, 0, 0, shared.Seoul)
 	for _, c := range []struct {
 		in         string
 		now        time.Time

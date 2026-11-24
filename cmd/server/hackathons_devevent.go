@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const deveventDefaultBase = "https://raw.githubusercontent.com"
@@ -236,12 +238,12 @@ func (it *deveventItem) point(s string, yearShift int) (string, time.Time, bool)
 	case month < it.headingMonth-6:
 		year++
 	}
-	d := time.Date(year, time.Month(month), day, 0, 0, 0, 0, seoul)
+	d := time.Date(year, time.Month(month), day, 0, 0, 0, 0, shared.Seoul)
 	if month < 1 || month > 12 || d.Day() != day {
 		return "", time.Time{}, false
 	}
 	if m[3] == "" {
-		return d.Format(dateLayout), d, true
+		return d.Format(shared.DateLayout), d, true
 	}
 	hour, _ := strconv.Atoi(m[3])
 	minute, _ := strconv.Atoi(m[4])

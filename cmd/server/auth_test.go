@@ -15,6 +15,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"dashboard/internal/shared"
+	"dashboard/internal/testutil"
 )
 
 func responseCookie(t *testing.T, rec *httptest.ResponseRecorder, name string) *http.Cookie {
@@ -37,8 +40,8 @@ func assertAuthCookie(t *testing.T, cookie *http.Cookie, maxAge int) {
 
 func beginLogin(t *testing.T, s *server) (*http.Cookie, url.Values) {
 	t.Helper()
-	rec := do(s.routes(), "GET", "/api/auth/login", "")
-	expect(t, rec, 303)
+	rec := testutil.Do(s.routes(), "GET", "/api/auth/login", "")
+	testutil.Expect(t, rec, 303)
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("login must not be cached")
 	}
@@ -61,7 +64,7 @@ func callbackRequest(s *server, cookie *http.Cookie, query url.Values) *httptest
 
 func assertLoginResult(t *testing.T, rec *httptest.ResponseRecorder, result string) {
 	t.Helper()
-	expect(t, rec, 303)
+	testutil.Expect(t, rec, 303)
 	if rec.Header().Get("Location") != "/?login="+result+"#/dashboard" {
 		t.Fatal("wrong login result redirect")
 	}
@@ -119,7 +122,7 @@ func TestCallbackSuccessAndCalendarConsent(t *testing.T) {
 				if consent {
 					scope += " " + calendarScope
 				}
-				writeJSON(w, 200, googleTokenResponse{AccessToken: "test-access", RefreshToken: "test-refresh", ExpiresIn: 3600, Scope: scope})
+				shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "test-access", RefreshToken: "test-refresh", ExpiresIn: 3600, Scope: scope})
 			}))
 			defer token.Close()
 			userinfo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -140,8 +143,8 @@ func TestCallbackSuccessAndCalendarConsent(t *testing.T) {
 			session := responseCookie(t, rec, sessionCookieName)
 			assertAuthCookie(t, session, int(sessionTTL.Seconds()))
 			h := withSession(s.routes(), session.Value)
-			me := do(h, "GET", "/api/auth/me", "")
-			expect(t, me, 200)
+			me := testutil.Do(h, "GET", "/api/auth/me", "")
+			testutil.Expect(t, me, 200)
 			if strings.TrimSpace(me.Body.String()) != `{"id":1,"email":"a@example.com"}` {
 				t.Fatal("signed-in account mismatch")
 			}
@@ -154,7 +157,7 @@ func TestCallbackSuccessAndCalendarConsent(t *testing.T) {
 				if err != sql.ErrNoRows {
 					t.Fatal("calendar permission not granted but token saved")
 				}
-				expect(t, getCalendar(h, ""), 403)
+				testutil.Expect(t, getCalendar(h, ""), 403)
 			} else {
 				if err != nil {
 					t.Fatal(err)
@@ -281,8 +284,8 @@ func TestSessionsLogoutExpiryAndRenewal(t *testing.T) {
 			expires := time.Now().Add(sessionTTL).UnixMilli()
 			switch action {
 			case "logout":
-				rec := do(h, "POST", "/api/auth/logout", "")
-				expect(t, rec, 204)
+				rec := testutil.Do(h, "POST", "/api/auth/logout", "")
+				testutil.Expect(t, rec, 204)
 				assertAuthCookie(t, responseCookie(t, rec, sessionCookieName), -1)
 				if rec.Header().Get("Cache-Control") != "no-store" {
 					t.Fatal("logout must not be cached")
@@ -297,9 +300,9 @@ func TestSessionsLogoutExpiryAndRenewal(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			rec := do(h, "GET", "/api/auth/me", "")
+			rec := testutil.Do(h, "GET", "/api/auth/me", "")
 			if action == "logout" || action == "expired" {
-				expect(t, rec, 401)
+				testutil.Expect(t, rec, 401)
 				var count int
 				if err := s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE token_hash = ?`, hash[:]).Scan(&count); err != nil {
 					t.Fatal(err)
@@ -308,7 +311,7 @@ func TestSessionsLogoutExpiryAndRenewal(t *testing.T) {
 					t.Fatal("invalid session not deleted")
 				}
 			} else {
-				expect(t, rec, 200)
+				testutil.Expect(t, rec, 200)
 				var renewed int64
 				if err := s.db.QueryRow(`SELECT expires_at FROM sessions WHERE token_hash = ?`, hash[:]).Scan(&renewed); err != nil {
 					t.Fatal(err)
@@ -325,22 +328,22 @@ func TestSessionsLogoutExpiryAndRenewal(t *testing.T) {
 		})
 	}
 	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	rec := do(s.routes(), "POST", "/api/auth/logout", "")
-	expect(t, rec, 204)
+	rec := testutil.Do(s.routes(), "POST", "/api/auth/logout", "")
+	testutil.Expect(t, rec, 204)
 	assertAuthCookie(t, responseCookie(t, rec, sessionCookieName), -1)
 }
 
 func TestAccountRoutesRequireSession(t *testing.T) {
 	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	for _, path := range []string{"/api/todos", "/api/links", "/api/memo/sections", "/api/timetable", "/api/timetable/2026-2", "/api/timetable-settings", "/api/calendar/events", "/api/auth/me"} {
-		t.Run(path, func(t *testing.T) { expect(t, do(s.routes(), "GET", path, ""), 401) })
+		t.Run(path, func(t *testing.T) { testutil.Expect(t, testutil.Do(s.routes(), "GET", path, ""), 401) })
 	}
 	for _, tc := range []struct{ method, path string }{{"POST", "/api/todos"}, {"PATCH", "/api/todos/1"}, {"DELETE", "/api/todos/1"}, {"PUT", "/api/links"}, {"POST", "/api/memo/sections"}, {"PATCH", "/api/memo/sections/1"}, {"DELETE", "/api/memo/sections/1"}, {"PUT", "/api/timetable/2026-2"}, {"PUT", "/api/timetable-settings"}} {
-		expect(t, do(s.routes(), tc.method, tc.path, `{}`), 401)
+		testutil.Expect(t, testutil.Do(s.routes(), tc.method, tc.path, `{}`), 401)
 	}
 	// Public resources still reach their own validators without a session.
-	expect(t, do(s.routes(), "GET", "/api/meals?dorm=invalid", ""), 400)
-	expect(t, do(s.routes(), "GET", "/api/layout", ""), 410)
+	testutil.Expect(t, testutil.Do(s.routes(), "GET", "/api/meals?dorm=invalid", ""), 400)
+	testutil.Expect(t, testutil.Do(s.routes(), "GET", "/api/layout", ""), 410)
 }
 
 func TestSignInRotatesSessionAndCalendarGrant(t *testing.T) {
@@ -351,9 +354,9 @@ func TestSignInRotatesSessionAndCalendarGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expect(t, do(withSession(s.routes(), previous), "GET", "/api/auth/me", ""), 401)
-	rec := do(withSession(s.routes(), session), "GET", "/api/auth/me", "")
-	expect(t, rec, 200)
+	testutil.Expect(t, testutil.Do(withSession(s.routes(), previous), "GET", "/api/auth/me", ""), 401)
+	rec := testutil.Do(withSession(s.routes(), session), "GET", "/api/auth/me", "")
+	testutil.Expect(t, rec, 200)
 	if !strings.Contains(rec.Body.String(), "updated@example.com") {
 		t.Fatal("account email not updated")
 	}
@@ -396,14 +399,14 @@ func TestSignInRotatesSessionAndCalendarGrant(t *testing.T) {
 
 func TestAccountResourceIsolation(t *testing.T) {
 	s, a := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	expect(t, do(a, "POST", "/api/todos", `{"title":"a todo"}`), 201)
-	expect(t, do(a, "PUT", "/api/links", `[{"title":"a link","url":"https://example.com/a"}]`), 204)
-	expect(t, do(a, "POST", "/api/memo/sections", `{"name":"a memo"}`), 201)
-	expect(t, do(a, "PUT", "/api/timetable/2026-2", `[{"course":"a course","day":1,"start":"09:00","end":"10:00","room":"","professor":""}]`), 204)
+	testutil.Expect(t, testutil.Do(a, "POST", "/api/todos", `{"title":"a todo"}`), 201)
+	testutil.Expect(t, testutil.Do(a, "PUT", "/api/links", `[{"title":"a link","url":"https://example.com/a"}]`), 204)
+	testutil.Expect(t, testutil.Do(a, "POST", "/api/memo/sections", `{"name":"a memo"}`), 201)
+	testutil.Expect(t, testutil.Do(a, "PUT", "/api/timetable/2026-2", `[{"course":"a course","day":1,"start":"09:00","end":"10:00","room":"","professor":""}]`), 204)
 	b := withSession(s.routes(), signInForTest(t, s, "sub-b", "b@example.com"))
 	for _, path := range []string{"/api/todos", "/api/links", "/api/memo/sections", "/api/timetable", "/api/timetable/2026-2"} {
-		rec := do(b, "GET", path, "")
-		expect(t, rec, 200)
+		rec := testutil.Do(b, "GET", path, "")
+		testutil.Expect(t, rec, 200)
 		if strings.TrimSpace(rec.Body.String()) != "[]" {
 			t.Fatalf("account data leaked at %s", path)
 		}
@@ -412,20 +415,20 @@ func TestAccountResourceIsolation(t *testing.T) {
 		{"PATCH", "/api/todos/1", `{"done":true}`}, {"DELETE", "/api/todos/1", ""},
 		{"PATCH", "/api/memo/sections/1", `{"body":"overwritten"}`}, {"DELETE", "/api/memo/sections/1", ""},
 	} {
-		expect(t, do(b, tc.method, tc.path, tc.body), 404)
+		testutil.Expect(t, testutil.Do(b, tc.method, tc.path, tc.body), 404)
 	}
-	expect(t, do(b, "PUT", "/api/links", `[{"title":"b link","url":"https://example.com/b"}]`), 204)
-	expect(t, do(b, "PUT", "/api/timetable/2026-2", `[]`), 204)
-	expect(t, do(b, "POST", "/api/memo/sections", `{"name":"b memo"}`), 201)
+	testutil.Expect(t, testutil.Do(b, "PUT", "/api/links", `[{"title":"b link","url":"https://example.com/b"}]`), 204)
+	testutil.Expect(t, testutil.Do(b, "PUT", "/api/timetable/2026-2", `[]`), 204)
+	testutil.Expect(t, testutil.Do(b, "POST", "/api/memo/sections", `{"name":"b memo"}`), 201)
 	for path, marker := range map[string]string{"/api/todos": "a todo", "/api/links": "a link", "/api/memo/sections": "a memo", "/api/timetable/2026-2": "a course"} {
-		rec := do(a, "GET", path, "")
-		expect(t, rec, 200)
+		rec := testutil.Do(a, "GET", path, "")
+		testutil.Expect(t, rec, 200)
 		if !strings.Contains(rec.Body.String(), marker) {
 			t.Fatalf("account A changed at %s", path)
 		}
 	}
 	var sections []MemoSection
-	rec := do(b, "GET", "/api/memo/sections", "")
+	rec := testutil.Do(b, "GET", "/api/memo/sections", "")
 	if err := json.Unmarshal(rec.Body.Bytes(), &sections); err != nil {
 		t.Fatal(err)
 	}
@@ -492,8 +495,8 @@ INSERT INTO layout VALUES ('untouched');
 		b := withSession(s.routes(), signInForTest(t, s, "sub-b", "b@example.com"))
 		for resource, marker := range map[string]string{"/api/todos": "legacy todo", "/api/links": "legacy link", "/api/memo/sections": "legacy memo", "/api/timetable/2026-2": "legacy course"} {
 			for _, h := range []http.Handler{a, b} {
-				rec := do(h, "GET", resource, "")
-				expect(t, rec, 200)
+				rec := testutil.Do(h, "GET", resource, "")
+				testutil.Expect(t, rec, 200)
 				if strings.Contains(rec.Body.String(), marker) {
 					t.Fatalf("legacy resource visible to account: %s", resource)
 				}
@@ -506,8 +509,8 @@ INSERT INTO layout VALUES ('untouched');
 			}
 		}
 		if reopen == 0 {
-			rec := do(a, "POST", "/api/todos", `{"title":"new todo"}`)
-			expect(t, rec, 201)
+			rec := testutil.Do(a, "POST", "/api/todos", `{"title":"new todo"}`)
+			testutil.Expect(t, rec, 201)
 			var todo Todo
 			if err := json.Unmarshal(rec.Body.Bytes(), &todo); err != nil {
 				t.Fatal(err)

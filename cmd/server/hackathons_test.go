@@ -12,10 +12,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"dashboard/internal/shared"
+	"dashboard/internal/testutil"
 )
 
 // hackathonTestNow is the fixed "now" the fixtures are written against.
-var hackathonTestNow = time.Date(2026, 11, 19, 12, 0, 0, 0, seoul)
+var hackathonTestNow = time.Date(2026, 11, 19, 12, 0, 0, 0, shared.Seoul)
 
 const devpostPage1 = `{"hackathons":[
 	{"id":1,"title":"Alpha","url":"https://alpha.devpost.com/","organization_name":"Org A",
@@ -197,8 +200,8 @@ func TestFetchDevpost(t *testing.T) {
 
 func getHackathonList(t *testing.T, h http.Handler, status int) (HackathonList, string) {
 	t.Helper()
-	rec := do(h, "GET", "/api/hackathons", "")
-	expect(t, rec, status)
+	rec := testutil.Do(h, "GET", "/api/hackathons", "")
+	testutil.Expect(t, rec, status)
 	raw := rec.Body.String()
 	var list HackathonList
 	if status == http.StatusOK {
@@ -263,7 +266,7 @@ func TestGetHackathons(t *testing.T) {
 
 	// After the hour a failing source keeps its previous items; ended items drop out by time.
 	f.devpostFail.Store(true)
-	now = time.Date(2026, 11, 21, 0, 0, 0, 0, seoul)
+	now = time.Date(2026, 11, 21, 0, 0, 0, 0, shared.Seoul)
 	list, _ = getHackathonList(t, h, http.StatusOK)
 	if !reflect.DeepEqual(list.Failed, []string{"devpost"}) || !reflect.DeepEqual(hackathonTitles(list), merged[2:]) {
 		t.Fatalf("retained: failed %v, titles %v", list.Failed, hackathonTitles(list))
@@ -390,10 +393,10 @@ func getHackathonListOK(t *testing.T, h http.Handler) HackathonList {
 }
 
 func TestContestAddedAt(t *testing.T) {
-	seen := time.Date(2026, 11, 23, 20, 0, 0, 0, seoul).UnixMilli()
+	seen := time.Date(2026, 11, 23, 20, 0, 0, 0, shared.Seoul).UnixMilli()
 	day := int64(24 * time.Hour / time.Millisecond)
 	old, recent, future := "2026-11-01", "2026-11-20", "2026-12-01T10:00:00+09:00"
-	oldMs := time.Date(2026, 11, 1, 0, 0, 0, 0, seoul).UnixMilli()
+	oldMs := time.Date(2026, 11, 1, 0, 0, 0, 0, shared.Seoul).UnixMilli()
 	cases := []struct {
 		name      string
 		firstSeen int64
@@ -449,7 +452,7 @@ func TestIsContestEvent(t *testing.T) {
 		t.Error("hackathon marked as event")
 	}
 	got := mergeHackathons([]Hackathon{{ID: "thinkgood:1", Source: "thinkgood", Title: events[0], Fields: []string{"idea"}, End: "2026-12-01"}},
-		time.Date(2026, 11, 23, 12, 0, 0, 0, seoul))
+		time.Date(2026, 11, 23, 12, 0, 0, 0, shared.Seoul))
 	if len(got) != 1 || !reflect.DeepEqual(got[0].Fields, []string{"event"}) {
 		t.Fatalf("merged %+v", got)
 	}
