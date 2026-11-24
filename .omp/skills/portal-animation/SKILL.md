@@ -5,14 +5,12 @@ description: 시작화면↔대시보드 전환(검색창 포털, 하늘 확대,
 
 # 포털 전환 애니메이션
 
-코드: `web/src/space/portalTransition.ts`(`preparePortal`, `useWidgetEntrance`, `returnThroughSearch`, `useStartReturn`), `web/src/start/SearchBox.tsx`(시작), `web/src/styles/shared.css`(`.app-space` 하늘, `.app-space-far` 성운, `follow-receding-search`), `web/src/space/spaceSky.ts`·`useSpaceSky.ts`(하늘 그림), `web/src/space/skyWarp.ts`(입장·퇴장 별빛 효과).
+코드: `web/src/space/portalTransition.ts`(`preparePortal`, `useWidgetEntrance`, `returnThroughSearch`, `useStartReturn`), `web/src/space/entryTuning.ts`(위젯 입장·퇴장 값), `web/src/start/SearchBox.tsx`(시작), `web/src/styles/shared.css`(`.app-space` 하늘, `follow-receding-search`), `web/src/space/spaceSky.ts`·`useSpaceSky.ts`(하늘 그림).
 
 ## 흐름
 
-- **입장**(약 0.9초): 강도와 시간은 모두 `web/src/space/entryTuning.ts`에 있다(값 하나 바꾸면 조정 끝). 대시보드 하늘 깊이는 `applyEntryTuning`이 CSS 변수(`--dashboard-depth`, `--nebula-dashboard-depth`, `--start-exit-ms`)로 넘긴다. 검색창 더블클릭 → `preparePortal`이 검색창 중심을 저장하고 `.app-space`에 `--portal-x/y`, `paceSky(ENTRY_MS, ENTRY_EASE)`를 넣음 → 하늘이 그 점을 향해 회전 없이 곧게 밀려 들어감(1.04 → `DASHBOARD_DEPTH`). 시작화면 요소는 `START_EXIT_MS` 안에 사라지고, 검색창 애니메이션(`follow-receding-search`, 같은 길이)이 끝나면 해시 이동 → 효과는 대시보드 위에서 보인다 → 대시보드 검색창은 도착 시점(`LAND_AT`)까지 위로 날아가고, 위젯은 그때 소실점 쪽 깊이(`WIDGET_START_SCALE`)에서 한 덩어리로 나온다. 모든 카드를 같은 소실점으로 투영하므로 카드끼리 겹치지 않는다.
-  - `warpIn`: 해시 이동 무렵 짧고 흐린 별빛 줄기(`STREAK_*`)가 지나가고, 그동안 별 점이 살짝(`STAR_DOTS_DIM`) 흐려진다. 도착 때는 은하 중심 빛 번짐(`BLOOM_OPACITY`)과 소실점 둘레 노출(`FLARE_OPACITY`)이 아주 약하게 지나간다. 색 번짐은 없앴다. #68은 효과가 해시 이동 전에 끝나 보이지 않았고, #71은 너무 강했다. 지금 값은 그 중간에서 절제된 쪽이다.
-  - 예전에는 효과가 전부 시작화면(해시 이동 전 950ms)에서 끝났다. 해시가 바뀐 뒤부터 녹화하면 아무 효과도 보이지 않았다. 효과는 해시 이동 뒤에도 보이게 둔다.
-- **퇴장**(입장보다 짧게): 위젯이 같은 투영으로 소실점 쪽 깊이로 들어감(먼 카드부터) → 검색창이 커졌다가 시작화면 위치로 이동(`SEARCH_RETURN_MS`, 위젯이 들어가는 동안 시작) → 해시 이동 → 하늘 복귀(`RETURN_MS`, `warpOut`의 약한 역방향 줄기), 시작화면 요소가 날아와 자리 잡음.
+- **입장**: 검색창 더블클릭 → `preparePortal`이 검색창 중심을 저장하고 `.app-space`에 `--portal-x/y`를 넣음 → 하늘이 그 점을 향해 확대·회전·어두워짐(CSS 전환 950ms) → 검색창 애니메이션 끝나면 해시 이동(하늘은 이때 도착) → 대시보드 검색창이 날아와 자리 잡는 동안(`SEARCH_ARRIVE_MS`) 위젯이 바로 소실점 쪽 깊이(`WIDGET_START_SCALE`)에서 한 덩어리로 나온다(`WIDGET_MS`, 가까운 카드부터 `WIDGET_SPREAD_MS` 안에). 모든 카드를 같은 소실점으로 투영하므로 카드끼리 겹치지 않는다.
+- **퇴장**: 위젯이 같은 투영으로 깊이로 들어감(먼 카드부터) → 검색창이 커졌다가 시작화면 위치로 이동 → 해시 이동 → 하늘 복귀, 시작화면 요소가 날아와 자리 잡음.
 - **위젯 페이지(주식·공모전·메일)**: 한 번의 이동을 로그 곡선 하나로 보고 앞 절반(`LOG_FIRST`)은 떠나는 화면과 하늘, 뒤 절반(`LOG_SECOND`)은 도착하는 화면이 쓴다. 들어갈 때는 `diveIntoWidget` → `useDiveArrival`, 나올 때는 `surfaceToDashboard` → `useDashboardSurface`다. 나올 때 하늘은 `.page.portal-leaving`로 첫 프레임부터 같이 물러난다.
   - 나가는 길(돌아가기 버튼, 브라우저 뒤로가기)은 모두 해시를 먼저 바꾼다. `DivePage`가 `holdRoute`(`lib/route.ts`)로 퇴장이 끝날 때까지 페이지를 화면에 남긴다. 해시를 직접 바꾸는 퇴장 코드를 새로 만들지 않는다.
   - 스크롤은 앱이 맞춘다(`history.scrollRestoration = 'manual'`). 돌아오는 동안에는 `overflow-anchor: none`으로 브라우저의 스크롤 보정을 끈다.
@@ -26,10 +24,9 @@ description: 시작화면↔대시보드 전환(검색창 포털, 하늘 확대,
 5. **react-grid-layout이 소유한 transform을 건드리지 않는다.** 위젯은 `.widget-frame`(안쪽)을 움직이고, 움직이는 동안 `.portal-widgets`/`.portal-returning`이 `.widget`의 `overflow`를 `visible`로 연다.
 6. **효과 정리.** `useLayoutEffect` 안에서 만든 애니메이션은 cleanup에서 `cancel()`한다. 취소된 애니메이션의 `finished` 처리(클래스 제거 등)는 `active` 플래그로 막는다. StrictMode가 효과를 두 번 실행해 첫 실행의 정리가 두 번째 실행의 클래스를 지운 적이 있다(위젯이 칸 모양으로 잘림).
 7. **측정 후 레이아웃이 움직이지 않게.** 출발점은 마운트 때 잰다. 스크롤바가 생겨 옆으로 밀리지 않도록 `html { scrollbar-gutter: stable }`.
-8. **하늘은 회전하지 않는다.** 카메라는 소실점을 향해 배율만 바꾼다(시작 1.04, 대시보드 `DASHBOARD_DEPTH`, 위젯 페이지 1.487). 방사형 별빛 줄기는 회전하는 하늘과 맞지 않는다. 모든 배율이 1 이상이면 기준점이 화면 안 어디든 모서리가 비지 않는다. 그래서 1 아래로 내려가는 오버슈트 이징을 쓰지 않는다.
-   - 하늘은 사진이 아니라 워커가 WebGL로 한 번 그린 캔버스 두 장이다: 별(투명 배경, 전체 해상도)과 그 뒤의 성운(¼ 해상도). 성운은 `.app-space-far`가 카메라 안에서 되돌려 덜 확대된다(1.04 → `NEBULA_DASHBOARD_DEPTH` → 1.20, 별은 1.04 → `DASHBOARD_DEPTH` → 1.487). 가장 깊은 배율(`SKY_DEPTH`, 지금 1.487)에서 별 텍셀 하나가 기기 픽셀 하나가 되게 그리므로, 더 깊은 배율을 추가하면 `SKY_DEPTH`도 같이 바꾼다(아니면 그 깊이에서 흐려진다). 크기 상한은 별 층 4096²픽셀(64MB)이고 4K를 넘는 화면은 상한 안에서 그린다. 전환 중에는 다시 그리지 않는다(창 크기·DPR 변경 때만).
+8. **하늘 변형 여유.** 회전·오버슈트 동안 모서리가 비지 않게 정지 배율을 1보다 크게 둔다(16:9에서 5°는 약 1.16배 필요, 기준점이 가운데가 아니면 더).
+   - 하늘은 사진이 아니라 워커가 WebGL로 한 번 그린 캔버스다. 가장 깊은 배율(`SKY_DEPTH`, 지금 1.487)에서 텍셀 하나가 기기 픽셀 하나가 되게 그리므로, 더 깊은 배율을 추가하면 `SKY_DEPTH`도 같이 바꾼다(아니면 그 깊이에서 흐려진다). 크기 상한은 4096²픽셀(64MB)이고 4K를 넘는 화면은 상한 안에서 그린다. 전환 중에는 다시 그리지 않는다(창 크기·DPR 변경 때만).
    - `bitmaprenderer` 캔버스는 `width`·`height` 속성이 고유 크기다. 비트맵을 넣기 전에 비트맵 크기로 맞추지 않으면 `object-fit: cover`가 300×150(2:1) 기준으로 늘린다.
-   - 별빛 효과는 GPU와 같은 해시(`brightStars`, 단정밀도)로 별 위치를 CPU에서 찾는다. 별 층 표(`BRIGHT_LAYERS`, `STAR_HUES`)를 바꾸면 셰이더와 효과가 같이 바뀐다.
 9. **동작 줄이기**: `prefers-reduced-motion: reduce`면 애니메이션 없이 바로 이동한다. 새 애니메이션도 같은 분기를 둔다.
 
 ## 확인
