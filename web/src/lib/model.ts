@@ -503,8 +503,12 @@ export type StockGradeValue = -3 | -2 | -1 | 0 | 1 | 2 | 3;
 /** Grade factors in display order; equal weights. */
 export type GradeFactorId = 'momentum' | 'revision' | 'value' | 'quality' | 'flow';
 
-/** `peers`: ranked among the account's tracked symbols; `history`: against the symbol's own past year. */
-export type GradeBasis = 'peers' | 'history';
+/**
+ * `peers`: ranked among the account's tracked symbols; `universe`: among the grade universe of the
+ * symbol's market (122 domestic large caps or the S&P 100) with the account's symbols there, for an
+ * account tracking fewer than 10; `history`: against the symbol's own past year.
+ */
+export type GradeBasis = 'peers' | 'history' | 'universe';
 
 /**
  * Inputs behind a factor, as fractions (0.12 = 12%); `eps12m` (consensus 12-month forward) and

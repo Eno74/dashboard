@@ -234,17 +234,19 @@ CREATE TABLE IF NOT EXISTS stock_consensus_changes (
 
 -- Daily grade of one account's tracked stock (stock_grades.go), written after each candle collection for the
 -- symbol's trading days not stored yet; stored rows are only rewritten by a rebuild (stock_grade_builds). Per
--- account: the peers are that account's own watchlist and manual positions. date: the symbol's market-local
--- trading day. grade: +3 very favorable .. -3. score: 0..1 rank of the factor mean, 1 best. basis 'peers':
--- ranked among count tracked symbols (rank 1 best); 'history': against count days of the symbol's own past
--- year (rank NULL). factors: JSON GradeFactor[].
+-- account: the peers are that account's own watchlist and manual positions (with the grade universe of the
+-- market when it has fewer than 10). date: the symbol's market-local trading day. grade: +3 very favorable ..
+-- -3. score: 0..1 rank of the factor mean, 1 best. basis 'peers': ranked among count tracked symbols (rank 1
+-- best); 'universe': among count stocks of the grade universe and the account's symbols of the market;
+-- 'history': against count days of the symbol's own past year (rank NULL). factors: JSON GradeFactor[].
+-- Rows are derived data: a table without 'universe' in its basis check is dropped and rebuilt.
 CREATE TABLE IF NOT EXISTS stock_grades (
   user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   symbol  TEXT    NOT NULL,
   date    TEXT    NOT NULL,
   grade   INTEGER NOT NULL CHECK (grade BETWEEN -3 AND 3),
   score   REAL    NOT NULL CHECK (score BETWEEN 0 AND 1),
-  basis   TEXT    NOT NULL CHECK (basis IN ('peers', 'history')),
+  basis   TEXT    NOT NULL CHECK (basis IN ('peers', 'history', 'universe')),
   rank    INTEGER,
   count   INTEGER NOT NULL,
   factors TEXT    NOT NULL,

@@ -74,6 +74,7 @@ import type {
   StockTradeList,
   BacktestScale,
   GradeBacktest,
+  GradeBasis,
   GradeFactor,
   GradeFactorId,
   GradeMetric,
@@ -893,8 +894,8 @@ function isGradeValue(v: unknown): v is StockGradeValue {
   return Number.isInteger(v) && (v as number) >= -3 && (v as number) <= 3;
 }
 
-function isGradeBasis(v: unknown): v is 'peers' | 'history' {
-  return v === 'peers' || v === 'history';
+function isGradeBasis(v: unknown): v is GradeBasis {
+  return v === 'peers' || v === 'history' || v === 'universe';
 }
 
 function toGradePoint(v: unknown): GradePoint | null {
