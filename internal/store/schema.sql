@@ -307,6 +307,18 @@ CREATE TABLE IF NOT EXISTS stock_flows (
   PRIMARY KEY (symbol, date)
 ) STRICT, WITHOUT ROWID;
 
+-- Daily FINRA short sale volume of a collected US stock (stock_short_volume.go), one row per US trading day,
+-- not per account: short_volume and total_volume are the shares FINRA's facilities (off-exchange trades)
+-- reported that day, from the consolidated CNMS file. The US flow factor of the grades reads the rows before
+-- each graded day; rows older than 223 days and rows of symbols no longer collected are pruned.
+CREATE TABLE IF NOT EXISTS stock_short_volume (
+  symbol       TEXT NOT NULL,
+  date         TEXT NOT NULL,
+  short_volume REAL NOT NULL,
+  total_volume REAL NOT NULL,
+  PRIMARY KEY (symbol, date)
+) STRICT, WITHOUT ROWID;
+
 -- Auxiliary sentiment observations (market_sentiment.go), shared by every account. series: KOSPI200
 -- option totals 'KOSPI200_CALL_VOLUME', 'KOSPI200_PUT_VOLUME', 'KOSPI200_CALL_OI', 'KOSPI200_PUT_OI'
 -- (data.go.kr), 'VKOSPI' (data.go.kr), 'KOSPI200_ATM_IV' (KIS), the Cboe FRED ids 'VXNCLS', 'VXAPLCLS',
