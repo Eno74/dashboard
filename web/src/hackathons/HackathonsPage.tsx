@@ -2,19 +2,20 @@ import { Fragment, useEffect, useState } from 'react';
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
 import { DivePage } from '../layout/DivePage.tsx';
 import { PageLayout } from '../layout/PageLayout.tsx';
-import { CALENDAR_NOT_CONNECTED, type ContestMarkSnapshot, createCalendarEvent, LOGIN_PATH, putContestMark } from '../lib/api.ts';
+import { CALENDAR_NOT_CONNECTED, createCalendarEvent, LOGIN_PATH } from '../lib/api.ts';
+import { type ContestMarkSnapshot, putContestMark } from './api.ts';
 import { caches, contestsSeenAt, settings, updateSettings } from '../lib/cache.ts';
 import {
   CONTEST_FIELD_NAMES, CONTEST_FIELDS, CONTEST_TARGET_NAMES, CONTEST_TARGETS, contestCalendarInput, contestFieldCounts,
   type ContestSort, countryName, filterHackathons, HACKATHON_PERIOD_NAMES, HACKATHON_SOURCE_NAMES, HACKATHON_SOURCES,
   hackathonCountries, hackathonDateText, hackathonDeadlineLabel, hackathonEndMs, hackathonLocationText, hackathonPeriodText, isContestCalendarEvent,
   isNewContest, markOf, matchesFields, matchesSearch, sortHackathons, sourcesOf, targetsText,
-} from '../lib/hackathons.ts';
-import type { ContestMark, ContestMarkStatus, Hackathon, HackathonFilter } from '../lib/model.ts';
+} from './hackathons.ts';
+import type { ContestMark, ContestMarkStatus, Hackathon, HackathonFilter } from './model.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useCached, useStore } from '../lib/useCached.ts';
-import { useNow } from '../lib/useNow.ts';
+import { useNow } from './useNow.ts';
 import { CacheStatus, formatTime, RefreshButton } from '../widgets/CacheStatus.tsx';
 import { Card, CardState } from '../widgets/Card.tsx';
 import { errorMessage } from '../widgets/SaveStatus.tsx';

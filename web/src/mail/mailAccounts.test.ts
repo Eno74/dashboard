@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryStorage } from '../test/memoryStorage.ts';
-import { getMailCache } from './cache.ts';
+import { getMailCache } from '../lib/cache.ts';
 import {
   addMailAccount,
   consumeMailConnectResult,

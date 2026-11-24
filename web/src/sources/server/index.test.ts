@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { caches, getMailCache, getMealsCache, getTimetableCache, layoutStoreFor } from '../../lib/cache.ts';
-import { MAIL_PASSWORD_MISSING, mailAccountsStoreFor } from '../../lib/mailAccounts.ts';
-import type { MailAccount } from '../../lib/model.ts';
+import { MAIL_PASSWORD_MISSING, mailAccountsStoreFor } from '../../mail/mailAccounts.ts';
+import type { MailAccount } from '../../mail/model.ts';
 import { memoryStorage } from '../../test/memoryStorage.ts';
 import { trackRefreshTarget } from '../../lib/refresh.ts';
 import { checkSession } from '../../lib/session.ts';

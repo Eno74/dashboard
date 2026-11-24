@@ -16,7 +16,8 @@ import {
   STORAGE_ERROR,
   updateSettings,
 } from './cache.ts';
-import type { Dorm, HackathonFilter, Link } from './model.ts';
+import type { Dorm, Link } from './model.ts';
+import type { HackathonFilter } from '../hackathons/model.ts';
 
 const link: Link = { title: 'eclass', url: 'https://eclass.seoultech.ac.kr/' };
 
