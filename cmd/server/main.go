@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"dashboard/internal/economy"
+	"dashboard/internal/hackathons"
 	"dashboard/internal/stocks"
 	"dashboard/internal/store"
 )
@@ -26,7 +27,8 @@ type server struct {
 
 	gmailTokens gmailTokens
 
-	stocks *stocks.Server // /api/stocks/* and the market data collectors
+	stocks     *stocks.Server     // /api/stocks/* and the market data collectors
+	hackathons *hackathons.Server // /api/hackathons and /api/contest-marks
 }
 
 func (s *server) routes() http.Handler {
@@ -100,9 +102,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/crypto/tickers", s.authed(getCryptoTickers))
 	mux.HandleFunc("GET /api/economy/indicators", s.authed(economy.GetIndicators))
 	mux.HandleFunc("GET /api/search/suggest", s.authed(getSearchSuggestions))
-	mux.HandleFunc("GET /api/hackathons", s.authed(s.getHackathons))
-	mux.HandleFunc("GET /api/contest-marks", s.authed(s.listContestMarks))
-	mux.HandleFunc("PUT /api/contest-marks", s.authed(s.putContestMark))
+	s.hackathons.Register(mux, s.authed)
 	mux.HandleFunc("GET /api/meals", limited(mealsLimit, listMeals))
 
 	// A removed resource is gone, not a successfully read empty layout.
@@ -143,7 +143,7 @@ func main() {
 	if webDir == "" {
 		webDir = defaultWebDir
 	}
-	s := &server{db: db, webDir: webDir, auth: auth}
+	s := &server{db: db, webDir: webDir, auth: auth, hackathons: hackathons.New(db)}
 	s.stocks = stocks.New(db)
 	s.stocks.Start(context.Background())
 	s.microsoft = loadMicrosoftConfig()

@@ -125,6 +125,7 @@ flowchart LR
 | `internal/shared` | 모든 기능이 쓰는 작은 도우미: `WriteJSON`, `InternalError`, `EnvOr`(상위 주소 재정의), `Seoul`, `DateLayout`, `NowMillis` |
 | `internal/stocks` | `/api/stocks/*`(`Register`), 시장 자료 수집기(`Start`), `backtest` 하위 명령(`RunBacktestCommand`). 파일 이름은 옮기기 전(`stock_*.go`, `stocks_*.go`, `market_*.go`) 그대로다 |
 | `internal/economy` | ECOS 주요 통계(`GET /api/economy/indicators`) |
+| `internal/hackathons` | 공모전 목록(`GET /api/hackathons`)과 계정별 표시(`/api/contest-marks`). 출처 파일(`hackathons_<출처>.go`)과 `testdata/`도 함께 옮겼고 파일 이름은 그대로다 |
 | `internal/testutil` | 기능 패키지 테스트가 같이 쓰는 요청 도우미. 테스트만 import한다 |
 
 의존 방향은 `cmd/server` → `internal/<기능>` → `internal/store`·`internal/shared`다. 기능 패키지는 다른 기능 패키지를 import하지 않는다. 예외는 `stocks` → `economy`(보조 심리 지표가 ECOS 주소와 오류를 같이 쓴다) 하나다. 로그인·세션은 `cmd/server`에 있으므로 기능 패키지는 `Register(mux, authed)`로 세션 확인 함수를 받아 자기 라우트를 등록한다. 핸들러 모양은 `func(w http.ResponseWriter, r *http.Request, uid int64)`다. 주식처럼 계정 확인이 더 있으면 패키지가 `authed` 안쪽에 덧씌운다.

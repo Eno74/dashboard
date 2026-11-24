@@ -9,7 +9,7 @@
 - `internal/`: 기능별 Go 패키지. 의존 방향은 `cmd/server` → `internal/<기능>` → `store`·`shared`이고, 기능 패키지끼리는 import하지 않는다(예외 `stocks` → `economy`). 기능 패키지는 `Register(mux, authed)`로 자기 라우트를 등록한다(`docs/architecture.md` '서버 경계').
   - `store/`: SQLite(`modernc.org/sqlite`) 열기와 embed해 적용하는 스키마 `schema.sql`.
   - `shared/`: 공용 도우미(`WriteJSON`, `InternalError`, `EnvOr`, `Seoul`, `DateLayout`, `NowMillis`). `testutil/`: 기능 패키지 테스트의 요청 도우미(테스트만 import).
-  - `stocks/`(주식 `/api/stocks/*`와 `backtest` 명령), `economy/`(ECOS).
+  - `stocks/`(주식 `/api/stocks/*`와 `backtest` 명령), `economy/`(ECOS), `hackathons/`(공모전 목록·표시).
 - `web/`: Vite + React + TypeScript 홈페이지 (npm, Node 22.12 이상).
   - `src/start/`: 시작화면, `src/dashboard/`: 대시보드, `src/widgets/`: 위젯과 공통 카드(`Card.tsx`), `src/layout/`: 설정대로 카드를 놓는 `PageLayout`, 위젯에서 들어가는 화면의 틀 `DivePage`, 배치 미리보기(`#/layout`), `src/styles/shared.css`: 시작화면과 대시보드가 같이 쓰는 하늘·검색·전환 연출.
   - `src/lib/layoutConfig.ts`: 화면마다 어떤 카드가 어디에 어떤 크기로 놓이는지 정하는 단일 설정. 배치만 바꿀 때는 이 파일만 고친다(README '배치와 위젯 자리').
