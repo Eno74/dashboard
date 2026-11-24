@@ -82,6 +82,7 @@ import type {
   StockGrade,
   StockGradeHistory,
   StockGradeList,
+  StockGradeOne,
   StockGradeValue,
   StockRule,
   StockRuleInput,
@@ -932,6 +933,8 @@ function toStockGrade(v: unknown): StockGrade | null {
     symbol: v.symbol, date: v.date, grade: v.grade, score: v.score, basis: v.basis, rank: v.rank, count: v.count,
     nextUp: v.nextUp, fallBelow: v.fallBelow, monthAgo, direction: v.direction,
     factors: factors.filter((f) => f !== null),
+    // Lists cached before the field existed hold stored grades only.
+    preview: v.preview === true,
   };
 }
 
@@ -960,6 +963,15 @@ export async function getStockGradeHistory(symbol: string): Promise<StockGradeHi
   const points = body.points.map(toGradePoint);
   if (points.includes(null)) throw new Error(BAD_SHAPE);
   return { symbol: body.symbol, points: points.filter((p) => p !== null) };
+}
+
+/** GET /api/stocks/grades/symbol: a tracked symbol's stored grade, or any other's computed on request. */
+export async function getStockGrade(symbol: string): Promise<StockGradeOne> {
+  const body = await readStocks(`/grades/symbol?symbol=${encodeURIComponent(symbol)}`);
+  if (!isRecord(body) || typeof body.symbol !== 'string') throw new Error(BAD_SHAPE);
+  const grade = body.grade === null ? null : toStockGrade(body.grade);
+  if (body.grade !== null && grade === null) throw new Error(BAD_SHAPE);
+  return { symbol: body.symbol, grade };
 }
 
 const FUNDAMENTAL_FIELDS: readonly FundamentalField[] = [
