@@ -26,7 +26,7 @@
   object-fit: cover;
 }
 /* The nebula is further away than the stars: inside the camera it scales back to its own, slower depth
-   (1.04 → 1.10 → 1.20 where the stars go 1.04 → 1.34 → 1.487), on the camera's clock. */
+   (1.04 → NEBULA_DASHBOARD_DEPTH → 1.20 where the stars go 1.04 → DASHBOARD_DEPTH → 1.487), on the camera's clock. */
 .app-space-far {
   position: absolute;
   inset: 0;
@@ -53,29 +53,30 @@
   opacity: 0;
   transition: opacity var(--sky-ms, 950ms) var(--sky-ease, cubic-bezier(.55, 0, .25, 1));
 }
+/* Dashboard depths come from space/entryTuning.ts (`--dashboard-depth`, `--nebula-dashboard-depth`). */
 .app-space-deep,
 body:has(.start .search-expansion) .app-space {
-  transform: scale(1.34);
+  transform: scale(var(--dashboard-depth));
 }
 .app-space-deep::before,
 body:has(.start .search-expansion) .app-space::before {
   opacity: .5;
 }
-/* One level deeper for a page dived into from a widget: 1.11x the dashboard sky, half its brightness again (50% → 25%). */
+/* One level deeper for a page dived into from a widget, half the dashboard's brightness again (50% → 25%). */
 /* Its pace (`--sky-ms`, `--sky-ease`) is set by paceSky in portalTransition.ts for each trip. */
 .app-space-deep.app-space-dive,
 body:has(.dashboard.portal-diving) .app-space-deep { transform: scale(1.487); }
 .app-space-deep.app-space-dive::before,
 body:has(.dashboard.portal-diving) .app-space-deep::before { opacity: .75; }
 /* Leaving that page pulls the sky back to the dashboard depth with its cards, from the first frame. */
-body:has(.page.portal-leaving) .app-space-deep.app-space-dive { transform: scale(1.34); }
+body:has(.page.portal-leaving) .app-space-deep.app-space-dive { transform: scale(var(--dashboard-depth)); }
 body:has(.page.portal-leaving) .app-space-deep.app-space-dive::before { opacity: .5; }
 /* :where keeps the start-screen selector below the dive rules' specificity; the two never match together. */
 :where(body:has(.start .search-expansion)) .app-space-far,
-.app-space-deep .app-space-far { transform: scale(.821); }
+.app-space-deep .app-space-far { transform: scale(calc(var(--nebula-dashboard-depth) / var(--dashboard-depth))); }
 .app-space-deep.app-space-dive .app-space-far,
 body:has(.dashboard.portal-diving) .app-space-deep .app-space-far { transform: scale(.807); }
-body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { transform: scale(.821); }
+body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { transform: scale(calc(var(--nebula-dashboard-depth) / var(--dashboard-depth))); }
 
 /* Entry and return effects (space/skyWarp.ts): canvases that live only while they play, above the dimming. */
 .app-space-warp {
@@ -232,13 +233,13 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { t
   pointer-events: all;
   background: transparent;
 }
-/* The start screen hands over after START_EXIT_MS (portalTransition.ts): its search dips once and the route
+/* The start screen hands over after START_EXIT_MS (space/entryTuning.ts): its search dips once and the route
    changes when this animation ends, so the warp plays over the dashboard. */
 .start:has(.search-expansion) .search {
   pointer-events: none;
   position: relative;
   z-index: 101;
-  animation: follow-receding-search .32s cubic-bezier(.55, 0, .25, 1) both;
+  animation: follow-receding-search var(--start-exit-ms) cubic-bezier(.55, 0, .25, 1) both;
 }
 .start:has(.search-expansion) .start-weather,
 .start:has(.search-expansion) .links { pointer-events: none; }
