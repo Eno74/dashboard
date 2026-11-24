@@ -3,17 +3,31 @@ import { needsRedraw, type SkyDrawn, type SkySize, skySize } from './spaceSky.ts
 
 const RESIZE_DEBOUNCE_MS = 250;
 
+/** Star layer on screen, or null until the sky is drawn (and for good where it cannot be). */
+let shown: SkySize | null = null;
+
+/** Size of the star layer on screen; null while the page shows only the base colour. */
+export function shownSky(): SkySize | null {
+  return shown;
+}
+
 /**
- * Paints the shared space background into `canvas` once, sized so the deepest camera zoom stays sharp.
- * The camera only transforms the finished bitmap; it is drawn again only when the viewport or the device
- * pixel ratio changes enough to need it. Without workers, OffscreenCanvas or WebGL the canvas stays empty
- * over the `.app-space` base colour.
+ * Paints the shared space background once, sized so the deepest camera zoom stays sharp: the nebula into
+ * `nebula` and the stars into `stars`, so the camera can move them at different depths. The camera only
+ * transforms the finished bitmaps; they are drawn again only when the viewport or the device pixel ratio
+ * changes enough to need it. Without workers, OffscreenCanvas or WebGL the canvases stay empty over the
+ * `.app-space` base colour.
  */
-export function useSpaceSky(canvas: RefObject<HTMLCanvasElement | null>): void {
+export function useSpaceSky(
+  nebula: RefObject<HTMLCanvasElement | null>,
+  stars: RefObject<HTMLCanvasElement | null>,
+): void {
   useEffect(() => {
-    const element = canvas.current;
+    const element = stars.current;
+    const far = nebula.current;
+    const farRenderer = far?.getContext('bitmaprenderer');
     const renderer = element?.getContext('bitmaprenderer');
-    if (!element || !renderer || typeof Worker === 'undefined') return;
+    if (!element || !far || !farRenderer || !renderer || typeof Worker === 'undefined') return;
     let worker: Worker | null = null;
     let drawn: SkySize | null = null;
     let limit = Number.POSITIVE_INFINITY;
@@ -51,10 +65,16 @@ export function useSpaceSky(canvas: RefObject<HTMLCanvasElement | null>): void {
       }
       // A bitmaprenderer canvas keeps its width and height attributes (300×150 by default) as its intrinsic
       // size, and `object-fit: cover` works from that: without these the sky was stretched to 2:1.
-      element.width = result.bitmap.width;
-      element.height = result.bitmap.height;
-      renderer.transferFromImageBitmap(result.bitmap);
+      for (const [canvas, context, bitmap] of [
+        [far, farRenderer, result.nebula],
+        [element, renderer, result.stars],
+      ] as const) {
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        context.transferFromImageBitmap(bitmap);
+      }
       drawn = result.size;
+      shown = drawn;
       limit = result.limit;
       performance.measure('space-sky', { start, detail: { width: drawn.width, height: drawn.height } });
       if (again) {
@@ -91,6 +111,7 @@ export function useSpaceSky(canvas: RefObject<HTMLCanvasElement | null>): void {
       window.removeEventListener('resize', onResize);
       ratio?.removeEventListener('change', onRatio);
       worker?.terminate();
+      shown = null;
     };
-  }, [canvas]);
+  }, [nebula, stars]);
 }

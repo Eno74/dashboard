@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import 'react-grid-layout/css/styles.css';
 import App from './App.tsx';
 import { startApp } from './bootstrap.ts';
+import { applyEntryTuning } from './space/entryTuning.ts';
 import { registerServiceWorker } from './registerServiceWorker.ts';
 import './style.css';
 import './styles/layout.css';
@@ -15,6 +16,7 @@ import './mail/mail.css';
 import './widgets/widgets.css';
 
 startApp();
+applyEntryTuning(document.documentElement);
 registerServiceWorker();
 
 const root = document.getElementById('root');

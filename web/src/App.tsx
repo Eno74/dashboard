@@ -31,8 +31,9 @@ function view(route: Route) {
 /** One page, six views; only the visible view is mounted, so hidden ones run no animation or timers. */
 export default function App() {
   const route = useRoute();
-  const sky = useRef<HTMLCanvasElement>(null);
-  useSpaceSky(sky);
+  const nebula = useRef<HTMLCanvasElement>(null);
+  const stars = useRef<HTMLCanvasElement>(null);
+  useSpaceSky(nebula, stars);
 
   useEffect(() => {
     document.title = TITLES[route];
@@ -41,12 +42,16 @@ export default function App() {
   const dived = route === 'stocks' || route === 'hackathons' || route === 'mail';
   return (
     <>
-      {/* Pages opened from a widget lie below the dashboard: the same sky, pushed further in and darker. */}
+      {/* Pages opened from a widget lie below the dashboard: the same sky, pushed further in and darker.
+          The nebula is further away than the stars and moves less with the camera. */}
       <div
         className={`app-space ${route !== 'start' ? 'app-space-deep' : ''} ${dived ? 'app-space-dive' : ''}`}
         aria-hidden="true"
       >
-        <canvas ref={sky} className="app-space-canvas" />
+        <div className="app-space-far">
+          <canvas ref={nebula} className="app-space-nebula" />
+        </div>
+        <canvas ref={stars} className="app-space-stars" />
       </div>
       {view(route)}
     </>
