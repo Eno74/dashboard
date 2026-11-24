@@ -129,6 +129,20 @@ it('surfaces back into the widget the camera dived into', async () => {
   expect(stage.keyframes.get('b')?.[0]?.[0]?.transform).toBe('translate(320px, 0px) scale(1.8)');
 });
 
+it('keeps the dive origin while moving between the page sub-pages', async () => {
+  const stage = diveStage();
+  const { diveIntoWidget, surfaceToDashboard, useDashboardSurface } = await import('./portalTransition.ts');
+  await diveIntoWidget(stage.a, '#/stocks', new AbortController().signal);
+  for (const [from, to] of [['#/stocks', '#/stocks/holdings'], ['#/stocks/holdings', '#/stocks/trades']] as const) {
+    location.hash = to;
+    stage.navigation.dispatchEvent(Object.assign(new Event('hashchange'), { oldURL: `https://example.test/${from}` }));
+  }
+  location.hash = '#/dashboard';
+  await surfaceToDashboard(stage.page, '.card', new AbortController().signal, '#/stocks');
+  useDashboardSurface(stage.container as never, true);
+  expect(stage.scrollTo).toHaveBeenCalledWith(0, 120);
+});
+
 it.each([
   ['a different destination', '#/stocks'],
   ['the same destination reopened after leaving', '#/hackathons'],

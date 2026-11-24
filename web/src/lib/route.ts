@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
 // One HTML page, six views. The hash picks the view, so the server needs no
-// route table and the browser's back button returns to the previous view.
+// route table and the browser's back button returns to the previous view. A view
+// may have sub-pages under its hash ('#/stocks/holdings'); those stay on the view.
 export type Route = 'start' | 'dashboard' | 'stocks' | 'hackathons' | 'mail' | 'layout';
 
 export const DASHBOARD_HASH = '#/dashboard';
@@ -12,7 +13,14 @@ export const MAIL_HASH = '#/mail';
 /** Preview of every page's layout from lib/layoutConfig.ts. */
 export const LAYOUT_HASH = '#/layout';
 
-export function routeOf(hash: string): Route {
+/** Hash of the view a hash belongs to: '#/stocks/holdings' → '#/stocks'. */
+export function pageHash(hash: string): string {
+  const sub = hash.indexOf('/', 2);
+  return sub === -1 ? hash : hash.slice(0, sub);
+}
+
+export function routeOf(full: string): Route {
+  const hash = pageHash(full);
   if (hash === DASHBOARD_HASH) return 'dashboard';
   if (hash === STOCKS_HASH) return 'stocks';
   if (hash === HACKATHONS_HASH) return 'hackathons';
@@ -75,4 +83,37 @@ export function holdRoute(handler: LeaveHandler): () => void {
 
 export function useRoute(): Route {
   return useSyncExternalStore(subscribe, () => routeOf(shown ?? location.hash));
+}
+
+/** The shown hash, sub-page included, for views that read their own sub-pages. */
+export function useShownHash(): string {
+  return useSyncExternalStore(subscribe, () => shown ?? location.hash);
+}
+
+export type StocksTab = 'home' | 'stock' | 'holdings' | 'trades' | 'schedule';
+
+/** A stocks sub-page; `symbol` is the stock tab's symbol, null for its default. */
+export type StocksView = { tab: StocksTab; symbol: string | null };
+
+const STOCKS_TABS: readonly StocksTab[] = ['stock', 'holdings', 'trades', 'schedule'];
+
+/**
+ * '#/stocks' is home, '#/stocks/holdings' a tab, '#/stocks/stock/005930' one symbol.
+ * Anything else under '#/stocks' falls back to home.
+ */
+export function stocksViewOf(hash: string): StocksView {
+  const [tab, symbol] = hash.slice(STOCKS_HASH.length + 1).split('/');
+  if (pageHash(hash) !== STOCKS_HASH || !STOCKS_TABS.includes(tab as StocksTab)) return { tab: 'home', symbol: null };
+  if (tab !== 'stock' || !symbol) return { tab: tab as StocksTab, symbol: null };
+  try {
+    return { tab, symbol: decodeURIComponent(symbol) };
+  } catch {
+    return { tab, symbol: null };
+  }
+}
+
+export function stocksHash(tab: StocksTab, symbol: string | null = null): string {
+  if (tab === 'home') return STOCKS_HASH;
+  if (tab === 'stock' && symbol) return `${STOCKS_HASH}/stock/${encodeURIComponent(symbol)}`;
+  return `${STOCKS_HASH}/${tab}`;
 }

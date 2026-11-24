@@ -1,5 +1,5 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import { START_HASH } from './route.ts';
+import { pageHash, START_HASH } from './route.ts';
 
 interface SearchBounds {
   x: number;
@@ -69,9 +69,9 @@ function inFront(element: Element, point: { x: number; y: number }, scale: numbe
 /** Widget centre the camera dived into (viewport coordinates at dashboard scroll `scrollY`), for the page entrance and its exit. */
 let dive: { hash: string; x: number; y: number; scrollY: number; at: number } | null = null;
 
-/** The dive origin, only while on the page it dived into. */
+/** The dive origin, only while on the page it dived into (any of its sub-pages). */
 function currentDive() {
-  return dive?.hash === location.hash ? dive : null;
+  return dive?.hash === pageHash(location.hash) ? dive : null;
 }
 /** Vanishing point the page collapsed into and the dashboard scroll to restore, for the dashboard's re-entry. */
 let surfacing: { x: number; y: number; scrollY: number; at: number } | null = null;
@@ -304,7 +304,8 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
       // Leaving that page drops the origin. route.ts listens to hashchange from app start, before
       // this listener, so the way back to the dashboard (DivePage) still reads it first.
       const clearOnDeparture = (event: HashChangeEvent) => {
-        if (new URL(event.oldURL).hash !== hash) return;
+        // Moving between the page's own sub-pages stays on the page.
+        if (pageHash(new URL(event.oldURL).hash) !== hash || pageHash(location.hash) === hash) return;
         if (dive === origin) dive = null;
         window.removeEventListener('hashchange', clearOnDeparture);
       };
@@ -372,7 +373,7 @@ export function useDiveArrival(root: RefObject<HTMLElement | null>, panels: stri
  */
 export async function surfaceToDashboard(root: HTMLElement, panels: string, signal: AbortSignal, page: string): Promise<void> {
   // After a reload or a direct link there is no dive; spread out from the viewport centre.
-  const vp = (dive?.hash === page ? dive : null) ?? { x: innerWidth / 2, y: innerHeight / 2, scrollY: 0 };
+  const vp = (dive?.hash === pageHash(page) ? dive : null) ?? { x: innerWidth / 2, y: innerHeight / 2, scrollY: 0 };
   if (reducedMotion()) {
     dive = null;
     return;
