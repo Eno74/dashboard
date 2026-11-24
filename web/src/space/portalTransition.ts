@@ -1,17 +1,6 @@
 import { useLayoutEffect, type RefObject } from 'react';
 import { pageHash, START_HASH } from '../lib/route.ts';
-import {
-  ENTRY_EASE,
-  ENTRY_MS,
-  LAND_AT,
-  RETURN_MS,
-  SEARCH_RETURN_MS,
-  START_EXIT_MS,
-  WIDGET_MS,
-  WIDGET_SPREAD_MS,
-  WIDGET_START_SCALE,
-} from './entryTuning.ts';
-import { warpIn, warpOut } from './skyWarp.ts';
+import { WIDGET_MS, WIDGET_SPREAD_MS, WIDGET_START_SCALE } from './entryTuning.ts';
 
 interface SearchBounds {
   x: number;
@@ -22,10 +11,14 @@ interface SearchBounds {
 
 let portal: (SearchBounds & { at: number }) | null = null;
 let returning: SearchBounds | null = null;
+/** The camera move between the start screen and the dashboard (the default `--sky-ms` in shared.css); the route changes when it ends. */
+const CAMERA_MS = 950;
 /** How much larger than its resting size the search is while the camera pulls back. */
 const SEARCH_ENLARGE = 1.18;
-/** Return camera ease: starts at once and settles. */
-const RETURN_EASE = 'cubic-bezier(.3, 0, .2, 1)';
+/** The dashboard search flying in from the start screen, while the widgets arrive. */
+const SEARCH_ARRIVE_MS = 560;
+/** The search's trip back to its start-screen place once the widgets have receded. */
+const SEARCH_RETURN_MS = 600;
 /** Ease-out only, both ways (easeOutCubic): a sharper curve seemed to start halfway. */
 const WIDGET_EASING = 'cubic-bezier(.33, 1, .68, 1)';
 /** Dashboard half of the page dive transition; with LAND_MS the whole trip takes 0.8 s (1 s at 1.25x speed). */
@@ -97,10 +90,7 @@ function diveTargets(root: Element): HTMLElement[] {
   ];
 }
 
-/**
- * Starts the entry: keeps the search origin for the dashboard mount, sends the start screen past the camera,
- * and paces the sky's push and its warp (the route changes after START_EXIT_MS).
- */
+/** Retains only the search origin for the immediately following dashboard mount. */
 export function preparePortal(rect: DOMRect): void {
   const x = rect.left + rect.width / 2;
   const y = rect.top + rect.height / 2;
@@ -109,29 +99,32 @@ export function preparePortal(rect: DOMRect): void {
   const sky = document.querySelector<HTMLElement>('.app-space');
   sky?.style.setProperty('--portal-x', `${x}px`);
   sky?.style.setProperty('--portal-y', `${y}px`);
-  paceSky(ENTRY_MS, ENTRY_EASE);
-  warpIn(ENTRY_MS);
-  // Project stationary world objects through one moving camera/vanishing point: the start screen rushes
-  // past it, quickly, so the warp has the screen to itself.
+  // Project stationary world objects through one moving camera/vanishing point.
+  // The more distant sky has less parallax than the foreground UI.
   for (const element of document.querySelectorAll<HTMLElement>('.start .clock, .start .start-greeting, .start .links, .start .start-weather')) {
+    const bounds = element.getBoundingClientRect();
+    const sky = element.classList.contains('space-sky');
+    const scale = sky ? 2.2 : 5;
+    const dx = (bounds.left + bounds.width / 2 - x) * (scale - 1);
+    const dy = (bounds.top + bounds.height / 2 - y) * (scale - 1);
     element.animate([
       { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      { transform: inFront(element, { x, y }, 3), opacity: 0 },
-    ], { duration: START_EXIT_MS, easing: 'cubic-bezier(.35, 0, .85, .45)', fill: 'forwards' });
+      { opacity: 1, offset: .45 },
+      { transform: `translate(${dx}px, ${dy}px) scale(${scale})`, opacity: 0 },
+    ], { duration: CAMERA_MS, easing: 'cubic-bezier(.55, 0, .25, 1)', fill: 'forwards' });
   }
 }
 
 /**
- * Brings the dashboard in as the camera lands: the search flies from its start-screen place to the top, and
- * the widgets come out of the depth along the camera's axis, nearest the vanishing point first. Animates inner
- * frames, never the transforms owned by react-grid-layout.
+ * Brings the dashboard in once the camera has landed (the route changes when its move ends): the search flies
+ * from its start-screen place to the top while the widgets come out of the depth along the camera's axis,
+ * nearest the vanishing point first. Animates inner frames, never the transforms owned by react-grid-layout.
  */
 export function useWidgetEntrance(container: RefObject<HTMLDivElement | null>, mounted: boolean): void {
   useLayoutEffect(() => {
     if (!mounted || portal === null || performance.now() - portal.at > 2500) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const origin = portal;
-    const land = Math.max(0, origin.at + LAND_AT * ENTRY_MS - performance.now());
     const animations: Animation[] = [];
     const root = container.current;
     root?.classList.add('portal-widgets');
@@ -142,7 +135,7 @@ export function useWidgetEntrance(container: RefObject<HTMLDivElement | null>, m
       animations.push(search.animate([
         { transform: `translate(${origin.x - destination.left - destination.width / 2}px, ${origin.y - destination.top - destination.height / 2}px) scale(${origin.width / destination.width}, ${origin.height / destination.height})` },
         { transform: 'translate(0, 0) scale(1)' },
-      ], { duration: Math.max(300, land), easing: 'cubic-bezier(.45, 0, .2, 1)' }));
+      ], { duration: SEARCH_ARRIVE_MS, easing: 'cubic-bezier(.22, 1, .36, 1)' }));
     }
     const distance = (frame: HTMLElement) => { const c = centerOf(frame); return Math.hypot(c.x - origin.x, c.y - origin.y); };
     const farthest = Math.max(1, ...frames.map(distance));
@@ -151,7 +144,7 @@ export function useWidgetEntrance(container: RefObject<HTMLDivElement | null>, m
       animations.push(frame.animate([
         { transform: inFront(frame, origin, WIDGET_START_SCALE), opacity: 0 },
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      ], { duration: WIDGET_MS, delay: land + (distance(frame) / farthest) * WIDGET_SPREAD_MS, easing: WIDGET_EASING, fill: 'backwards' }));
+      ], { duration: WIDGET_MS, delay: (distance(frame) / farthest) * WIDGET_SPREAD_MS, easing: WIDGET_EASING, fill: 'backwards' }));
     }
     // A cleaned-up run (StrictMode re-runs this effect) must not remove the class the
     // next run added: its cancelled animations settle at once, and the widgets were
@@ -194,14 +187,14 @@ export async function returnThroughSearch(search: HTMLFormElement, signal: Abort
         { transform: inFront(frame, destination, WIDGET_START_SCALE), opacity: 0 },
       ], { duration: WIDGET_MS, delay: (1 - distance(frame) / farthest) * WIDGET_SPREAD_MS, easing: WIDGET_EASING, fill: 'forwards' }));
     }
-    // Enlarge while the widgets recede, travel to the start position as they finish, then hand over (still
-    // enlarged) to the start screen, which shrinks it.
-    const receded = WIDGET_MS + WIDGET_SPREAD_MS - SEARCH_RETURN_MS;
+    // Enlarge while the widgets recede, travel to the start position, then hand over (still enlarged) to the
+    // start screen, which shrinks it.
+    const receded = WIDGET_MS + WIDGET_SPREAD_MS;
     const move = `translate(${destination.x - x}px, ${destination.y - y}px)`;
     const fit = `scale(${(destination.width / rect.width) * SEARCH_ENLARGE}, ${(destination.height / rect.height) * SEARCH_ENLARGE})`;
     animations.push(search.animate([
       { transform: 'translate(0, 0) scale(1)', offset: 0, easing: 'cubic-bezier(.55, 0, .25, 1)' },
-      { transform: `translate(0, 0) scale(${SEARCH_ENLARGE})`, offset: receded / (receded + SEARCH_RETURN_MS), easing: 'cubic-bezier(.45, 0, .2, 1)' },
+      { transform: `translate(0, 0) scale(${SEARCH_ENLARGE})`, offset: receded / (receded + SEARCH_RETURN_MS), easing: 'cubic-bezier(.22, 1, .36, 1)' },
       { transform: `${move} ${fit}`, offset: 1 },
     ], { duration: receded + SEARCH_RETURN_MS, fill: 'forwards' }));
     await Promise.all(animations.map((animation) => animation.finished));
@@ -229,15 +222,13 @@ export function useStartReturn(): void {
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
     const animations: Animation[] = [];
-    paceSky(RETURN_MS, RETURN_EASE);
-    warpOut(RETURN_MS);
     for (const element of document.querySelectorAll<HTMLElement>('.start .clock, .start .start-greeting, .start .links, .start .start-weather')) {
       const bounds = element.getBoundingClientRect();
       const sky = element.classList.contains('space-sky');
       const links = element.classList.contains('links');
       const weather = element.classList.contains('start-weather');
-      const scale = sky ? 2.2 : 3;
-      const delay = links ? 100 : weather ? 60 : sky ? 0 : 25;
+      const scale = sky ? 2.2 : 5;
+      const delay = links ? 160 : weather ? 100 : sky ? 0 : 40;
       animations.push(element.animate([
         {
           transform: `translate(${(bounds.left + bounds.width / 2 - x) * (scale - 1)}px, ${(bounds.top + bounds.height / 2 - y) * (scale - 1)}px) scale(${scale})`,
@@ -246,10 +237,10 @@ export function useStartReturn(): void {
         },
         { transform: 'translate(0, 0) scale(1)', opacity: 1, filter: 'blur(0px)' },
       ], {
-        duration: RETURN_MS,
+        duration: CAMERA_MS,
         delay,
         fill: 'backwards',
-        easing: 'cubic-bezier(.25, .6, .3, 1)',
+        easing: 'cubic-bezier(.55, 0, .25, 1)',
       }));
     }
     // Continue from the dashboard flight's actual endpoint. After a reload or
@@ -260,7 +251,7 @@ export function useStartReturn(): void {
         transform: `translate(${from.x - x}px, ${from.y - y}px) scale(${from.width / rect.width * SEARCH_ENLARGE}, ${from.height / rect.height * SEARCH_ENLARGE})`,
       },
       { transform: 'translate(0, 0) scale(1)' },
-    ], { duration: RETURN_MS, easing: 'cubic-bezier(.25, .6, .3, 1)' }));
+    ], { duration: CAMERA_MS, easing: 'cubic-bezier(.55, 0, .25, 1)' }));
     void Promise.all(animations.map((animation) => animation.finished)).then(() => { returning = null; }, () => {});
     return () => { for (const animation of animations) animation.cancel(); };
   }, []);
@@ -325,8 +316,7 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
 }
 
 /**
- * Times the sky's next camera move (entry, return, dive), then restores the CSS defaults. Both sky layers and
- * the dimming read `--sky-ms`/`--sky-ease`.
+ * Use the dive transition's timing for the sky, then restore the start-screen defaults.
  */
 function paceSky(ms: number, easing: string): void {
   const sky = document.querySelector<HTMLElement>('.app-space');
