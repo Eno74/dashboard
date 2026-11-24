@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const devfolioDefaultBase = "https://api.devfolio.co"
@@ -196,5 +198,5 @@ func devfolioTime(s string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return t.In(seoul).Format(time.RFC3339), true
+	return t.In(shared.Seoul).Format(time.RFC3339), true
 }

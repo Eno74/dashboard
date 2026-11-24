@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -94,7 +96,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	state, verifier := randomToken(), randomToken()
 	challenge := sha256.Sum256([]byte(verifier))
-	u, err := url.Parse(envOr("GOOGLE_AUTH_URL", defaultGoogleAuthURL))
+	u, err := url.Parse(shared.EnvOr("GOOGLE_AUTH_URL", defaultGoogleAuthURL))
 	if err != nil {
 		http.Error(w, "login unavailable", http.StatusInternalServerError)
 		return
@@ -146,7 +148,7 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {q.Get("code")}, "client_id": {s.auth.clientID}, "client_secret": {s.auth.clientSecret}, "redirect_uri": {s.auth.redirectURL}, "code_verifier": {verifier}}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, envOr("GOOGLE_TOKEN_URL", defaultGoogleTokenURL), strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, shared.EnvOr("GOOGLE_TOKEN_URL", defaultGoogleTokenURL), strings.NewReader(form.Encode()))
 	if err != nil {
 		redirect("failed")
 		return
@@ -166,7 +168,7 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 		redirect("failed")
 		return
 	}
-	req, err = http.NewRequestWithContext(r.Context(), http.MethodGet, envOr("GOOGLE_USERINFO_URL", defaultGoogleUserinfoURL), nil)
+	req, err = http.NewRequestWithContext(r.Context(), http.MethodGet, shared.EnvOr("GOOGLE_USERINFO_URL", defaultGoogleUserinfoURL), nil)
 	if err != nil {
 		redirect("failed")
 		return
@@ -250,7 +252,7 @@ func (s *server) signIn(ctx context.Context, sub, email string, tok googleTokenR
 	}
 	defer tx.Rollback()
 	var uid int64
-	now := nowMillis()
+	now := shared.NowMillis()
 	if err = tx.QueryRowContext(ctx, `INSERT INTO users (google_sub, email, created_at) VALUES (?, ?, ?) ON CONFLICT (google_sub) DO UPDATE SET email = excluded.email RETURNING id`, sub, email, now).Scan(&uid); err != nil {
 		return "", err
 	}
@@ -302,7 +304,7 @@ func (s *server) authed(h func(http.ResponseWriter, *http.Request, int64)) http.
 		hash := sha256.Sum256([]byte(cookie.Value))
 		var uid, expires, created int64
 		err = s.db.QueryRowContext(r.Context(), `SELECT user_id, expires_at, created_at FROM sessions WHERE token_hash = ?`, hash[:]).Scan(&uid, &expires, &created)
-		now := nowMillis()
+		now := shared.NowMillis()
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && expires <= now) {
 			if err == nil {
 				_, _ = s.db.ExecContext(r.Context(), `DELETE FROM sessions WHERE token_hash = ?`, hash[:])
@@ -311,13 +313,13 @@ func (s *server) authed(h func(http.ResponseWriter, *http.Request, int64)) http.
 			return
 		}
 		if err != nil {
-			internalError(w, "read session", err)
+			shared.InternalError(w, "read session", err)
 			return
 		}
 		renewed := min(now+sessionTTL.Milliseconds(), created+sessionMaxAge.Milliseconds())
 		if expires-now < sessionRenewBelow.Milliseconds() && renewed > expires {
 			if _, err = s.db.ExecContext(r.Context(), `UPDATE sessions SET expires_at = ? WHERE token_hash = ?`, renewed, hash[:]); err != nil {
-				internalError(w, "renew session", err)
+				shared.InternalError(w, "renew session", err)
 				return
 			}
 			authCookie(w, sessionCookieName, cookie.Value, int((renewed-now)/1000))
@@ -334,10 +336,10 @@ func (s *server) me(w http.ResponseWriter, r *http.Request, uid int64) {
 		return
 	}
 	if err != nil {
-		internalError(w, "read account", err)
+		shared.InternalError(w, "read account", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, struct {
+	shared.WriteJSON(w, http.StatusOK, struct {
 		ID    int64  `json:"id"`
 		Email string `json:"email"`
 	}{uid, email})
@@ -348,7 +350,7 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(sessionCookieName); err == nil {
 		hash := sha256.Sum256([]byte(cookie.Value))
 		if _, err := s.db.ExecContext(r.Context(), `DELETE FROM sessions WHERE token_hash = ?`, hash[:]); err != nil {
-			internalError(w, "delete session", err)
+			shared.InternalError(w, "delete session", err)
 			return
 		}
 	}
@@ -359,7 +361,7 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 // logoutAll ends every session of the account, on all devices.
 func (s *server) logoutAll(w http.ResponseWriter, r *http.Request, uid int64) {
 	if _, err := s.db.ExecContext(r.Context(), `DELETE FROM sessions WHERE user_id = ?`, uid); err != nil {
-		internalError(w, "delete sessions", err)
+		shared.InternalError(w, "delete sessions", err)
 		return
 	}
 	authCookie(w, sessionCookieName, "", -1)

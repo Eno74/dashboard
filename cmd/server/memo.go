@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const maxMemoBody = 1 << 20
@@ -20,8 +22,6 @@ type MemoSection struct {
 	Position  int    `json:"position"`
 	UpdatedAt string `json:"updatedAt"`
 }
-
-func nowMillis() int64 { return time.Now().UnixMilli() }
 
 func millisToRFC3339(ms int64) string {
 	return time.UnixMilli(ms).UTC().Format(time.RFC3339)
@@ -46,7 +46,7 @@ func (s *server) listMemoSections(w http.ResponseWriter, r *http.Request, uid in
 	rows, err := s.db.QueryContext(r.Context(),
 		`SELECT id, name, body, position, updated_at FROM memo_sections WHERE user_id = ? ORDER BY position, id`, uid)
 	if err != nil {
-		internalError(w, "list memo sections", err)
+		shared.InternalError(w, "list memo sections", err)
 		return
 	}
 	defer rows.Close()
@@ -56,17 +56,17 @@ func (s *server) listMemoSections(w http.ResponseWriter, r *http.Request, uid in
 		var m MemoSection
 		var ms int64
 		if err := rows.Scan(&m.ID, &m.Name, &m.Body, &m.Position, &ms); err != nil {
-			internalError(w, "scan memo section", err)
+			shared.InternalError(w, "scan memo section", err)
 			return
 		}
 		m.UpdatedAt = millisToRFC3339(ms)
 		out = append(out, m)
 	}
 	if err := rows.Err(); err != nil {
-		internalError(w, "list memo sections", err)
+		shared.InternalError(w, "list memo sections", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	shared.WriteJSON(w, http.StatusOK, out)
 }
 
 func (s *server) createMemoSection(w http.ResponseWriter, r *http.Request, uid int64) {
@@ -81,33 +81,33 @@ func (s *server) createMemoSection(w http.ResponseWriter, r *http.Request, uid i
 
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		internalError(w, "create memo section", err)
+		shared.InternalError(w, "create memo section", err)
 		return
 	}
 	defer tx.Rollback()
 
 	res, err := tx.ExecContext(r.Context(),
 		`INSERT INTO memo_sections (name, body, position, updated_at, user_id)
-		 VALUES (?, '', (SELECT COUNT(*) FROM memo_sections WHERE user_id = ?), ?, ?)`, in.Name, uid, nowMillis(), uid)
+		 VALUES (?, '', (SELECT COUNT(*) FROM memo_sections WHERE user_id = ?), ?, ?)`, in.Name, uid, shared.NowMillis(), uid)
 	if err != nil {
-		internalError(w, "create memo section", err)
+		shared.InternalError(w, "create memo section", err)
 		return
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
-		internalError(w, "create memo section", err)
+		shared.InternalError(w, "create memo section", err)
 		return
 	}
 	m, err := getMemo(r.Context(), tx, uid, id)
 	if err != nil {
-		internalError(w, "create memo section", err)
+		shared.InternalError(w, "create memo section", err)
 		return
 	}
 	if err := tx.Commit(); err != nil {
-		internalError(w, "create memo section", err)
+		shared.InternalError(w, "create memo section", err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, m)
+	shared.WriteJSON(w, http.StatusCreated, m)
 }
 
 // updateMemoSection applies name/body/position in one transaction. A position
@@ -134,7 +134,7 @@ func (s *server) updateMemoSection(w http.ResponseWriter, r *http.Request, uid i
 
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		internalError(w, "update memo section", err)
+		shared.InternalError(w, "update memo section", err)
 		return
 	}
 	defer tx.Rollback()
@@ -143,26 +143,26 @@ func (s *server) updateMemoSection(w http.ResponseWriter, r *http.Request, uid i
 		http.Error(w, "memo section not found", http.StatusNotFound)
 		return
 	} else if err != nil {
-		internalError(w, "update memo section", err)
+		shared.InternalError(w, "update memo section", err)
 		return
 	}
 
 	if in.Name != nil {
 		if _, err := tx.ExecContext(r.Context(), `UPDATE memo_sections SET name = ? WHERE id = ? AND user_id = ?`, *in.Name, id, uid); err != nil {
-			internalError(w, "update memo section", err)
+			shared.InternalError(w, "update memo section", err)
 			return
 		}
 	}
 	if in.Body != nil {
 		if _, err := tx.ExecContext(r.Context(), `UPDATE memo_sections SET body = ? WHERE id = ? AND user_id = ?`, *in.Body, id, uid); err != nil {
-			internalError(w, "update memo section", err)
+			shared.InternalError(w, "update memo section", err)
 			return
 		}
 	}
 	if in.Position != nil {
 		ids, err := memoOrder(r.Context(), tx, uid)
 		if err != nil {
-			internalError(w, "update memo section", err)
+			shared.InternalError(w, "update memo section", err)
 			return
 		}
 		if *in.Position < 0 || *in.Position >= len(ids) {
@@ -178,25 +178,25 @@ func (s *server) updateMemoSection(w http.ResponseWriter, r *http.Request, uid i
 		ordered := append(rest[:*in.Position:*in.Position], append([]int64{id}, rest[*in.Position:]...)...)
 		for i, x := range ordered {
 			if _, err := tx.ExecContext(r.Context(), `UPDATE memo_sections SET position = ? WHERE id = ? AND user_id = ?`, i, x, uid); err != nil {
-				internalError(w, "update memo section", err)
+				shared.InternalError(w, "update memo section", err)
 				return
 			}
 		}
 	}
-	if _, err := tx.ExecContext(r.Context(), `UPDATE memo_sections SET updated_at = ? WHERE id = ? AND user_id = ?`, nowMillis(), id, uid); err != nil {
-		internalError(w, "update memo section", err)
+	if _, err := tx.ExecContext(r.Context(), `UPDATE memo_sections SET updated_at = ? WHERE id = ? AND user_id = ?`, shared.NowMillis(), id, uid); err != nil {
+		shared.InternalError(w, "update memo section", err)
 		return
 	}
 	m, err := getMemo(r.Context(), tx, uid, id)
 	if err != nil {
-		internalError(w, "update memo section", err)
+		shared.InternalError(w, "update memo section", err)
 		return
 	}
 	if err := tx.Commit(); err != nil {
-		internalError(w, "update memo section", err)
+		shared.InternalError(w, "update memo section", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, m)
+	shared.WriteJSON(w, http.StatusOK, m)
 }
 
 func memoOrder(ctx context.Context, tx *sql.Tx, uid int64) ([]int64, error) {
@@ -224,14 +224,14 @@ func (s *server) deleteMemoSection(w http.ResponseWriter, r *http.Request, uid i
 	}
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		internalError(w, "delete memo section", err)
+		shared.InternalError(w, "delete memo section", err)
 		return
 	}
 	defer tx.Rollback()
 
 	res, err := tx.ExecContext(r.Context(), `DELETE FROM memo_sections WHERE id = ? AND user_id = ?`, id, uid)
 	if err != nil {
-		internalError(w, "delete memo section", err)
+		shared.InternalError(w, "delete memo section", err)
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
@@ -240,17 +240,17 @@ func (s *server) deleteMemoSection(w http.ResponseWriter, r *http.Request, uid i
 	}
 	ids, err := memoOrder(r.Context(), tx, uid)
 	if err != nil {
-		internalError(w, "delete memo section", err)
+		shared.InternalError(w, "delete memo section", err)
 		return
 	}
 	for i, x := range ids {
 		if _, err := tx.ExecContext(r.Context(), `UPDATE memo_sections SET position = ? WHERE id = ? AND user_id = ?`, i, x, uid); err != nil {
-			internalError(w, "delete memo section", err)
+			shared.InternalError(w, "delete memo section", err)
 			return
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		internalError(w, "delete memo section", err)
+		shared.InternalError(w, "delete memo section", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

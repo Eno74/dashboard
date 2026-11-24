@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+
+	"dashboard/internal/testutil"
 )
 
 func TestCryptoTickers(t *testing.T) {
@@ -40,8 +42,8 @@ func TestCryptoTickers(t *testing.T) {
 	t.Cleanup(resetCryptoCache)
 	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 
-	rec := do(h, "GET", "/api/crypto/tickers?markets=KRW-ETH,KRW-BTC", "")
-	expect(t, rec, http.StatusOK)
+	rec := testutil.Do(h, "GET", "/api/crypto/tickers?markets=KRW-ETH,KRW-BTC", "")
+	testutil.Expect(t, rec, http.StatusOK)
 	var got []CryptoTicker
 	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
 		t.Fatal(err)
@@ -56,23 +58,23 @@ func TestCryptoTickers(t *testing.T) {
 
 	// Within the cache window the same list does not reach Upbit again.
 	before := requests
-	expect(t, do(h, "GET", "/api/crypto/tickers?markets=KRW-ETH,KRW-BTC", ""), http.StatusOK)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/crypto/tickers?markets=KRW-ETH,KRW-BTC", ""), http.StatusOK)
 	if requests != before {
 		t.Errorf("cached request reached upstream")
 	}
 
 	for _, q := range []string{"", "krw-btc", "KRW-BTC,KRW-BTC", "KRW-BTC;DROP"} {
-		expect(t, do(h, "GET", "/api/crypto/tickers?markets="+q, ""), http.StatusBadRequest)
+		testutil.Expect(t, testutil.Do(h, "GET", "/api/crypto/tickers?markets="+q, ""), http.StatusBadRequest)
 	}
-	expect(t, do(h, "GET", "/api/crypto/tickers?markets=KRW-NOPE", ""), http.StatusNotFound)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/crypto/tickers?markets=KRW-NOPE", ""), http.StatusNotFound)
 	// A row without the required numbers is an upstream failure, not a zero price.
-	expect(t, do(h, "GET", "/api/crypto/tickers?markets=KRW-BTC", ""), http.StatusBadGateway)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/crypto/tickers?markets=KRW-BTC", ""), http.StatusBadGateway)
 
 	status = http.StatusTooManyRequests
-	expect(t, do(h, "GET", "/api/crypto/tickers?markets=KRW-XRP", ""), http.StatusBadGateway)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/crypto/tickers?markets=KRW-XRP", ""), http.StatusBadGateway)
 	// A 429 pauses every market list, not only the one that was throttled.
 	before = requests
-	expect(t, do(h, "GET", "/api/crypto/tickers?markets=KRW-SOL", ""), http.StatusBadGateway)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/crypto/tickers?markets=KRW-SOL", ""), http.StatusBadGateway)
 	if requests != before {
 		t.Errorf("request during backoff reached upstream")
 	}

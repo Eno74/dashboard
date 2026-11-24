@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 // mlhHTML wraps an Inertia page object the way the season page embeds it.
@@ -154,7 +156,7 @@ func TestFetchMLH(t *testing.T) {
 
 func TestFetchMLHSeasonBoundary(t *testing.T) {
 	// June 2027: season 2027 plus the first page of season 2028, within three requests.
-	setMLHNow(t, time.Date(2027, 6, 1, 12, 0, 0, 0, seoul))
+	setMLHNow(t, time.Date(2027, 6, 1, 12, 0, 0, 0, shared.Seoul))
 	page := func(events string) string {
 		return mlhHTML(`{"props":{"upcomingEvents":[` + events + `]},"scrollProps":{"upcomingEvents":{"pageName":"upcoming_page","nextPage":2}}}`)
 	}

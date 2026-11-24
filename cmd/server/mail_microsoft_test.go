@@ -12,6 +12,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"dashboard/internal/shared"
+	"dashboard/internal/testutil"
 )
 
 func setMicrosoftEnv(t *testing.T, authURL, graphURL string) {
@@ -69,8 +72,8 @@ func insertMicrosoftToken(t *testing.T, s *server, uid int64, refresh string) {
 
 func beginMicrosoftConnect(t *testing.T, h http.Handler) (*http.Cookie, url.Values) {
 	t.Helper()
-	rec := do(h, "GET", "/api/mail/microsoft/connect", "")
-	expect(t, rec, 303)
+	rec := testutil.Do(h, "GET", "/api/mail/microsoft/connect", "")
+	testutil.Expect(t, rec, 303)
 	u, err := url.Parse(rec.Header().Get("Location"))
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +99,7 @@ func assertMailResult(t *testing.T, rec *httptest.ResponseRecorder, result strin
 // assertProviderMailResult checks an OAuth mail callback answer: redirect, no-store and cleared OAuth cookie.
 func assertProviderMailResult(t *testing.T, rec *httptest.ResponseRecorder, provider, cookieName, result string) {
 	t.Helper()
-	expect(t, rec, 303)
+	testutil.Expect(t, rec, 303)
 	if want := "/?mail=" + result + "&provider=" + provider + "#/mail"; rec.Header().Get("Location") != want {
 		t.Fatalf("redirect = %q, want %q", rec.Header().Get("Location"), want)
 	}
@@ -130,19 +133,19 @@ func TestMicrosoftMailNotConfigured(t *testing.T) {
 		t.Fatal("test server must start unconfigured")
 	}
 	for _, path := range []string{"/api/mail/microsoft", "/api/mail/microsoft/connect"} {
-		rec := do(h, "GET", path, "")
-		expect(t, rec, 503)
+		rec := testutil.Do(h, "GET", path, "")
+		testutil.Expect(t, rec, 503)
 		if !strings.Contains(rec.Body.String(), microsoftMailNotConfigured) {
 			t.Fatalf("%s: body %q", path, rec.Body.String())
 		}
 	}
-	expect(t, do(s.routes(), "GET", "/api/mail/microsoft", ""), 401)
+	testutil.Expect(t, testutil.Do(s.routes(), "GET", "/api/mail/microsoft", ""), 401)
 }
 
 func TestMicrosoftConnectPKCEAndCookie(t *testing.T) {
 	_, h, _ := microsoftTestServer(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
-	rec := do(h, "GET", "/api/mail/microsoft/connect", "")
-	expect(t, rec, 303)
+	rec := testutil.Do(h, "GET", "/api/mail/microsoft/connect", "")
+	testutil.Expect(t, rec, 303)
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("connect must not be cached")
 	}
@@ -194,7 +197,7 @@ func TestMicrosoftCallbackStoresToken(t *testing.T) {
 			http.Error(w, "bad token request", 400)
 			return
 		}
-		writeJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "ms-refresh"})
+		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "ms-refresh"})
 	}))
 	defer auth.Close()
 	s, h, uid := microsoftTestServer(t, auth.URL, "http://127.0.0.1:1")
@@ -218,7 +221,7 @@ func TestMicrosoftCallbackFailures(t *testing.T) {
 	var exchanges atomic.Int32
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		exchanges.Add(1)
-		writeJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "ms-refresh"})
+		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "ms-refresh"})
 	}))
 	defer auth.Close()
 	s, h, _ := microsoftTestServer(t, auth.URL, "http://127.0.0.1:1")
@@ -239,7 +242,7 @@ func TestMicrosoftCallbackFailures(t *testing.T) {
 
 func TestMicrosoftCallbackWithoutRefreshToken(t *testing.T) {
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
+		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
 	}))
 	defer auth.Close()
 	s, h, _ := microsoftTestServer(t, auth.URL, "http://127.0.0.1:1")
@@ -260,7 +263,7 @@ func TestMicrosoftMailBoxMappingAndRotation(t *testing.T) {
 			http.Error(w, "bad token request", 400)
 			return
 		}
-		writeJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "new-refresh"})
+		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "new-refresh"})
 	}))
 	defer auth.Close()
 	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -294,8 +297,8 @@ func TestMicrosoftMailBoxMappingAndRotation(t *testing.T) {
 	insertMicrosoftToken(t, s, uid, "old-refresh")
 
 	for range 2 {
-		rec := do(h, "GET", "/api/mail/microsoft", "")
-		expect(t, rec, 200)
+		rec := testutil.Do(h, "GET", "/api/mail/microsoft", "")
+		testutil.Expect(t, rec, 200)
 		var box MailBox
 		if err := json.Unmarshal(rec.Body.Bytes(), &box); err != nil {
 			t.Fatal(err)
@@ -324,15 +327,15 @@ func TestMicrosoftMailBoxMappingAndRotation(t *testing.T) {
 
 func TestMicrosoftMailBoxNotConnectedAndInvalidGrant(t *testing.T) {
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 400, map[string]string{"error": "invalid_grant", "error_description": "private upstream detail"})
+		shared.WriteJSON(w, 400, map[string]string{"error": "invalid_grant", "error_description": "private upstream detail"})
 	}))
 	defer auth.Close()
 	s, h, uid := microsoftTestServer(t, auth.URL, "http://127.0.0.1:1")
-	expect(t, do(h, "GET", "/api/mail/microsoft", ""), 403)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/microsoft", ""), 403)
 
 	insertMicrosoftToken(t, s, uid, "revoked")
-	rec := do(h, "GET", "/api/mail/microsoft", "")
-	expect(t, rec, 403)
+	rec := testutil.Do(h, "GET", "/api/mail/microsoft", "")
+	testutil.Expect(t, rec, 403)
 	if !strings.Contains(rec.Body.String(), mailNotConnected) || strings.Contains(rec.Body.String(), "private upstream detail") {
 		t.Fatalf("body %q", rec.Body.String())
 	}
@@ -347,7 +350,7 @@ func TestMicrosoftMailBoxUnreadableTokenDisconnects(t *testing.T) {
 	if _, err := s.db.Exec(`INSERT INTO microsoft_tokens (user_id, refresh_token, updated_at) VALUES (?, ?, 0)`, uid, s.auth.sealMicrosoft(uid+1, "refresh")); err != nil {
 		t.Fatal(err)
 	}
-	expect(t, do(h, "GET", "/api/mail/microsoft", ""), 403)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/microsoft", ""), 403)
 	if microsoftTokenCount(t, s) != 0 {
 		t.Fatal("unreadable token retained")
 	}
@@ -357,7 +360,7 @@ func TestMicrosoftMailBoxUpstreamFailures(t *testing.T) {
 	var refreshes atomic.Int32
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		refreshes.Add(1)
-		writeJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
+		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
 	}))
 	defer auth.Close()
 	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -367,8 +370,8 @@ func TestMicrosoftMailBoxUpstreamFailures(t *testing.T) {
 	s, h, uid := microsoftTestServer(t, auth.URL, graph.URL)
 	insertMicrosoftToken(t, s, uid, "refresh")
 	for range 2 {
-		rec := do(h, "GET", "/api/mail/microsoft", "")
-		expect(t, rec, 502)
+		rec := testutil.Do(h, "GET", "/api/mail/microsoft", "")
+		testutil.Expect(t, rec, 502)
 		if strings.Contains(rec.Body.String(), "private upstream detail") {
 			t.Fatal("upstream detail leaked")
 		}
@@ -385,19 +388,19 @@ func TestMicrosoftDisconnect(t *testing.T) {
 	s, h, uid := microsoftTestServer(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
 	insertMicrosoftToken(t, s, uid, "refresh")
 	s.msTokens.put(uid, "ms-access", time.Now().Add(time.Hour))
-	expect(t, do(h, "DELETE", "/api/mail/microsoft", ""), 204)
+	testutil.Expect(t, testutil.Do(h, "DELETE", "/api/mail/microsoft", ""), 204)
 	if microsoftTokenCount(t, s) != 0 {
 		t.Fatal("token not deleted")
 	}
 	if _, ok := s.msTokens.get(uid); ok {
 		t.Fatal("cached access token kept")
 	}
-	expect(t, do(h, "DELETE", "/api/mail/microsoft", ""), 204)
+	testutil.Expect(t, testutil.Do(h, "DELETE", "/api/mail/microsoft", ""), 204)
 }
 
 func TestMicrosoftMessageBody(t *testing.T) {
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
+		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
 	}))
 	defer auth.Close()
 	long := "<div>" + strings.Repeat("<p>paragraph</p>", 5000) + "END</div>"
@@ -408,9 +411,9 @@ func TestMicrosoftMessageBody(t *testing.T) {
 		}
 		switch r.URL.EscapedPath() {
 		case "/v1.0/me/messages/AAMk%2Fab+c=":
-			writeJSON(w, 200, map[string]any{"body": map[string]string{"contentType": "html", "content": long}})
+			shared.WriteJSON(w, 200, map[string]any{"body": map[string]string{"contentType": "html", "content": long}})
 		case "/v1.0/me/messages/m2":
-			writeJSON(w, 200, map[string]any{"body": map[string]string{"contentType": "text", "content": "plain\r\nbody"}})
+			shared.WriteJSON(w, 200, map[string]any{"body": map[string]string{"contentType": "text", "content": "plain\r\nbody"}})
 		default:
 			http.NotFound(w, r)
 		}
@@ -422,8 +425,8 @@ func TestMicrosoftMessageBody(t *testing.T) {
 		"AAMk%2Fab+c=": {ContentType: "html", Content: long},
 		"m2":           {ContentType: "text", Content: "plain\r\nbody"},
 	} {
-		rec := do(h, "GET", "/api/mail/microsoft/messages/"+path, "")
-		expect(t, rec, 200)
+		rec := testutil.Do(h, "GET", "/api/mail/microsoft/messages/"+path, "")
+		testutil.Expect(t, rec, 200)
 		var got MailBody
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
@@ -432,28 +435,28 @@ func TestMicrosoftMessageBody(t *testing.T) {
 			t.Errorf("%s body = %.80q (%s)", path, got.Content, got.ContentType)
 		}
 	}
-	expect(t, do(h, "GET", "/api/mail/microsoft/messages/bad%20id", ""), 400)
-	expect(t, do(h, "GET", "/api/mail/microsoft/messages/gone", ""), 502)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/microsoft/messages/bad%20id", ""), 400)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/microsoft/messages/gone", ""), 502)
 
 	s.microsoft = nil
-	expect(t, do(h, "GET", "/api/mail/microsoft/messages/m2", ""), 503)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/microsoft/messages/m2", ""), 503)
 }
 
 func TestMicrosoftMessageInlineImages(t *testing.T) {
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
+		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
 	}))
 	defer auth.Close()
 	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1.0/me/messages/m1":
-			writeJSON(w, 200, map[string]any{"body": map[string]string{"contentType": "html", "content": `<img src="cid:image001.png@01D">`}})
+			shared.WriteJSON(w, 200, map[string]any{"body": map[string]string{"contentType": "html", "content": `<img src="cid:image001.png@01D">`}})
 		case "/v1.0/me/messages/m1/attachments":
 			if r.URL.Query().Get("$filter") != "isInline eq true" {
 				http.Error(w, "bad filter", 400)
 				return
 			}
-			writeJSON(w, 200, map[string]any{"value": []map[string]any{
+			shared.WriteJSON(w, 200, map[string]any{"value": []map[string]any{
 				{"contentId": "image001.png@01D", "contentType": "image/png", "contentBytes": []byte("png-bytes")},
 				{"contentId": "image001.png@01D", "contentType": "image/svg+xml", "contentBytes": []byte("<svg/>")},
 				{"contentId": "other", "contentType": "image/png", "contentBytes": []byte("unused")},
@@ -465,8 +468,8 @@ func TestMicrosoftMessageInlineImages(t *testing.T) {
 	defer graph.Close()
 	s, h, uid := microsoftTestServer(t, auth.URL, graph.URL)
 	insertMicrosoftToken(t, s, uid, "refresh")
-	rec := do(h, "GET", "/api/mail/microsoft/messages/m1", "")
-	expect(t, rec, 200)
+	rec := testutil.Do(h, "GET", "/api/mail/microsoft/messages/m1", "")
+	testutil.Expect(t, rec, 200)
 	var got MailBody
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)

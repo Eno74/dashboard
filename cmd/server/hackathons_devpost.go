@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -140,7 +142,7 @@ func parseDevpostPeriod(s string) (string, string, bool) {
 		if err != nil {
 			return "", "", false
 		}
-		return d.Format(dateLayout), d.Format(dateLayout), true
+		return d.Format(shared.DateLayout), d.Format(shared.DateLayout), true
 	}
 	start, startErr := time.Parse("Jan 2, 2006", from)
 	if startErr != nil {
@@ -178,5 +180,5 @@ func parseDevpostPeriod(s string) (string, string, bool) {
 	if end.Before(start) {
 		return "", "", false
 	}
-	return start.Format(dateLayout), end.Format(dateLayout), true
+	return start.Format(shared.DateLayout), end.Format(shared.DateLayout), true
 }

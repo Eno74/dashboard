@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -167,12 +169,12 @@ func thinkgoodDate(s string) (time.Time, string, bool) {
 	if len(s) < len(thinkgoodTime) {
 		return time.Time{}, "", false
 	}
-	t, err := time.ParseInLocation(thinkgoodTime, s[:len(thinkgoodTime)], seoul)
+	t, err := time.ParseInLocation(thinkgoodTime, s[:len(thinkgoodTime)], shared.Seoul)
 	if err != nil {
 		return time.Time{}, "", false
 	}
 	if t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 {
-		return t, t.Format(dateLayout), true
+		return t, t.Format(shared.DateLayout), true
 	}
 	return t, t.Format(time.RFC3339), true
 }

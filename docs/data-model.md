@@ -7,7 +7,7 @@
 | 항목 | 확인한 상태 |
 |---|---|
 | 기존 Todo | [`todo.go`](../cmd/server/todo.go)의 `id: int64`, `title: string`, `done: bool`. SQLite에 영속 저장한다. |
-| SQLite | [`schema.sql`](../cmd/server/schema.sql)을 서버가 embed해 시작할 때 적용한다. 링크도 SQLite에 저장한다. |
+| SQLite | [`schema.sql`](../internal/store/schema.sql)을 서버가 embed해 시작할 때 적용한다. 링크도 SQLite에 저장한다. |
 | 웹 | `web/` 홈페이지가 브라우저 로컬 저장소를 사용한다. 학교 연동은 검증되지 않았다. |
 | 범위 | Todo는 기존 API를 유지한다. Vaultwarden은 바로가기만 제공하며 비밀번호·복구키 엔티티를 만들지 않는다. CPU·GPU·메모리 사용량과 AI 사용량도 모델에 넣지 않는다. |
 

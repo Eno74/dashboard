@@ -11,7 +11,7 @@ description: dashboard를 ser8에 배포할 때 사용. 사전 점검, scripts/d
 
 1. 변경 범위에 맞는 검증을 통과했는지 확인한다.
    - `web/` 변경: `web-verify` skill의 네 가지.
-   - `cmd/server/` 변경: `gofmt -l .`(빈 출력), `go vet ./...`, `go test ./...`.
+   - Go 변경(`cmd/server/`, `internal/`): `gofmt -l .`(빈 출력), `go vet ./...`, `go test ./...`.
 2. `git status --short`로 배포될 작업 트리 상태를 사용자에게 알린다. 스크립트는 **커밋 여부와 관계없이 현재 작업 트리**를 빌드한다.
 3. 비밀값은 다루지 않는다. 스크립트는 `.env`를 읽거나 올리지 않고, ser8의 `server.env`·`dashboard.db`를 건드리지 않는다.
 

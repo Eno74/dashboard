@@ -22,6 +22,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"dashboard/internal/testutil"
 )
 
 func imapBody(t *testing.T, host, username, password string) string {
@@ -94,7 +96,7 @@ func TestImapRequestValidation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			expect(t, postImap(tc.contentType, tc.body), tc.status)
+			testutil.Expect(t, postImap(tc.contentType, tc.body), tc.status)
 		})
 	}
 }
@@ -179,7 +181,7 @@ func TestImapResolveRejectsAnyNonPublicAddress(t *testing.T) {
 func TestImapHandlerRejectsPrivateHost(t *testing.T) {
 	useImapNet(t, imapNetwork{lookup: lookupOnly("203.0.114.1", "192.168.0.10"), allowed: publicMailAddr, port: 993})
 	rec := postImap("application/json", imapBody(t, "imap.example.com", "user", "pass"))
-	expect(t, rec, http.StatusBadRequest)
+	testutil.Expect(t, rec, http.StatusBadRequest)
 	if got := strings.TrimSpace(rec.Body.String()); got != "mail host not allowed" {
 		t.Fatalf("body = %q", got)
 	}
@@ -197,7 +199,7 @@ func TestImapRouteRequiresSession(t *testing.T) {
 		req.Header.Set("Sec-Fetch-Site", "same-origin")
 		rec := httptest.NewRecorder()
 		tc.h.ServeHTTP(rec, req)
-		expect(t, rec, tc.status)
+		testutil.Expect(t, rec, tc.status)
 		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 			t.Fatalf("Cache-Control = %q, want no-store", got)
 		}
@@ -455,7 +457,7 @@ func (f *fakeImap) serve(conn net.Conn) {
 func TestImapInboxReadOnlySummary(t *testing.T) {
 	fake := startFakeImap(t, "right-pass")
 	rec := postImap("application/json; charset=utf-8", imapBody(t, "example.com", "user@example.com", "right-pass"))
-	expect(t, rec, http.StatusOK)
+	testutil.Expect(t, rec, http.StatusOK)
 
 	var box MailBox
 	if err := json.Unmarshal(rec.Body.Bytes(), &box); err != nil {
@@ -522,7 +524,7 @@ func TestImapPreviewFailureKeepsEnvelope(t *testing.T) {
 	fake := startFakeImap(t, "right-pass")
 	fake.failPreviews.Store(true)
 	rec := postImap("application/json", imapBody(t, "example.com", "user@example.com", "right-pass"))
-	expect(t, rec, http.StatusOK)
+	testutil.Expect(t, rec, http.StatusOK)
 	var box MailBox
 	if err := json.Unmarshal(rec.Body.Bytes(), &box); err != nil {
 		t.Fatal(err)
@@ -560,7 +562,7 @@ func TestImapUnknownCharset(t *testing.T) {
 func TestImapLoginRejected(t *testing.T) {
 	fake := startFakeImap(t, "right-pass")
 	rec := postImap("application/json", imapBody(t, "example.com", "user@example.com", "wrong-pass"))
-	expect(t, rec, http.StatusForbidden)
+	testutil.Expect(t, rec, http.StatusForbidden)
 	if got := strings.TrimSpace(rec.Body.String()); got != "mail login failed" {
 		t.Fatalf("body = %q", got)
 	}
@@ -575,7 +577,7 @@ func TestImapCertificateMustMatchHost(t *testing.T) {
 	startFakeImap(t, "right-pass")
 	// httptest's certificate is for example.com, not this host.
 	rec := postImap("application/json", imapBody(t, "imap.example.net", "user@example.com", "right-pass"))
-	expect(t, rec, http.StatusBadGateway)
+	testutil.Expect(t, rec, http.StatusBadGateway)
 }
 
 func TestMailTextDropsFormatCharacters(t *testing.T) {
@@ -622,7 +624,7 @@ func TestImapMessageBody(t *testing.T) {
 	} {
 		before := len(fake.servedParts())
 		rec := postImapMessage(tc.uid, creds)
-		expect(t, rec, http.StatusOK)
+		testutil.Expect(t, rec, http.StatusOK)
 		var got MailBody
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
@@ -652,10 +654,10 @@ func TestImapMessageBody(t *testing.T) {
 		t.Fatalf("no EXAMINE: %q", fake.recorded())
 	}
 
-	expect(t, postImapMessage("99", creds), http.StatusNotFound)
-	expect(t, postImapMessage("13", imapBody(t, "example.com", "user@example.com", "wrong-pass")), http.StatusForbidden)
+	testutil.Expect(t, postImapMessage("99", creds), http.StatusNotFound)
+	testutil.Expect(t, postImapMessage("13", imapBody(t, "example.com", "user@example.com", "wrong-pass")), http.StatusForbidden)
 	for _, uid := range []string{"0", "abc", "4294967296", "-1"} {
-		expect(t, postImapMessage(uid, creds), http.StatusBadRequest)
+		testutil.Expect(t, postImapMessage(uid, creds), http.StatusBadRequest)
 	}
 }
 
@@ -671,7 +673,7 @@ func TestImapMessageInlineImages(t *testing.T) {
 	fake.replacePart("14 3", "PHN2Zy8+")
 	fake.replacePart("14 4", "iVBORw0KGgo=")
 	rec := postImapMessage("14", imapBody(t, "example.com", "user@example.com", "right-pass"))
-	expect(t, rec, http.StatusOK)
+	testutil.Expect(t, rec, http.StatusOK)
 	var got MailBody
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)

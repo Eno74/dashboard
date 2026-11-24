@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 // Microsoft (Outlook/M365) mail through Microsoft Graph, read-only (Mail.Read). The inbox selects only
@@ -90,7 +92,7 @@ func (c authConfig) openMicrosoft(uid int64, sealed []byte) (string, error) {
 }
 
 func microsoftAuthURL(endpoint string) string {
-	return envOr("MICROSOFT_AUTH_BASE_URL", defaultMicrosoftAuthBaseURL) + "/common/oauth2/v2.0/" + endpoint
+	return shared.EnvOr("MICROSOFT_AUTH_BASE_URL", defaultMicrosoftAuthBaseURL) + "/common/oauth2/v2.0/" + endpoint
 }
 
 func (s *server) connectMicrosoftMail(w http.ResponseWriter, r *http.Request, _ int64) {
@@ -128,7 +130,7 @@ func (s *server) sessionUser(r *http.Request) (int64, bool) {
 	hash := sha256.Sum256([]byte(cookie.Value))
 	var uid, expires int64
 	err = s.db.QueryRowContext(r.Context(), `SELECT user_id, expires_at FROM sessions WHERE token_hash = ?`, hash[:]).Scan(&uid, &expires)
-	return uid, err == nil && expires > nowMillis()
+	return uid, err == nil && expires > shared.NowMillis()
 }
 
 func (s *server) microsoftMailCallback(w http.ResponseWriter, r *http.Request) {
@@ -225,7 +227,7 @@ func (s *server) microsoftTokenRequest(ctx context.Context, form url.Values) (go
 }
 
 func (s *server) saveMicrosoftToken(ctx context.Context, uid int64, refreshToken string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO microsoft_tokens (user_id, refresh_token, updated_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET refresh_token = excluded.refresh_token, updated_at = excluded.updated_at`, uid, s.auth.sealMicrosoft(uid, refreshToken), nowMillis())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO microsoft_tokens (user_id, refresh_token, updated_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET refresh_token = excluded.refresh_token, updated_at = excluded.updated_at`, uid, s.auth.sealMicrosoft(uid, refreshToken), shared.NowMillis())
 	return err
 }
 
@@ -274,7 +276,7 @@ func (s *server) microsoftAccessToken(ctx context.Context, uid int64) (string, e
 // microsoftGraphGet decodes one Graph response of at most limit bytes; a rejected access token is
 // dropped so the next call refreshes.
 func (s *server) microsoftGraphGet(ctx context.Context, uid int64, token, path string, query url.Values, limit int64, out any) error {
-	u := envOr("MICROSOFT_GRAPH_BASE_URL", defaultMicrosoftGraphBaseURL) + path
+	u := shared.EnvOr("MICROSOFT_GRAPH_BASE_URL", defaultMicrosoftGraphBaseURL) + path
 	if len(query) != 0 {
 		u += "?" + query.Encode()
 	}
@@ -436,7 +438,7 @@ func (s *server) microsoftInlineImages(ctx context.Context, uid int64, token, id
 
 func (s *server) disconnectMicrosoftMail(w http.ResponseWriter, r *http.Request, uid int64) {
 	if _, err := s.db.ExecContext(r.Context(), `DELETE FROM microsoft_tokens WHERE user_id = ?`, uid); err != nil {
-		internalError(w, "delete microsoft token", err)
+		shared.InternalError(w, "delete microsoft token", err)
 		return
 	}
 	s.msTokens.drop(uid)

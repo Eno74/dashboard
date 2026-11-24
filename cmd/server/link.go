@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"dashboard/internal/shared"
 )
 
 const maxLinksBody = 1 << 20
@@ -17,7 +19,7 @@ type Link struct {
 func (s *server) listLinks(w http.ResponseWriter, r *http.Request, uid int64) {
 	rows, err := s.db.QueryContext(r.Context(), `SELECT title, url FROM links WHERE user_id = ? ORDER BY position`, uid)
 	if err != nil {
-		internalError(w, "list links", err)
+		shared.InternalError(w, "list links", err)
 		return
 	}
 	defer rows.Close()
@@ -26,16 +28,16 @@ func (s *server) listLinks(w http.ResponseWriter, r *http.Request, uid int64) {
 	for rows.Next() {
 		var l Link
 		if err := rows.Scan(&l.Title, &l.URL); err != nil {
-			internalError(w, "scan link", err)
+			shared.InternalError(w, "scan link", err)
 			return
 		}
 		out = append(out, l)
 	}
 	if err := rows.Err(); err != nil {
-		internalError(w, "list links", err)
+		shared.InternalError(w, "list links", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	shared.WriteJSON(w, http.StatusOK, out)
 }
 
 // validLink accepts non-empty titles and absolute http(s) URLs without credentials.
@@ -67,24 +69,24 @@ func (s *server) replaceLinks(w http.ResponseWriter, r *http.Request, uid int64)
 
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		internalError(w, "replace links", err)
+		shared.InternalError(w, "replace links", err)
 		return
 	}
 	defer tx.Rollback()
 
 	if _, err := tx.ExecContext(r.Context(), `DELETE FROM links WHERE user_id = ?`, uid); err != nil {
-		internalError(w, "replace links", err)
+		shared.InternalError(w, "replace links", err)
 		return
 	}
 	for i, l := range in {
 		if _, err := tx.ExecContext(r.Context(),
 			`INSERT INTO links (user_id, position, title, url) VALUES (?, ?, ?, ?)`, uid, i, l.Title, l.URL); err != nil {
-			internalError(w, "replace links", err)
+			shared.InternalError(w, "replace links", err)
 			return
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		internalError(w, "replace links", err)
+		shared.InternalError(w, "replace links", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

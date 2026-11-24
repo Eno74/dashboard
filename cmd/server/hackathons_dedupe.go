@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"dashboard/internal/shared"
 )
 
 // contestSourcePriority orders sources when the same contest comes from several: the first
@@ -246,7 +248,7 @@ func dedupeContests(items []Hackathon) []Hackathon {
 // contestLastDay numbers the last Seoul day an end still runs on (a date-only end lasts until
 // the next midnight, so its own date).
 func contestLastDay(end time.Time) int {
-	t := end.Add(-time.Nanosecond).In(seoul)
+	t := end.Add(-time.Nanosecond).In(shared.Seoul)
 	return int(time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC).Unix() / 86400)
 }
 
@@ -343,7 +345,7 @@ func titleDeadline(h Hackathon) Hackathon {
 		return h
 	}
 	// The Seoul day the contest still runs on: a date-only end lasts until the next midnight.
-	day := end.Add(-time.Nanosecond).In(seoul)
+	day := end.Add(-time.Nanosecond).In(shared.Seoul)
 	month, _ := strconv.Atoi(m[1])
 	date, _ := strconv.Atoi(m[2])
 	hour, _ := strconv.Atoi(m[3])
@@ -351,7 +353,7 @@ func titleDeadline(h Hackathon) Hackathon {
 	if month != int(day.Month()) || date != day.Day() || hour > 23 || minute > 59 {
 		return h
 	}
-	t := time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, seoul)
+	t := time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, shared.Seoul)
 	if t.Before(end) {
 		h.End = t.Format(time.RFC3339)
 	}

@@ -3,10 +3,13 @@
 일반 홈페이지와 ser8 Go 서버로 만드는 개인 대시보드. 요구사항, 데이터, 기술 스택, 로드맵은 `README.md`를 기준으로 하고, 작업에 필요한 섹션만 읽는다. 설계는 `docs/data-model.md`와 `docs/architecture.md`에 있다.
 
 ## 구조
-- `cmd/server/`: `package main` 하나로 된 HTTP 서버 (ser8, Linux, systemd). SQLite는 `modernc.org/sqlite`를 사용한다. 리소스 1개 = 파일 1개.
-  - `main.go`: 라우트 등록 (Go 1.22+ 패턴 `"PATCH /api/todos/{id}"`), `100.88.225.5:8090`(ser8 Tailscale IP)에서 대기
-  - `todo.go`: SQLite 기반 할 일 CRUD.
-  - `schema.sql`: embed해 적용하는 SQLite 스키마.
+- `cmd/server/`: 조립을 맡는 `package main` HTTP 서버 (ser8, Linux, systemd). 리소스 1개 = 파일 1개.
+  - `main.go`: 설정·DB 열기·라우트 등록 (Go 1.22+ 패턴 `"PATCH /api/todos/{id}"`)·수집기 시작, `100.88.225.5:8090`(ser8 Tailscale IP)에서 대기
+  - `auth.go`(로그인·세션), `static.go`, `origin.go`, `ratelimit.go`, `backup.go`와 아직 패키지로 옮기지 않은 리소스(`todo.go` 등).
+- `internal/`: 기능별 Go 패키지. 의존 방향은 `cmd/server` → `internal/<기능>` → `store`·`shared`이고, 기능 패키지끼리는 import하지 않는다(예외 `stocks` → `economy`). 기능 패키지는 `Register(mux, authed)`로 자기 라우트를 등록한다(`docs/architecture.md` '서버 경계').
+  - `store/`: SQLite(`modernc.org/sqlite`) 열기와 embed해 적용하는 스키마 `schema.sql`.
+  - `shared/`: 공용 도우미(`WriteJSON`, `InternalError`, `EnvOr`, `Seoul`, `DateLayout`, `NowMillis`). `testutil/`: 기능 패키지 테스트의 요청 도우미(테스트만 import).
+  - `stocks/`(주식 `/api/stocks/*`와 `backtest` 명령), `economy/`(ECOS).
 - `web/`: Vite + React + TypeScript 홈페이지 (npm, Node 22.12 이상).
   - `src/start/`: 시작화면, `src/dashboard/`: 대시보드, `src/widgets/`: 위젯과 공통 카드(`Card.tsx`), `src/layout/`: 설정대로 카드를 놓는 `PageLayout`, 위젯에서 들어가는 화면의 틀 `DivePage`, 배치 미리보기(`#/layout`), `src/styles/shared.css`: 시작화면과 대시보드가 같이 쓰는 하늘·검색·전환 연출.
   - `src/lib/layoutConfig.ts`: 화면마다 어떤 카드가 어디에 어떤 크기로 놓이는지 정하는 단일 설정. 배치만 바꿀 때는 이 파일만 고친다(README '배치와 위젯 자리').
@@ -16,10 +19,10 @@
 - `.env.example`: 서버 환경변수 목록. 실제 값은 ser8에만 둔다.
 
 ## 코드 규칙
-- 표준 `net/http`만 쓴다. 경로 값은 `r.PathValue`로 읽는다. DB를 쓰는 핸들러는 `*server` 구조체의 메서드로 만든다 (로드맵 2-5부터).
+- 표준 `net/http`만 쓴다. 경로 값은 `r.PathValue`로 읽는다. DB를 쓰는 핸들러는 그 패키지의 서버 구조체(`cmd/server`의 `*server`, `stocks.Server` 등)의 메서드로 만든다.
 - 오류는 `http.Error`로 보낸다: 입력 오류 400, 없음 404, 상위 API 실패 502. 상위 응답 본문이나 비밀값·개인정보는 로그에 남기지 않는다.
 - JSON 응답은 `Content-Type: application/json`을 설정한 뒤 `json.NewEncoder(w).Encode`로 쓴다.
-- 데이터 모델을 바꾸면 `docs/data-model.md`, `cmd/server/schema.sql`, `web/src/lib/model.ts`를 같이 고친다.
+- 데이터 모델을 바꾸면 `docs/data-model.md`, `internal/store/schema.sql`, `web/src/lib/model.ts`를 같이 고친다.
 - 웹의 import 방향은 화면 → `widgets` → `lib`, 조정자 → `sources` → `lib`다. `widgets`는 `sources`를, `sources/<연동>`은 다른 연동을 import하지 않는다.
 - 식별자와 코드 주석은 영어, README와 문서는 한국어.
 - 커밋 메시지는 Conventional Commits 형식의 영어로 쓴다 (`feat: add deleteTodo`, `fix: ...`, `docs: ...`).
@@ -27,7 +30,7 @@
 
 ## 검증
 - 컴파일 확인은 `go build` 대신 `go vet ./...`로 한다 (산출물 없음).
-- 핸들러 테스트는 `cmd/server/*_test.go`에서 `httptest.NewRecorder()`로 핸들러를 직접 호출하고, 경로 값은 `req.SetPathValue`로 넣는다. 상위 API는 `httptest.NewServer`를 띄우고 각 연동의 base-URL 환경변수 재정의(예: `GOOGLE_TOKEN_URL`, `DORM_MEAL_BASE_URL`)로 연결한다.
+- 핸들러 테스트는 코드 옆 `*_test.go`(`cmd/server/`, `internal/<기능>/`)에서 `httptest.NewRecorder()`로 핸들러를 직접 호출하고, 경로 값은 `req.SetPathValue`로 넣는다. 기능 패키지는 `testutil.Authed`로 등록한 라우트에 `testutil.AsUser`로 요청한다. 상위 API는 `httptest.NewServer`를 띄우고 각 연동의 base-URL 환경변수 재정의(예: `GOOGLE_TOKEN_URL`, `DORM_MEAL_BASE_URL`)로 연결한다.
 - 웹: `npm --prefix web run compile`, `npm --prefix web test`, `npm --prefix web run lint`, `npm --prefix web run build` (결과물 `web/dist/`). 테스트는 코드 옆 `*.test.ts`에 둔다.
 
 ## 작업 분담 (서브에이전트)
@@ -36,9 +39,9 @@
 | 작업 | 에이전트 | 범위 |
 |---|---|---|
 | 고칠 위치를 모르는 조사 | `scout` | 읽기 전용. 관련 파일·심볼·제약을 보고 |
-| 데이터 모델·API 계약 | 부모 또는 `task` 1개 (구현 전) | `docs/data-model.md`, `docs/architecture.md` API 표, `cmd/server/schema.sql`, `web/src/lib/model.ts` |
-| 서버 리소스 | `task` | `cmd/server/<resource>.go`와 테스트, `main.go` 라우트 줄 |
-| 서버 공통 (DB 초기화, 정적 제공, origin 검사) | `task` 1개 | `cmd/server/main.go`, `static.go`, `origin.go`와 테스트 |
+| 데이터 모델·API 계약 | 부모 또는 `task` 1개 (구현 전) | `docs/data-model.md`, `docs/architecture.md` API 표, `internal/store/schema.sql`, `web/src/lib/model.ts` |
+| 서버 리소스 | `task` | `cmd/server/<resource>.go`와 테스트, `main.go` 라우트 줄. 기능 패키지가 있으면 `internal/<기능>/<resource>.go`와 테스트, 그 패키지 `Register`의 라우트 줄 |
+| 서버 공통 (DB 초기화, 정적 제공, origin 검사) | `task` 1개 | `cmd/server/main.go`, `static.go`, `origin.go`, `internal/store/`, `internal/shared/`와 테스트 |
 | 웹 연동 | `task` (연동마다 하나) | `web/src/sources/<연동>/` |
 | 위젯 | `task` | `web/src/widgets/<Name>Widget.tsx`와 전용 컴포넌트, `registry.ts` 등록 줄, `lib/layoutConfig.ts` 자리 줄 |
 | 시작화면·대시보드 배치 | `task` (화면마다 하나) | `web/src/start/`, `web/src/dashboard/` |
@@ -47,11 +50,11 @@
 | 여러 작업을 통합한 뒤 검토 | `reviewer` | 바뀐 파일 |
 | 보안 검토 | `security-reviewer` | 비밀값·환경변수, 캘린더 OAuth, `origin.go`, `static.go`, `web/public/sw.js`, 학교 세션, 바인드 주소를 바꾼 경우 |
 
-- 파일이 겹치는 작업은 동시에 돌리지 않는다. 등록 지점(`cmd/server/main.go` 라우트, `web/src/widgets/registry.ts`, `web/src/lib/layoutConfig.ts`, `web/src/lib/api.ts`·`cache.ts`, `web/src/sources/server/index.ts`, `web/src/bootstrap.ts`)에 각자 줄을 추가하는 것만 예외다. 그 밖의 범위 밖 파일이나 등록 지점의 기존 줄을 바꿔야 하면 멈추고 부모에게 보고한다.
+- 파일이 겹치는 작업은 동시에 돌리지 않는다. 등록 지점(`cmd/server/main.go` 라우트, 기능 패키지의 `Register`, `web/src/widgets/registry.ts`, `web/src/lib/layoutConfig.ts`, `web/src/lib/api.ts`·`cache.ts`, `web/src/sources/server/index.ts`, `web/src/bootstrap.ts`)에 각자 줄을 추가하는 것만 예외다. 그 밖의 범위 밖 파일이나 등록 지점의 기존 줄을 바꿔야 하면 멈추고 부모에게 보고한다.
 - 데이터 모델·API 계약 범위의 파일은 계약 작업만 고친다. 구현 중 계약이 바뀌어야 하면 멈추고 보고한다.
-- 기존 테스트 위치: `server_test.go`(할 일·링크, 공용 헬퍼), `resources_test.go`(메모·시간표), `static_test.go`(정적 제공·origin), `meals_test.go`. 새 리소스 테스트는 `cmd/server/<resource>_test.go`에 둔다.
+- 기존 테스트 위치: `cmd/server/`의 `server_test.go`(할 일·링크, 공용 헬퍼), `resources_test.go`(메모·시간표), `static_test.go`(정적 제공·origin), `meals_test.go`, 기능 패키지는 각 파일 옆(`internal/stocks/stock_*_test.go`, 공용 헬퍼 `helpers_test.go`). 새 리소스 테스트는 그 리소스 파일 옆 `<resource>_test.go`에 둔다.
 - 의존성 추가(`go.mod`, `web/package.json`)나 README 범위 밖 기능이 필요하면 서브에이전트는 멈추고 보고한다. 사용자에게 묻는 것은 부모다.
-- 서브에이전트는 검증 명령을 실행하지 않는다. 같은 worktree에서 `go vet`·`go test`(`package main`)와 `tsc`는 다른 에이전트가 작성 중인 파일까지 컴파일한다. 부모가 통합 후 한 번 실행한다: `cmd/server`를 바꿨으면 `gofmt -l .`(빈 출력), `go vet ./...`, `go test ./...`, `web`을 바꿨으면 '검증'의 웹 명령 네 개.
+- 서브에이전트는 검증 명령을 실행하지 않는다. 같은 worktree에서 `go vet`·`go test`와 `tsc`는 다른 에이전트가 작성 중인 파일까지 컴파일한다. 부모가 통합 후 한 번 실행한다: Go(`cmd/server/`, `internal/`)를 바꿨으면 `gofmt -l .`(빈 출력), `go vet ./...`, `go test ./...`, `web`을 바꿨으면 '검증'의 웹 명령 네 개.
 - 지시와 결과 보고에 비밀값, 실제 계정 응답, 쿠키를 넣지 않는다.
 
 ## Skill (`.omp/skills/`)

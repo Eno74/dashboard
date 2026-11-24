@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -199,7 +201,7 @@ func getCryptoTickers(w http.ResponseWriter, r *http.Request, _ int64) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	base := envOr("UPBIT_BASE_URL", upbitDefaultBase)
+	base := shared.EnvOr("UPBIT_BASE_URL", upbitDefaultBase)
 	key := base + "|" + strings.Join(markets, ",")
 
 	e, fresh := cachedCrypto(key)

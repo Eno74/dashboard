@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"dashboard/internal/testutil"
 )
 
 func TestSearchSuggestions(t *testing.T) {
@@ -25,8 +27,8 @@ func TestSearchSuggestions(t *testing.T) {
 	t.Setenv("GOOGLE_SUGGEST_URL", srv.URL)
 	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 
-	rec := do(h, "GET", "/api/search/suggest?q="+url.QueryEscape(" 날씨 "), "")
-	expect(t, rec, http.StatusOK)
+	rec := testutil.Do(h, "GET", "/api/search/suggest?q="+url.QueryEscape(" 날씨 "), "")
+	testutil.Expect(t, rec, http.StatusOK)
 	if gotQuery.Get("q") != "날씨" || gotQuery.Get("client") != "firefox" || gotQuery.Get("oe") != "utf-8" {
 		t.Errorf("upstream query = %v", gotQuery)
 	}
@@ -40,16 +42,16 @@ func TestSearchSuggestions(t *testing.T) {
 
 	// An empty query answers [] without asking Google.
 	before := requests
-	rec = do(h, "GET", "/api/search/suggest?q=+", "")
-	expect(t, rec, http.StatusOK)
+	rec = testutil.Do(h, "GET", "/api/search/suggest?q=+", "")
+	testutil.Expect(t, rec, http.StatusOK)
 	if strings.TrimSpace(rec.Body.String()) != "[]" || requests != before {
 		t.Errorf("empty query: body %q, upstream calls %d", rec.Body.String(), requests-before)
 	}
 
-	expect(t, do(h, "GET", "/api/search/suggest?q="+strings.Repeat("가", maxSuggestQuery+1), ""), http.StatusBadRequest)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/search/suggest?q="+strings.Repeat("가", maxSuggestQuery+1), ""), http.StatusBadRequest)
 
 	body = `<html>sorry</html>`
-	expect(t, do(h, "GET", "/api/search/suggest?q=x", ""), http.StatusBadGateway)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/search/suggest?q=x", ""), http.StatusBadGateway)
 	status = http.StatusTooManyRequests
-	expect(t, do(h, "GET", "/api/search/suggest?q=x", ""), http.StatusBadGateway)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/search/suggest?q=x", ""), http.StatusBadGateway)
 }

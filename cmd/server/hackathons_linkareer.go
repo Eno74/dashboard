@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -188,7 +190,7 @@ func (a linkareerActivity) hackathon(keyword bool) (Hackathon, bool) {
 
 // linkareerTime formats epoch milliseconds as RFC 3339 in Asia/Seoul.
 func linkareerTime(ms int64) string {
-	return time.UnixMilli(ms).In(seoul).Format(time.RFC3339)
+	return time.UnixMilli(ms).In(shared.Seoul).Format(time.RFC3339)
 }
 
 // linkareerPosted is createdAt (epoch ms), 0 when missing.

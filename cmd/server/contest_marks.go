@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -37,7 +39,7 @@ func (s *server) listContestMarks(w http.ResponseWriter, r *http.Request, uid in
 	rows, err := s.db.QueryContext(r.Context(),
 		`SELECT contest_id, status, updated_at, title, url, end_at FROM contest_marks WHERE user_id = ? ORDER BY updated_at DESC, contest_id`, uid)
 	if err != nil {
-		internalError(w, "list contest marks", err)
+		shared.InternalError(w, "list contest marks", err)
 		return
 	}
 	defer rows.Close()
@@ -47,7 +49,7 @@ func (s *server) listContestMarks(w http.ResponseWriter, r *http.Request, uid in
 		var m ContestMark
 		var end sql.NullString
 		if err := rows.Scan(&m.ID, &m.Status, &m.UpdatedAt, &m.Title, &m.URL, &end); err != nil {
-			internalError(w, "scan contest marks", err)
+			shared.InternalError(w, "scan contest marks", err)
 			return
 		}
 		if end.Valid {
@@ -56,10 +58,10 @@ func (s *server) listContestMarks(w http.ResponseWriter, r *http.Request, uid in
 		out = append(out, m)
 	}
 	if err := rows.Err(); err != nil {
-		internalError(w, "list contest marks", err)
+		shared.InternalError(w, "list contest marks", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	shared.WriteJSON(w, http.StatusOK, out)
 }
 
 // putContestMark sets or (status null or omitted) clears one mark. Title, url and end are the
@@ -112,22 +114,22 @@ func (s *server) putContestMark(w http.ResponseWriter, r *http.Request, uid int6
 		end = sql.NullString{String: *in.End, Valid: true}
 	}
 
-	now := nowMillis()
+	now := shared.NowMillis()
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		internalError(w, "save contest mark", err)
+		shared.InternalError(w, "save contest mark", err)
 		return
 	}
 	defer tx.Rollback()
 
 	if _, err := tx.ExecContext(r.Context(), `DELETE FROM contest_marks WHERE user_id = ? AND updated_at < ?`,
 		uid, now-contestMarkKeepDays*24*60*60*1000); err != nil {
-		internalError(w, "save contest mark", err)
+		shared.InternalError(w, "save contest mark", err)
 		return
 	}
 	if in.Status == nil {
 		if _, err := tx.ExecContext(r.Context(), `DELETE FROM contest_marks WHERE user_id = ? AND contest_id = ?`, uid, in.ID); err != nil {
-			internalError(w, "save contest mark", err)
+			shared.InternalError(w, "save contest mark", err)
 			return
 		}
 	} else {
@@ -135,7 +137,7 @@ func (s *server) putContestMark(w http.ResponseWriter, r *http.Request, uid int6
 		if err := tx.QueryRowContext(r.Context(),
 			`SELECT EXISTS (SELECT 1 FROM contest_marks WHERE user_id = ? AND contest_id = ?), (SELECT COUNT(*) FROM contest_marks WHERE user_id = ?)`,
 			uid, in.ID, uid).Scan(&exists, &count); err != nil {
-			internalError(w, "save contest mark", err)
+			shared.InternalError(w, "save contest mark", err)
 			return
 		}
 		if exists == 0 && count >= maxContestMarks {
@@ -151,12 +153,12 @@ func (s *server) putContestMark(w http.ResponseWriter, r *http.Request, uid int6
 			   url        = CASE WHEN excluded.url <> '' THEN excluded.url ELSE contest_marks.url END,
 			   end_at     = COALESCE(excluded.end_at, contest_marks.end_at)`,
 			uid, in.ID, *in.Status, now, in.Title, in.URL, end); err != nil {
-			internalError(w, "save contest mark", err)
+			shared.InternalError(w, "save contest mark", err)
 			return
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		internalError(w, "save contest mark", err)
+		shared.InternalError(w, "save contest mark", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

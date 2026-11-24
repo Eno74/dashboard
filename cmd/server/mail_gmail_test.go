@@ -13,6 +13,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"dashboard/internal/shared"
+	"dashboard/internal/testutil"
 )
 
 const gmailTestRedirect = "https://dash.test/api/mail/gmail/callback"
@@ -43,14 +46,14 @@ func (f *fakeGoogle) token(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad token request", 400)
 			return
 		}
-		writeJSON(w, 200, googleTokenResponse{AccessToken: "g-access", ExpiresIn: 3600, RefreshToken: "g-refresh", Scope: f.codeScope})
+		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "g-access", ExpiresIn: 3600, RefreshToken: "g-refresh", Scope: f.codeScope})
 	case "refresh_token":
 		f.refreshes.Add(1)
 		if f.refresh != nil {
 			f.refresh(w, r)
 			return
 		}
-		writeJSON(w, 200, googleTokenResponse{AccessToken: "t", ExpiresIn: 3600})
+		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "t", ExpiresIn: 3600})
 	default:
 		http.Error(w, "bad token request", 400)
 	}
@@ -129,8 +132,8 @@ func storedGmailToken(t *testing.T, s *server, uid int64, sub string) (string, s
 
 func beginGmailConnect(t *testing.T, h http.Handler) (*http.Cookie, url.Values) {
 	t.Helper()
-	rec := do(h, "GET", "/api/mail/gmail/connect", "")
-	expect(t, rec, 303)
+	rec := testutil.Do(h, "GET", "/api/mail/gmail/connect", "")
+	testutil.Expect(t, rec, 303)
 	u, err := url.Parse(rec.Header().Get("Location"))
 	if err != nil {
 		t.Fatal(err)
@@ -162,8 +165,8 @@ func connectGmail(t *testing.T, h http.Handler) *httptest.ResponseRecorder {
 
 func TestGmailConnectPKCEAndCookie(t *testing.T) {
 	_, h, _ := gmailTestServer(t, &fakeGoogle{})
-	rec := do(h, "GET", "/api/mail/gmail/connect", "")
-	expect(t, rec, 303)
+	rec := testutil.Do(h, "GET", "/api/mail/gmail/connect", "")
+	testutil.Expect(t, rec, 303)
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("connect must not be cached")
 	}
@@ -300,8 +303,8 @@ func TestGmailCallbackAccountLimitAndReconnect(t *testing.T) {
 
 func TestGmailListOrder(t *testing.T) {
 	s, h, uid := gmailTestServer(t, &fakeGoogle{})
-	rec := do(h, "GET", "/api/mail/gmail", "")
-	expect(t, rec, 200)
+	rec := testutil.Do(h, "GET", "/api/mail/gmail", "")
+	testutil.Expect(t, rec, 200)
 	if strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Fatalf("empty list = %q", rec.Body.String())
 	}
@@ -310,8 +313,8 @@ func TestGmailListOrder(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE gmail_tokens SET created_at = CASE google_sub WHEN '222' THEN 1 ELSE 2 END`); err != nil {
 		t.Fatal(err)
 	}
-	rec = do(h, "GET", "/api/mail/gmail", "")
-	expect(t, rec, 200)
+	rec = testutil.Do(h, "GET", "/api/mail/gmail", "")
+	testutil.Expect(t, rec, 200)
 	var accounts []GmailAccount
 	if err := json.Unmarshal(rec.Body.Bytes(), &accounts); err != nil {
 		t.Fatal(err)
@@ -319,7 +322,7 @@ func TestGmailListOrder(t *testing.T) {
 	if len(accounts) != 2 || accounts[0] != (GmailAccount{"222", "first@example.com"}) || accounts[1] != (GmailAccount{"111", "second@example.com"}) {
 		t.Fatalf("accounts = %+v", accounts)
 	}
-	expect(t, do(s.routes(), "GET", "/api/mail/gmail", ""), 401)
+	testutil.Expect(t, testutil.Do(s.routes(), "GET", "/api/mail/gmail", ""), 401)
 }
 
 func TestGmailInboxSuccess(t *testing.T) {
@@ -351,8 +354,8 @@ func TestGmailInboxSuccess(t *testing.T) {
 	}}
 	s, h, uid := gmailTestServer(t, f)
 	insertGmailToken(t, s, uid, "42", "a+b@example.com", "r1")
-	rec := do(h, http.MethodGet, "/api/mail/gmail/42/inbox", "")
-	expect(t, rec, http.StatusOK)
+	rec := testutil.Do(h, http.MethodGet, "/api/mail/gmail/42/inbox", "")
+	testutil.Expect(t, rec, http.StatusOK)
 	var box MailBox
 	if err := json.Unmarshal(rec.Body.Bytes(), &box); err != nil {
 		t.Fatal(err)
@@ -371,7 +374,7 @@ func TestGmailInboxSuccess(t *testing.T) {
 	if b.ID != "bbb2" || b.From != "lee@example.com" || b.FromAddress != "lee@example.com" || b.Subject != "안녕" || b.Preview != "" || b.Unread || b.Date != nil {
 		t.Fatalf("second = %+v", b)
 	}
-	expect(t, do(h, http.MethodGet, "/api/mail/gmail/42/inbox", ""), http.StatusOK)
+	testutil.Expect(t, testutil.Do(h, http.MethodGet, "/api/mail/gmail/42/inbox", ""), http.StatusOK)
 	if f.refreshes.Load() != 1 {
 		t.Fatal("access token not cached between requests")
 	}
@@ -379,23 +382,23 @@ func TestGmailInboxSuccess(t *testing.T) {
 
 func TestGmailInboxBadAndUnknownID(t *testing.T) {
 	_, h, _ := gmailTestServer(t, &fakeGoogle{})
-	expect(t, do(h, "GET", "/api/mail/gmail/abc/inbox", ""), 400)
-	rec := do(h, "GET", "/api/mail/gmail/777/inbox", "")
-	expect(t, rec, 404)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/gmail/abc/inbox", ""), 400)
+	rec := testutil.Do(h, "GET", "/api/mail/gmail/777/inbox", "")
+	testutil.Expect(t, rec, 404)
 	if !strings.Contains(rec.Body.String(), gmailNotFound) {
 		t.Fatalf("body = %q", rec.Body.String())
 	}
-	expect(t, do(h, "DELETE", "/api/mail/gmail/abc", ""), 400)
+	testutil.Expect(t, testutil.Do(h, "DELETE", "/api/mail/gmail/abc", ""), 400)
 }
 
 func TestGmailInboxInvalidGrantDeletesRow(t *testing.T) {
 	f := &fakeGoogle{refresh: func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 400, map[string]string{"error": "invalid_grant"})
+		shared.WriteJSON(w, 400, map[string]string{"error": "invalid_grant"})
 	}}
 	s, h, uid := gmailTestServer(t, f)
 	insertGmailToken(t, s, uid, "42", "a@example.com", "r1")
-	rec := do(h, "GET", "/api/mail/gmail/42/inbox", "")
-	expect(t, rec, 403)
+	rec := testutil.Do(h, "GET", "/api/mail/gmail/42/inbox", "")
+	testutil.Expect(t, rec, 403)
 	if !strings.Contains(rec.Body.String(), mailNotConnected) {
 		t.Fatalf("body = %q", rec.Body.String())
 	}
@@ -410,7 +413,7 @@ func TestGmailInboxUnreadableTokenDeletesRow(t *testing.T) {
 	if _, err := s.db.Exec(`INSERT INTO gmail_tokens (user_id, google_sub, email, refresh_token, created_at, updated_at) VALUES (?, '42', 'a@example.com', ?, 1, 1)`, uid, []byte("not a ciphertext")); err != nil {
 		t.Fatal(err)
 	}
-	expect(t, do(h, "GET", "/api/mail/gmail/42/inbox", ""), 403)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/gmail/42/inbox", ""), 403)
 	if gmailTokenCount(t, s) != 0 || f.refreshes.Load() != 0 {
 		t.Fatal("unreadable grant kept or sent upstream")
 	}
@@ -423,8 +426,8 @@ func TestGmailInsufficientScopeKeepsRow(t *testing.T) {
 	}}
 	s, h, uid := gmailTestServer(t, f)
 	insertGmailToken(t, s, uid, "42", "a@example.com", "r1")
-	rec := do(h, "GET", "/api/mail/gmail/42/inbox", "")
-	expect(t, rec, http.StatusForbidden)
+	rec := testutil.Do(h, "GET", "/api/mail/gmail/42/inbox", "")
+	testutil.Expect(t, rec, http.StatusForbidden)
 	if !strings.Contains(rec.Body.String(), mailNotConnected) {
 		t.Fatalf("body = %q", rec.Body.String())
 	}
@@ -452,7 +455,7 @@ func TestGmailInboxUpstreamFailure(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, h, uid := gmailTestServer(t, f)
 			insertGmailToken(t, s, uid, "42", "a@example.com", "r1")
-			rec := do(h, "GET", "/api/mail/gmail/42/inbox", "")
+			rec := testutil.Do(h, "GET", "/api/mail/gmail/42/inbox", "")
 			if rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "private upstream detail") {
 				t.Fatalf("status = %d body = %q", rec.Code, rec.Body.String())
 			}
@@ -469,7 +472,7 @@ func TestGmailInboxUnauthorizedDropsCachedToken(t *testing.T) {
 	}}
 	s, h, uid := gmailTestServer(t, f)
 	insertGmailToken(t, s, uid, "42", "a@example.com", "r1")
-	expect(t, do(h, "GET", "/api/mail/gmail/42/inbox", ""), http.StatusBadGateway)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/gmail/42/inbox", ""), http.StatusBadGateway)
 	if _, ok := s.gmailTokens.get(gmailKey{uid, "42"}); ok {
 		t.Fatal("rejected access token kept")
 	}
@@ -480,15 +483,15 @@ func TestGmailDisconnect(t *testing.T) {
 	insertGmailToken(t, s, uid, "42", "a@example.com", "r1")
 	insertGmailToken(t, s, uid, "43", "b@example.com", "r2")
 	s.gmailTokens.put(gmailKey{uid, "42"}, "cached", time.Now().Add(time.Hour))
-	expect(t, do(h, "DELETE", "/api/mail/gmail/42", ""), 204)
+	testutil.Expect(t, testutil.Do(h, "DELETE", "/api/mail/gmail/42", ""), 204)
 	if gmailTokenCount(t, s) != 1 {
 		t.Fatal("wrong rows deleted")
 	}
 	if _, ok := s.gmailTokens.get(gmailKey{uid, "42"}); ok {
 		t.Fatal("cached access token kept")
 	}
-	expect(t, do(h, "DELETE", "/api/mail/gmail/42", ""), 204)
-	expect(t, do(h, "GET", "/api/mail/gmail/42/inbox", ""), 404)
+	testutil.Expect(t, testutil.Do(h, "DELETE", "/api/mail/gmail/42", ""), 204)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/gmail/42/inbox", ""), 404)
 }
 
 func TestGmailAccountIsolation(t *testing.T) {
@@ -499,18 +502,18 @@ func TestGmailAccountIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	insertGmailToken(t, s, otherUID, "999", "b-mail@example.com", "r")
-	expect(t, do(h, "GET", "/api/mail/gmail/999/inbox", ""), 404)
-	expect(t, do(h, "DELETE", "/api/mail/gmail/999", ""), 204)
-	rec := do(h, "GET", "/api/mail/gmail", "")
-	expect(t, rec, 200)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/gmail/999/inbox", ""), 404)
+	testutil.Expect(t, testutil.Do(h, "DELETE", "/api/mail/gmail/999", ""), 204)
+	rec := testutil.Do(h, "GET", "/api/mail/gmail", "")
+	testutil.Expect(t, rec, 200)
 	if strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Fatal("another account's Gmail listed")
 	}
 	if gmailTokenCount(t, s) != 1 {
 		t.Fatal("another account's Gmail deleted")
 	}
-	rec = do(withSession(s.routes(), other), "GET", "/api/mail/gmail", "")
-	expect(t, rec, 200)
+	rec = testutil.Do(withSession(s.routes(), other), "GET", "/api/mail/gmail", "")
+	testutil.Expect(t, rec, 200)
 	if !strings.Contains(rec.Body.String(), `"999"`) {
 		t.Fatal("owner lost its Gmail")
 	}
@@ -542,7 +545,7 @@ func TestGmailMessageBody(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		writeJSON(w, 200, messages[id])
+		shared.WriteJSON(w, 200, messages[id])
 	}}
 	s, h, uid := gmailTestServer(t, f)
 	insertGmailToken(t, s, uid, "42", "a@example.com", "r1")
@@ -551,8 +554,8 @@ func TestGmailMessageBody(t *testing.T) {
 		"bbb2": {ContentType: "text", Content: long},
 		"ccc3": {ContentType: "text", Content: ""},
 	} {
-		rec := do(h, "GET", "/api/mail/gmail/42/messages/"+id, "")
-		expect(t, rec, http.StatusOK)
+		rec := testutil.Do(h, "GET", "/api/mail/gmail/42/messages/"+id, "")
+		testutil.Expect(t, rec, http.StatusOK)
 		var got MailBody
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
@@ -561,9 +564,9 @@ func TestGmailMessageBody(t *testing.T) {
 			t.Errorf("%s body = %.80q (%s), want %.80q (%s)", id, got.Content, got.ContentType, want.Content, want.ContentType)
 		}
 	}
-	expect(t, do(h, "GET", "/api/mail/gmail/42/messages/a-b", ""), http.StatusBadRequest)
-	expect(t, do(h, "GET", "/api/mail/gmail/777/messages/aaa1", ""), http.StatusNotFound)
-	expect(t, do(h, "GET", "/api/mail/gmail/42/messages/zzz9", ""), http.StatusBadGateway)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/gmail/42/messages/a-b", ""), http.StatusBadRequest)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/gmail/777/messages/aaa1", ""), http.StatusNotFound)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/gmail/42/messages/zzz9", ""), http.StatusBadGateway)
 }
 
 // A gmail.metadata grant lists the inbox but Gmail refuses format=full with a plain "forbidden";
@@ -593,9 +596,9 @@ func TestGmailMessageBodyNeedsReadonlyScope(t *testing.T) {
 			}}
 			s, h, uid := gmailTestServer(t, f)
 			insertGmailToken(t, s, uid, "42", "a@example.com", "r1")
-			expect(t, do(h, "GET", "/api/mail/gmail/42/inbox", ""), http.StatusOK)
-			rec := do(h, "GET", "/api/mail/gmail/42/messages/aaa1", "")
-			expect(t, rec, tc.status)
+			testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/gmail/42/inbox", ""), http.StatusOK)
+			rec := testutil.Do(h, "GET", "/api/mail/gmail/42/messages/aaa1", "")
+			testutil.Expect(t, rec, tc.status)
 			if tc.status == http.StatusForbidden && !strings.Contains(rec.Body.String(), mailBodyNeedsReconnect) {
 				t.Fatalf("body = %q", rec.Body.String())
 			}
@@ -624,10 +627,10 @@ func TestGmailMessageInlineImages(t *testing.T) {
 	f := &fakeGoogle{gmail: func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/users/me/messages/aaa1":
-			writeJSON(w, 200, message)
+			shared.WriteJSON(w, 200, message)
 		case "/users/me/messages/aaa1/attachments/att-1":
 			fetched = append(fetched, "att-1")
-			writeJSON(w, 200, map[string]any{"size": len(png), "data": b64(png)})
+			shared.WriteJSON(w, 200, map[string]any{"size": len(png), "data": b64(png)})
 		default:
 			fetched = append(fetched, r.URL.Path)
 			http.NotFound(w, r)
@@ -635,8 +638,8 @@ func TestGmailMessageInlineImages(t *testing.T) {
 	}}
 	s, h, uid := gmailTestServer(t, f)
 	insertGmailToken(t, s, uid, "42", "a@example.com", "r1")
-	rec := do(h, "GET", "/api/mail/gmail/42/messages/aaa1", "")
-	expect(t, rec, http.StatusOK)
+	rec := testutil.Do(h, "GET", "/api/mail/gmail/42/messages/aaa1", "")
+	testutil.Expect(t, rec, http.StatusOK)
 	var got MailBody
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)

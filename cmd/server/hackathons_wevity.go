@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -98,8 +100,8 @@ func wevityRow(row string, now time.Time) (Hackathon, bool) {
 	if n, err := strconv.Atoi(day[1]); err == nil {
 		days = n
 	}
-	local := now.In(seoul)
-	end := time.Date(local.Year(), local.Month(), local.Day()+days, 0, 0, 0, 0, seoul)
+	local := now.In(shared.Seoul)
+	end := time.Date(local.Year(), local.Month(), local.Day()+days, 0, 0, 0, 0, shared.Seoul)
 
 	tags := []string{}
 	fields := []string{}
@@ -130,7 +132,7 @@ func wevityRow(row string, now time.Time) (Hackathon, bool) {
 		Fields:     contestFields(fields, hackathonTitle.MatchString(title)),
 		Targets:    []string{},
 		Others:     []HackathonAlias{},
-		End:        end.Format(dateLayout),
+		End:        end.Format(shared.DateLayout),
 		PeriodKind: "apply",
 		Places:     []HackathonPlace{},
 	}, true

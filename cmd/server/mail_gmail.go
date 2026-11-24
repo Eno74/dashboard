@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 // Gmail inbox summaries through a read-only Google grant (gmail.readonly). The inbox requests only
@@ -142,7 +144,7 @@ func (c authConfig) gmailRedirectURL() (string, bool) {
 func (s *server) listGmailAccounts(w http.ResponseWriter, r *http.Request, uid int64) {
 	rows, err := s.db.QueryContext(r.Context(), `SELECT google_sub, email FROM gmail_tokens WHERE user_id = ? ORDER BY created_at, google_sub`, uid)
 	if err != nil {
-		internalError(w, "list gmail accounts", err)
+		shared.InternalError(w, "list gmail accounts", err)
 		return
 	}
 	defer rows.Close()
@@ -150,16 +152,16 @@ func (s *server) listGmailAccounts(w http.ResponseWriter, r *http.Request, uid i
 	for rows.Next() {
 		var a GmailAccount
 		if err := rows.Scan(&a.ID, &a.Email); err != nil {
-			internalError(w, "list gmail accounts", err)
+			shared.InternalError(w, "list gmail accounts", err)
 			return
 		}
 		accounts = append(accounts, a)
 	}
 	if err := rows.Err(); err != nil {
-		internalError(w, "list gmail accounts", err)
+		shared.InternalError(w, "list gmail accounts", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, accounts)
+	shared.WriteJSON(w, http.StatusOK, accounts)
 }
 
 func (s *server) connectGmailMail(w http.ResponseWriter, r *http.Request, _ int64) {
@@ -168,7 +170,7 @@ func (s *server) connectGmailMail(w http.ResponseWriter, r *http.Request, _ int6
 		http.Error(w, gmailUnavailable, http.StatusServiceUnavailable)
 		return
 	}
-	u, err := url.Parse(envOr("GOOGLE_AUTH_URL", defaultGoogleAuthURL))
+	u, err := url.Parse(shared.EnvOr("GOOGLE_AUTH_URL", defaultGoogleAuthURL))
 	if err != nil {
 		http.Error(w, gmailUnavailable, http.StatusServiceUnavailable)
 		return
@@ -266,7 +268,7 @@ func (s *server) gmailMailCallback(w http.ResponseWriter, r *http.Request) {
 
 // gmailUserinfo returns the verified Google account id and email behind an access token.
 func gmailUserinfo(ctx context.Context, accessToken string) (string, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, envOr("GOOGLE_USERINFO_URL", defaultGoogleUserinfoURL), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, shared.EnvOr("GOOGLE_USERINFO_URL", defaultGoogleUserinfoURL), nil)
 	if err != nil {
 		return "", "", errGmailUpstream
 	}
@@ -294,7 +296,7 @@ func gmailUserinfo(ctx context.Context, accessToken string) (string, string, err
 func (s *server) gmailTokenRequest(ctx context.Context, form url.Values) (googleTokenResponse, error) {
 	form.Set("client_id", s.auth.clientID)
 	form.Set("client_secret", s.auth.clientSecret)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, envOr("GOOGLE_TOKEN_URL", defaultGoogleTokenURL), strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, shared.EnvOr("GOOGLE_TOKEN_URL", defaultGoogleTokenURL), strings.NewReader(form.Encode()))
 	if err != nil {
 		return googleTokenResponse{}, errGmailUpstream
 	}
@@ -338,7 +340,7 @@ func (s *server) saveGmailToken(ctx context.Context, uid int64, sub, email, refr
 	if others >= gmailAccountLimit {
 		return errGmailAccountsLimit
 	}
-	now := nowMillis()
+	now := shared.NowMillis()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO gmail_tokens (user_id, google_sub, email, refresh_token, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT (user_id, google_sub) DO UPDATE SET email = excluded.email, refresh_token = excluded.refresh_token, updated_at = excluded.updated_at`,
 		uid, sub, email, s.auth.sealGmail(uid, sub, refreshToken), now, now); err != nil {
@@ -412,7 +414,7 @@ func (s *server) gmailMailToken(w http.ResponseWriter, r *http.Request, uid int6
 		return k, "", "", false
 	}
 	if err != nil {
-		internalError(w, "read gmail token", err)
+		shared.InternalError(w, "read gmail token", err)
 		return k, "", "", false
 	}
 	token, err = s.gmailAccessToken(ctx, k, sealed)
@@ -434,7 +436,7 @@ func (s *server) getGmailInbox(w http.ResponseWriter, r *http.Request, uid int64
 		return
 	}
 	ctx := r.Context()
-	base := envOr("GOOGLE_GMAIL_BASE_URL", defaultGmailBaseURL)
+	base := shared.EnvOr("GOOGLE_GMAIL_BASE_URL", defaultGmailBaseURL)
 
 	var label struct {
 		MessagesUnread int `json:"messagesUnread"`
@@ -531,7 +533,7 @@ func (s *server) getGmailMessage(w http.ResponseWriter, r *http.Request, uid int
 	var m struct {
 		Payload gmailPart `json:"payload"`
 	}
-	base := envOr("GOOGLE_GMAIL_BASE_URL", defaultGmailBaseURL) + "/users/me/messages/" + id
+	base := shared.EnvOr("GOOGLE_GMAIL_BASE_URL", defaultGmailBaseURL) + "/users/me/messages/" + id
 	if err := s.gmailGet(r.Context(), k, token, base+"?format=full", maxMailBodyUpstream, &m); err != nil {
 		if errors.Is(err, errGmailScope) || errors.Is(err, errGmailForbidden) {
 			http.Error(w, mailBodyNeedsReconnect, http.StatusForbidden)
@@ -637,7 +639,7 @@ func (s *server) disconnectGmailMail(w http.ResponseWriter, r *http.Request, uid
 		return
 	}
 	if _, err := s.db.ExecContext(r.Context(), `DELETE FROM gmail_tokens WHERE user_id = ? AND google_sub = ?`, k.uid, k.sub); err != nil {
-		internalError(w, "delete gmail token", err)
+		shared.InternalError(w, "delete gmail token", err)
 		return
 	}
 	s.gmailTokens.drop(k)

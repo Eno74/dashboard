@@ -11,6 +11,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"dashboard/internal/shared"
+	"dashboard/internal/testutil"
 )
 
 func calendarSession(t *testing.T, s *server, sub, refresh string) http.Handler {
@@ -31,12 +34,12 @@ func setCalendarEnv(t *testing.T, tokenURL, baseURL string) http.Handler {
 }
 
 func getCalendar(h http.Handler, query string) *httptest.ResponseRecorder {
-	return do(h, http.MethodGet, "/api/calendar/events"+query, "")
+	return testutil.Do(h, http.MethodGet, "/api/calendar/events"+query, "")
 }
 
 func TestCalendarNotConnected(t *testing.T) {
 	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	expect(t, getCalendar(h, ""), http.StatusForbidden)
+	testutil.Expect(t, getCalendar(h, ""), http.StatusForbidden)
 }
 
 func TestCalendarInvalidDays(t *testing.T) {
@@ -212,10 +215,10 @@ func TestCalendarAccountTokensAreIsolated(t *testing.T) {
 		switch r.Form.Get("refresh_token") {
 		case "refresh-a":
 			callsA.Add(1)
-			writeJSON(w, 200, googleTokenResponse{AccessToken: "access-a", ExpiresIn: 3600})
+			shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "access-a", ExpiresIn: 3600})
 		case "refresh-b":
 			callsB.Add(1)
-			writeJSON(w, 200, googleTokenResponse{AccessToken: "access-b", ExpiresIn: 3600})
+			shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "access-b", ExpiresIn: 3600})
 		default:
 			http.Error(w, "wrong account", 400)
 		}
@@ -235,7 +238,7 @@ func TestCalendarAccountTokensAreIsolated(t *testing.T) {
 		id string
 	}{{a, "a"}, {a, "a"}, {b, "b"}} {
 		rec := getCalendar(tc.h, "")
-		expect(t, rec, 200)
+		testutil.Expect(t, rec, 200)
 		if !strings.Contains(rec.Body.String(), `"id":"`+tc.id+`"`) {
 			t.Fatal("calendar account mismatch")
 		}
@@ -267,7 +270,7 @@ func TestCalendarRefreshFailures(t *testing.T) {
 			s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 			h := calendarSession(t, s, "sub-a", "refresh-a")
 			rec := getCalendar(h, "")
-			expect(t, rec, tc.want)
+			testutil.Expect(t, rec, tc.want)
 			if strings.Contains(rec.Body.String(), "private upstream detail") {
 				t.Fatal("upstream detail leaked")
 			}
@@ -288,7 +291,7 @@ func TestCalendarUnreadableTokenDisconnects(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE google_tokens SET refresh_token = ?`, s.auth.seal(999, "refresh-a")); err != nil {
 		t.Fatal(err)
 	}
-	expect(t, getCalendar(h, ""), 403)
+	testutil.Expect(t, getCalendar(h, ""), 403)
 	var count int
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM google_tokens`).Scan(&count); err != nil {
 		t.Fatal(err)
@@ -302,7 +305,7 @@ func TestCalendarUnauthorizedDropsAccessToken(t *testing.T) {
 	var calls atomic.Int32
 	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		writeJSON(w, 200, googleTokenResponse{AccessToken: "access-a", ExpiresIn: 3600})
+		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "access-a", ExpiresIn: 3600})
 	}))
 	defer token.Close()
 	cal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "private upstream detail", 401) }))
@@ -310,7 +313,7 @@ func TestCalendarUnauthorizedDropsAccessToken(t *testing.T) {
 	h := setCalendarEnv(t, token.URL, cal.URL)
 	for range 2 {
 		rec := getCalendar(h, "")
-		expect(t, rec, 502)
+		testutil.Expect(t, rec, 502)
 		if strings.Contains(rec.Body.String(), "private upstream detail") {
 			t.Fatal("upstream detail leaked")
 		}
@@ -367,7 +370,7 @@ func TestCalendarWrites(t *testing.T) {
 	h := setCalendarEnv(t, token.URL, cal.URL)
 
 	rec := doJSON(h, http.MethodPost, "/api/calendar/events", `{"title":"  Study ","start":"2026-11-20T09:00:00+09:00","end":"2026-11-20T10:30:00+09:00","allDay":false,"location":"Lib"}`)
-	expect(t, rec, http.StatusCreated)
+	testutil.Expect(t, rec, http.StatusCreated)
 	if got := strings.TrimSpace(rec.Body.String()); got != `{"id":"new1","title":"Study","start":"2026-11-20T09:00:00+09:00","end":"2026-11-20T10:30:00+09:00","allDay":false,"location":"Lib"}` {
 		t.Fatalf("created = %s", got)
 	}
@@ -378,7 +381,7 @@ func TestCalendarWrites(t *testing.T) {
 
 	// Switching to all-day clears dateTime explicitly; a recurring instance id is kept as is.
 	rec = doJSON(h, http.MethodPatch, "/api/calendar/events/abc_20261120T000000Z", `{"title":"Trip","start":"2026-11-21","end":"2026-11-23","allDay":true,"location":""}`)
-	expect(t, rec, http.StatusOK)
+	testutil.Expect(t, rec, http.StatusOK)
 	if got := strings.TrimSpace(rec.Body.String()); got != `{"id":"new1","title":"Trip","start":"2026-11-21","end":"2026-11-23","allDay":true}` {
 		t.Fatalf("updated = %s", got)
 	}
@@ -388,19 +391,19 @@ func TestCalendarWrites(t *testing.T) {
 	}
 
 	// Moving an untitled event keeps it untitled instead of storing the placeholder.
-	expect(t, doJSON(h, http.MethodPatch, "/api/calendar/events/u1", `{"title":"(제목 없음)","start":"2026-11-21","end":"2026-11-22","allDay":true,"location":""}`), http.StatusOK)
+	testutil.Expect(t, doJSON(h, http.MethodPatch, "/api/calendar/events/u1", `{"title":"(제목 없음)","start":"2026-11-21","end":"2026-11-22","allDay":true,"location":""}`), http.StatusOK)
 	if c := calls[len(calls)-1]; c.body != `{"location":"","start":{"date":"2026-11-21","dateTime":null},"end":{"date":"2026-11-22","dateTime":null}}` {
 		t.Fatalf("untitled move call = %+v", c)
 	}
 
-	expect(t, do(h, http.MethodDelete, "/api/calendar/events/abc", ""), http.StatusNoContent)
+	testutil.Expect(t, testutil.Do(h, http.MethodDelete, "/api/calendar/events/abc", ""), http.StatusNoContent)
 	if c := calls[3]; c.method != http.MethodDelete || c.path != "/calendars/primary/events/abc" {
 		t.Fatalf("delete call = %+v", c)
 	}
 
-	expect(t, do(h, http.MethodDelete, "/api/calendar/events/gone", ""), http.StatusNotFound)
-	expect(t, do(h, http.MethodDelete, "/api/calendar/events/readonly", ""), http.StatusForbidden)
-	expect(t, do(h, http.MethodDelete, "/api/calendar/events/quota", ""), http.StatusBadGateway)
+	testutil.Expect(t, testutil.Do(h, http.MethodDelete, "/api/calendar/events/gone", ""), http.StatusNotFound)
+	testutil.Expect(t, testutil.Do(h, http.MethodDelete, "/api/calendar/events/readonly", ""), http.StatusForbidden)
+	testutil.Expect(t, testutil.Do(h, http.MethodDelete, "/api/calendar/events/quota", ""), http.StatusBadGateway)
 
 	sent := len(calls)
 	for _, bad := range []string{
@@ -412,12 +415,12 @@ func TestCalendarWrites(t *testing.T) {
 		`{"title":"` + strings.Repeat("가", 501) + `","start":"2026-11-21","end":"2026-11-22","allDay":true}`,
 		`not json`,
 	} {
-		expect(t, doJSON(h, http.MethodPost, "/api/calendar/events", bad), http.StatusBadRequest)
+		testutil.Expect(t, doJSON(h, http.MethodPost, "/api/calendar/events", bad), http.StatusBadRequest)
 	}
-	expect(t, doJSON(h, http.MethodPatch, "/api/calendar/events/a.b", `{"title":"X","start":"2026-11-21","end":"2026-11-22","allDay":true}`), http.StatusBadRequest)
+	testutil.Expect(t, doJSON(h, http.MethodPatch, "/api/calendar/events/a.b", `{"title":"X","start":"2026-11-21","end":"2026-11-22","allDay":true}`), http.StatusBadRequest)
 	// A JSON body sent as a form (text/plain) is refused.
-	expect(t, do(h, http.MethodPost, "/api/calendar/events", `{"title":"X","start":"2026-11-21","end":"2026-11-22","allDay":true}`), http.StatusUnsupportedMediaType)
-	expect(t, do(h, http.MethodDelete, "/api/calendar/events/a%2Fb", ""), http.StatusBadRequest)
+	testutil.Expect(t, testutil.Do(h, http.MethodPost, "/api/calendar/events", `{"title":"X","start":"2026-11-21","end":"2026-11-22","allDay":true}`), http.StatusUnsupportedMediaType)
+	testutil.Expect(t, testutil.Do(h, http.MethodDelete, "/api/calendar/events/a%2Fb", ""), http.StatusBadRequest)
 	if len(calls) != sent {
 		t.Fatalf("invalid input reached Google: %+v", calls[sent:])
 	}
@@ -425,8 +428,8 @@ func TestCalendarWrites(t *testing.T) {
 
 func TestCalendarWriteNotConnected(t *testing.T) {
 	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	expect(t, doJSON(h, http.MethodPost, "/api/calendar/events", `{"title":"X","start":"2026-11-21","end":"2026-11-22","allDay":true}`), http.StatusForbidden)
-	expect(t, do(h, http.MethodDelete, "/api/calendar/events/abc", ""), http.StatusForbidden)
+	testutil.Expect(t, doJSON(h, http.MethodPost, "/api/calendar/events", `{"title":"X","start":"2026-11-21","end":"2026-11-22","allDay":true}`), http.StatusForbidden)
+	testutil.Expect(t, testutil.Do(h, http.MethodDelete, "/api/calendar/events/abc", ""), http.StatusForbidden)
 }
 
 func doJSON(h http.Handler, method, target, body string) *httptest.ResponseRecorder {

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"dashboard/internal/shared"
 )
 
 const (
@@ -270,5 +272,5 @@ func unstopTime(s string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return t.In(seoul).Format(time.RFC3339), true
+	return t.In(shared.Seoul).Format(time.RFC3339), true
 }

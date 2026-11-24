@@ -7,20 +7,24 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"dashboard/internal/shared"
+	"dashboard/internal/store"
+	"dashboard/internal/testutil"
 )
 
 func TestSessionRenewalStopsAtMaxAge(t *testing.T) {
 	s, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	token := signInForTest(t, s, "sub-b", "b@example.com")
 	hash := sha256.Sum256([]byte(token))
-	now := nowMillis()
+	now := shared.NowMillis()
 	day := (24 * time.Hour).Milliseconds()
 	// Created 89 days ago, 1 day left: renewal may only reach the 90-day cap.
 	if _, err := s.db.Exec(`UPDATE sessions SET created_at = ?, expires_at = ? WHERE token_hash = ?`, now-89*day, now+day, hash[:]); err != nil {
 		t.Fatal(err)
 	}
 	b := withSession(s.routes(), token)
-	expect(t, do(b, "GET", "/api/auth/me", ""), 200)
+	testutil.Expect(t, testutil.Do(b, "GET", "/api/auth/me", ""), 200)
 	var expires int64
 	if err := s.db.QueryRow(`SELECT expires_at FROM sessions WHERE token_hash = ?`, hash[:]).Scan(&expires); err != nil {
 		t.Fatal(err)
@@ -32,20 +36,20 @@ func TestSessionRenewalStopsAtMaxAge(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE sessions SET expires_at = ? WHERE token_hash = ?`, now-1, hash[:]); err != nil {
 		t.Fatal(err)
 	}
-	expect(t, do(b, "GET", "/api/auth/me", ""), 401)
-	expect(t, do(h, "GET", "/api/auth/me", ""), 200)
+	testutil.Expect(t, testutil.Do(b, "GET", "/api/auth/me", ""), 401)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/auth/me", ""), 200)
 }
 
 func TestLogoutAllEndsOnlyThisAccountsSessions(t *testing.T) {
 	s, a := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	a2 := withSession(s.routes(), signInForTest(t, s, "sub-a", "a@example.com"))
 	b := withSession(s.routes(), signInForTest(t, s, "sub-b", "b@example.com"))
-	rec := do(a, "POST", "/api/auth/logout-all", "")
-	expect(t, rec, 204)
+	rec := testutil.Do(a, "POST", "/api/auth/logout-all", "")
+	testutil.Expect(t, rec, 204)
 	assertAuthCookie(t, responseCookie(t, rec, sessionCookieName), -1)
-	expect(t, do(a, "GET", "/api/auth/me", ""), 401)
-	expect(t, do(a2, "GET", "/api/auth/me", ""), 401)
-	expect(t, do(b, "GET", "/api/auth/me", ""), 200)
+	testutil.Expect(t, testutil.Do(a, "GET", "/api/auth/me", ""), 401)
+	testutil.Expect(t, testutil.Do(a2, "GET", "/api/auth/me", ""), 401)
+	testutil.Expect(t, testutil.Do(b, "GET", "/api/auth/me", ""), 200)
 }
 
 func TestSessionCreatedColumnMigratesInPlace(t *testing.T) {
@@ -64,7 +68,7 @@ func TestSessionCreatedColumnMigratesInPlace(t *testing.T) {
 
 func TestBackupKeepsNewestFive(t *testing.T) {
 	s, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	expect(t, do(h, "POST", "/api/todos", `{"title":"kept"}`), 201)
+	testutil.Expect(t, testutil.Do(h, "POST", "/api/todos", `{"title":"kept"}`), 201)
 	dir := filepath.Join(t.TempDir(), "backups")
 	day := time.Date(2026, 11, 1, 3, 0, 0, 0, time.UTC)
 	for i := range 7 {
@@ -88,7 +92,7 @@ func TestBackupKeepsNewestFive(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Fatalf("backups = %v", names)
 	}
-	copyDB, err := openDB(filepath.Join(dir, want[4]))
+	copyDB, err := store.Open(filepath.Join(dir, want[4]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +113,7 @@ func TestURLOverridesRequireHTTPS(t *testing.T) {
 		"ftp://override.test":       "https://default.test",
 	} {
 		t.Setenv("TEST_BASE_URL", value)
-		if got := envOr("TEST_BASE_URL", "https://default.test"); got != want {
+		if got := shared.EnvOr("TEST_BASE_URL", "https://default.test"); got != want {
 			t.Errorf("%q -> %q, want %q", value, got, want)
 		}
 	}
