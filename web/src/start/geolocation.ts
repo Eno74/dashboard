@@ -5,7 +5,7 @@
 // (about 1 km) before it leaves this module. Nothing is logged and no raw
 // coordinates or browser error text reach the caller; failures become fixed,
 // user-readable messages.
-import type { GeoLocation } from './model.ts';
+import type { GeoLocation } from '../lib/model.ts';
 
 export const CURRENT_LOCATION_NAME = '현재 위치';
 

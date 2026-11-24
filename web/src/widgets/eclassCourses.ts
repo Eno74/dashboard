@@ -2,9 +2,9 @@
 // timetable, or are entered by hand, and a course opens in a new tab of the user's own browser,
 // which already holds the eclass login. This module never sees a password or cookie; only course
 // ids are stored and sent.
-import { isSemester } from './api.ts';
-import { isRecord } from './guards.ts';
-import type { TimetableEntry, TimetableSettings } from './model.ts';
+import { isSemester } from '../lib/api.ts';
+import { isRecord } from '../lib/guards.ts';
+import type { TimetableEntry, TimetableSettings } from '../lib/model.ts';
 
 /** Regular eclass course ids, e.g. A2026310982911001. */
 const COURSE_ID = /^A\d+$/;

@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { type Cached, caches, settings, updateSettings } from '../lib/cache.ts';
-import { CURRENT_LOCATION_NAME, requestCurrentLocation } from '../lib/geolocation.ts';
-import { fetchPlaceName } from '../lib/placeName.ts';
+import { CURRENT_LOCATION_NAME, requestCurrentLocation } from './geolocation.ts';
+import { fetchPlaceName } from './placeName.ts';
 import type { GeoLocation, Weather } from '../lib/model.ts';
 import { useCached, useStore } from '../lib/useCached.ts';
 import { weatherKind } from './weatherCodes.ts';

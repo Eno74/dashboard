@@ -11,8 +11,8 @@
 //
 // By default the mail's own backgrounds are removed so it sits on the dashboard's dark surface,
 // and text too dark to read there is lightened; `original` shows it as sent, on white.
-import { MAIL_IMAGE_PATH } from './api.ts';
-import type { MailBody } from './model.ts';
+import { MAIL_IMAGE_PATH } from '../lib/api.ts';
+import type { MailBody } from '../lib/model.ts';
 
 // Elements that embed, fetch or navigate by themselves; SVG animate/set could rewrite a link's href.
 const DROPPED = 'script, iframe, frame, frameset, object, embed, applet, portal, link, meta, base, template, animate, set';

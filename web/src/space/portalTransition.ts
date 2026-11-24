@@ -1,5 +1,5 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import { pageHash, START_HASH } from './route.ts';
+import { pageHash, START_HASH } from '../lib/route.ts';
 import { warpIn, warpOut } from './skyWarp.ts';
 
 interface SearchBounds {

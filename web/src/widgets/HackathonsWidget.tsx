@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { caches, contestsSeenAt, settings } from '../lib/cache.ts';
 import { countryName, filterHackathons, HACKATHON_SOURCE_NAMES, hackathonDeadlineLabel, isNewContest, markOf } from '../lib/hackathons.ts';
 import type { ContestMark, Hackathon } from '../lib/model.ts';
-import { diveIntoWidget } from '../lib/portalTransition.ts';
+import { diveIntoWidget } from '../space/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { HACKATHONS_HASH } from '../lib/route.ts';
 import { useCached, useStore } from '../lib/useCached.ts';

@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { putTimetable } from '../lib/api.ts';
-import { parseTimetableHtml } from '../lib/fors/importTimetable.ts';
+import { parseTimetableHtml } from './fors/importTimetable.ts';
 import type { Timetable } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { errorMessage, SaveMessage, type SaveState } from './SaveStatus.tsx';

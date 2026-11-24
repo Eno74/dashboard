@@ -37,7 +37,7 @@ node .omp/skills/firefox-profile/analyze.mjs "<profile.json.gz>" --from 10.4 --t
 | JS 함수·React(`performWorkOnRoot` 등) 큼 | 스크립트 | 애니메이션 중 렌더·데이터 처리 미루기 |
 | Renderer `RenderThread::UpdateAndRender` 큼, 페이지 메인은 작음 | GPU 합성 부담 | 큰 반투명·블러 층 수 줄이기 |
 
-- `element.animate()`(Web Animations API)는 CSS 마커로 나오지 않는다. 그 구간은 CPU 표와 핫 함수로 판단한다. 이 저장소의 포털 전환은 `web/src/lib/portalTransition.ts`의 `element.animate()`다.
+- `element.animate()`(Web Animations API)는 CSS 마커로 나오지 않는다. 그 구간은 CPU 표와 핫 함수로 판단한다. 이 저장소의 포털 전환은 `web/src/space/portalTransition.ts`의 `element.animate()`다.
 - `transform`·`opacity`만 바꾸는 애니메이션은 컴포지터에서 돈다. 다른 속성이 섞이면 메인 스레드로 떨어진다.
 
 ## 보고

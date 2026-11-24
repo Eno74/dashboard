@@ -6,14 +6,14 @@
   pointer-events: none;
   /* Shown until the sky is drawn, and where WebGL is unavailable. */
   background: #03050b;
-  /* The sky is drawn once (lib/spaceSky.ts); camera movement only transforms its layer. */
+  /* The sky is drawn once (space/spaceSky.ts); camera movement only transforms its layer. */
   will-change: transform;
   transform-origin: var(--portal-x, 50%) var(--portal-y, 50%);
   transform: scale(1.04) rotate(0deg);
   transition: transform var(--sky-ms, 950ms) var(--sky-ease, cubic-bezier(.7, 0, .2, 1.08));
 }
 /* Drawn for the deepest zoom (SKY_DEPTH), so every camera depth samples it at or below one texel per pixel.
-   Transparent between the stars; the nebula (lib/spaceSky.ts) shows through. */
+   Transparent between the stars; the nebula (space/spaceSky.ts) shows through. */
 .app-space-stars,
 .app-space-nebula {
   position: absolute;
@@ -77,7 +77,7 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive::before { opacity:
 body:has(.dashboard.portal-diving) .app-space-deep .app-space-far { transform: scale(.841); }
 body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { transform: scale(.905); }
 
-/* Entry and return effects (lib/skyWarp.ts): canvases that live only while they play, above the dimming. */
+/* Entry and return effects (space/skyWarp.ts): canvases that live only while they play, above the dimming. */
 .app-space-warp {
   position: absolute;
   inset: 0;

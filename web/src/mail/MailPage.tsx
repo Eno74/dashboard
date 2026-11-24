@@ -14,7 +14,7 @@ import {
   MAIL_PROVIDER_NAMES, MAIL_WEBMAIL_URLS, type MailAccountDraft, mailAccountsStoreFor, NAVER_IMAP_HOST, removeMailAccount,
   sortedRecentMail, syncGmailAccounts, updateMailPassword,
 } from '../lib/mailAccounts.ts';
-import { fillMailFrame, mailFrameShell } from '../lib/mailHtml.ts';
+import { fillMailFrame, mailFrameShell } from './mailHtml.ts';
 import type { MailAccount, MailBody, MailBox, MailMessage, MailProvider } from '../lib/model.ts';
 import { BREAKPOINTS } from '../lib/layout.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
@@ -367,7 +367,7 @@ function MailHtml({ body }: { body: MailBody }) {
 }
 
 /**
- * An HTML body in a sandboxed frame without scripts, forms or top navigation (see lib/mailHtml.ts).
+ * An HTML body in a sandboxed frame without scripts, forms or top navigation (see mailHtml.ts).
  * allow-same-origin only lets this page fill and measure the frame; links open as new, unsandboxed tabs.
  */
 function MailHtmlFrame({ body, original }: { body: MailBody; original: boolean }) {
