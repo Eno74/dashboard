@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { routeOf, stocksHash, stocksViewOf } from './route.ts';
 
 type Store = { subscribe: (listener: () => void) => () => void; snapshot: () => string };
 let store: Store | null = null;
@@ -58,4 +59,15 @@ it('stays on the page when the browser goes forward again during the exit', asyn
   route.go('#/stocks');
   await route.finish();
   expect(route.shown()).toBe('stocks');
+});
+
+it('keeps the stocks sub-pages on the stocks view and reads each one back', () => {
+  for (const [tab, symbol] of [['home', null], ['stock', null], ['stock', 'BRK.B'], ['holdings', null], ['trades', null], ['schedule', null]] as const) {
+    const hash = stocksHash(tab, symbol);
+    expect(routeOf(hash)).toBe('stocks');
+    expect(stocksViewOf(hash)).toEqual({ tab, symbol });
+  }
+  expect(stocksHash('home')).toBe('#/stocks');
+  expect(stocksViewOf('#/stocks/unknown')).toEqual({ tab: 'home', symbol: null });
+  expect(routeOf('#/stocksx')).toBe('start');
 });

@@ -2,7 +2,7 @@
 // Moving, resizing, removing a card or adding a planned placeholder is an edit
 // to this file only. README '배치와 위젯 자리' explains each step, and #/layout
 // previews every page from this file.
-import { DASHBOARD_HASH, HACKATHONS_HASH, MAIL_HASH, STOCKS_HASH } from './route.ts';
+import { DASHBOARD_HASH, HACKATHONS_HASH, MAIL_HASH, STOCKS_HASH, stocksHash } from './route.ts';
 
 /** A feature that is not built yet: a dashed card with its name, a short note and its issue. */
 export interface PlannedSlot {
@@ -122,7 +122,7 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
   },
   stocksDetail: {
     title: '주식 · 종목',
-    hash: STOCKS_HASH,
+    hash: stocksHash('stock'),
     columns: [
       { span: 12, slots: [{ card: 'weather', order: 2 }] },
       {
@@ -150,9 +150,9 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
       },
     ],
   },
-  stocksHoldings: { title: '주식 · 보유', hash: STOCKS_HASH, columns: [{ span: 12, slots: ['holdings'] }] },
-  stocksTrades: { title: '주식 · 매매 기록', hash: STOCKS_HASH, columns: [{ span: 12, slots: ['trades'] }] },
-  stocksSchedule: { title: '주식 · 일정', hash: STOCKS_HASH, columns: [{ span: 12, slots: ['schedule'] }] },
+  stocksHoldings: { title: '주식 · 보유', hash: stocksHash('holdings'), columns: [{ span: 12, slots: ['holdings'] }] },
+  stocksTrades: { title: '주식 · 매매 기록', hash: stocksHash('trades'), columns: [{ span: 12, slots: ['trades'] }] },
+  stocksSchedule: { title: '주식 · 일정', hash: stocksHash('schedule'), columns: [{ span: 12, slots: ['schedule'] }] },
   hackathons: {
     title: '공모전',
     hash: HACKATHONS_HASH,
