@@ -60,6 +60,8 @@ export const SEARCH_RETURN_MS = 600;
 export const SEARCH_DIP_MS = 950;
 export const SEARCH_ARRIVE_MS = 560;
 export const SEARCH_SETTLE_MS = 950;
+/** Share of SEARCH_ARRIVE_MS after which the cards start: the search is nearly in its final place by then. */
+export const CARDS_AT_SEARCH_ARRIVAL = 0.85;
 /** Peak opacity of the return's reversed streaks. */
 export const RETURN_STREAK_OPACITY = 0.3;
 

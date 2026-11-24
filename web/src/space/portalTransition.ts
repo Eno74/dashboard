@@ -1,6 +1,7 @@
 import { useLayoutEffect, type RefObject } from 'react';
 import { pageHash, START_HASH } from '../lib/route.ts';
 import {
+  CARDS_AT_SEARCH_ARRIVAL,
   ENTRY_EASE,
   ENTRY_MS,
   LAND_AT,
@@ -146,9 +147,9 @@ export function dipSearch(search: HTMLElement): void {
 }
 
 /**
- * Brings the dashboard in as the camera lands: the search flies from its start-screen place to the top, and
- * the widgets come out of the depth along the camera's axis, nearest the vanishing point first. Animates inner
- * frames, never the transforms owned by react-grid-layout.
+ * Brings the dashboard in: the search flies from its start-screen place to the top, and once it has nearly
+ * arrived (CARDS_AT_SEARCH_ARRIVAL) the widgets come out of the depth along the camera's axis, nearest the
+ * vanishing point first. Animates inner frames, never the transforms owned by react-grid-layout.
  */
 export function useWidgetEntrance(container: RefObject<HTMLDivElement | null>, mounted: boolean): void {
   useLayoutEffect(() => {
@@ -161,6 +162,9 @@ export function useWidgetEntrance(container: RefObject<HTMLDivElement | null>, m
     root?.classList.add('portal-widgets');
     const frames = Array.from(container.current?.querySelectorAll<HTMLElement>('.widget-frame') ?? []);
     const search = root?.closest('.dashboard')?.querySelector<HTMLElement>('.search');
+    // Cards start once the search has nearly reached its place: on the search's own clock when it flies.
+    let cardsDelay = land;
+    let cardsStart: CSSNumberish | null = null;
     const destination = search?.getBoundingClientRect();
     if (search && destination) {
       // The rest of the start search's dip at its place on the start screen, then the flight to the top; dated
@@ -179,15 +183,19 @@ export function useWidgetEntrance(container: RefObject<HTMLDivElement | null>, m
       ], { duration: total });
       if (dip?.startTime != null) flight.startTime = dip.startTime;
       animations.push(flight);
+      cardsDelay = SEARCH_DIP_MS + CARDS_AT_SEARCH_ARRIVAL * SEARCH_ARRIVE_MS;
+      cardsStart = flight.startTime;
     }
     const distance = (frame: HTMLElement) => { const c = centerOf(frame); return Math.hypot(c.x - origin.x, c.y - origin.y); };
     const farthest = Math.max(1, ...frames.map(distance));
     for (const frame of frames) {
       // Opacity shares the motion's easing, so a card fades in with its approach (the exit plays it backwards).
-      animations.push(frame.animate([
+      const card = frame.animate([
         { transform: inFront(frame, origin, WIDGET_START_SCALE), opacity: 0 },
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      ], { duration: WIDGET_MS, delay: land + (distance(frame) / farthest) * WIDGET_SPREAD_MS, easing: WIDGET_EASING, fill: 'backwards' }));
+      ], { duration: WIDGET_MS, delay: cardsDelay + (distance(frame) / farthest) * WIDGET_SPREAD_MS, easing: WIDGET_EASING, fill: 'backwards' });
+      if (cardsStart !== null) card.startTime = cardsStart;
+      animations.push(card);
     }
     // A cleaned-up run (StrictMode re-runs this effect) must not remove the class the
     // next run added: its cancelled animations settle at once, and the widgets were
