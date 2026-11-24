@@ -1,0 +1,60 @@
+/**
+ * Intensity of the start ↔ dashboard camera move, in one place: change a value here to tune the entry. The
+ * sky depths reach the CSS camera rules (styles/shared.css) through the custom properties `applyEntryTuning`
+ * sets on the page root, so no value is repeated in CSS.
+ */
+
+/** Entry camera move. The cards land at LAND_AT × ENTRY_MS + WIDGET_SPREAD_MS + WIDGET_MS (≈ 0.88 s here). */
+export const ENTRY_MS = 760;
+/** Camera ease of the entry: accelerates, then brakes into the landing. */
+export const ENTRY_EASE = 'cubic-bezier(.6, 0, .2, 1)';
+/** Start screen's exit; the route changes after it, so the effects play over the dashboard. */
+export const START_EXIT_MS = 220;
+/** Share of ENTRY_MS at which the camera lands and the cards start to arrive. */
+export const LAND_AT = 0.62;
+
+/** Sky depth on the dashboard (the start screen sits at 1.04): how far the camera pushes in. */
+export const DASHBOARD_DEPTH = 1.24;
+/** The nebula's depth on the dashboard; below DASHBOARD_DEPTH, so it lags behind the stars (parallax). */
+export const NEBULA_DASHBOARD_DEPTH = 1.1;
+
+/** Bright stars (peak light at least this) that get a streak: higher means fewer streaks. */
+export const STREAK_MIN_LIGHT = 0.55;
+/** Streak length as a share of the star's distance from the vanishing point. */
+export const STREAK_LENGTH = 0.24;
+/** Peak opacity of the streak layer. */
+export const STREAK_OPACITY = 0.5;
+/** Streak line width multiplier (1 = 1.1 / 1.6 / 2.4 CSS px by brightness). */
+export const STREAK_WIDTH = 0.6;
+/** How long the streaks are on screen, centred on the camera's fastest moment. */
+export const STREAK_MS = 400;
+/** How far the star dots fade while the streaks show (1 = not at all). */
+export const STAR_DOTS_DIM = 0.8;
+
+/** Peak opacity of the galactic core's bloom at landing. */
+export const BLOOM_OPACITY = 0.3;
+/** Peak opacity of the exposure lift around the vanishing point at landing. */
+export const FLARE_OPACITY = 0.08;
+/** Bloom and lift fade-out. */
+export const BLOOM_MS = 420;
+
+/** Cards' start size, deep along the camera's axis (1 = no travel). */
+export const WIDGET_START_SCALE = 0.8;
+/** One card's flight, both directions. */
+export const WIDGET_MS = 360;
+/** Nearest card first, the farthest this much later (the return mirrors it). */
+export const WIDGET_SPREAD_MS = 50;
+
+/** Return: the cards recede, the search heads back, then the camera pulls back for RETURN_MS. */
+export const RETURN_MS = 420;
+/** The search's trip back to its start-screen place, begun while the cards recede. */
+export const SEARCH_RETURN_MS = 280;
+/** Peak opacity of the return's reversed streaks. */
+export const RETURN_STREAK_OPACITY = 0.3;
+
+/** Hands the CSS its values; called once before the first render. */
+export function applyEntryTuning(root: HTMLElement): void {
+  root.style.setProperty('--dashboard-depth', String(DASHBOARD_DEPTH));
+  root.style.setProperty('--nebula-dashboard-depth', String(NEBULA_DASHBOARD_DEPTH));
+  root.style.setProperty('--start-exit-ms', `${START_EXIT_MS}ms`);
+}

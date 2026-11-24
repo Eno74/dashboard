@@ -1,5 +1,16 @@
 import { useLayoutEffect, type RefObject } from 'react';
 import { pageHash, START_HASH } from '../lib/route.ts';
+import {
+  ENTRY_EASE,
+  ENTRY_MS,
+  LAND_AT,
+  RETURN_MS,
+  SEARCH_RETURN_MS,
+  START_EXIT_MS,
+  WIDGET_MS,
+  WIDGET_SPREAD_MS,
+  WIDGET_START_SCALE,
+} from './entryTuning.ts';
 import { warpIn, warpOut } from './skyWarp.ts';
 
 interface SearchBounds {
@@ -11,37 +22,12 @@ interface SearchBounds {
 
 let portal: (SearchBounds & { at: number }) | null = null;
 let returning: SearchBounds | null = null;
-/**
- * Entry: the camera's straight push toward the vanishing point, with the warp riding on it (skyWarp.ts). It
- * accelerates for half the move and brakes hard: 10% at 300 ms, fastest at 460 ms, 95% at 760 ms.
- */
-const ENTRY_MS = 1050;
-const ENTRY_EASE = 'cubic-bezier(.7, 0, .15, 1)';
-/**
- * The start screen's exit (`follow-receding-search` in shared.css runs as long). The route changes after it,
- * so the warp plays over the dashboard, which waits empty until the camera lands.
- */
-const START_EXIT_MS = 320;
-/** Share of ENTRY_MS at which the camera lands: the widgets arrive and the flash plays. */
-const LAND_AT = 0.74;
-/** Return: the camera pulls back over the start screen, shorter than the entry. */
-const RETURN_MS = 600;
-const RETURN_EASE = 'cubic-bezier(.3, 0, .2, 1)';
 /** How much larger than its resting size the search is while the camera pulls back. */
 const SEARCH_ENLARGE = 1.18;
-/** The search's trip back to its start-screen place, begun while the widgets recede. */
-const SEARCH_RETURN_MS = 360;
-/** One widget's flight between the depth and its place, both directions. */
-const WIDGET_MS = 480;
-/** Widgets nearest the vanishing point move first; the farthest this much later (the return mirrors it). */
-const WIDGET_SPREAD_MS = 100;
+/** Return camera ease: starts at once and settles. */
+const RETURN_EASE = 'cubic-bezier(.3, 0, .2, 1)';
 /** Ease-out only, both ways (easeOutCubic): a sharper curve seemed to start halfway. */
 const WIDGET_EASING = 'cubic-bezier(.33, 1, .68, 1)';
-/**
- * Size the dashboard starts at, deep along the camera's axis. Every card is projected through the same
- * vanishing point, so the dashboard arrives as one scaled copy of itself and cards never cross mid-flight.
- */
-const WIDGET_START_SCALE = .55;
 /** Dashboard half of the page dive transition; with LAND_MS the whole trip takes 0.8 s (1 s at 1.25x speed). */
 const DIVE_MS = 400;
 const DIVE_SCALE = 1.8;
