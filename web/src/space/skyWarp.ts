@@ -11,26 +11,35 @@ import { shownSky } from './useSpaceSky.ts';
 /** Overlay canvases hold at most about this many pixels: they show blurred, moving light, never detail. */
 const OVERLAY_PIXELS = 1920 * 1080;
 /** Stars dimmer than this are left out of the effects: they cost most of the drawing and add little. */
-const MIN_LIGHT = 0.4;
+const MIN_LIGHT = 0.25;
 /** Streak length as a share of the star's distance from the vanishing point. */
-const STRETCH = 0.28;
+const STRETCH = 0.5;
 /** Streak segments from tail to head; each one is brighter and wider than the last. */
-const TAPER = [0.1, 0.25, 0.55, 1];
+const TAPER = [0.06, 0.2, 0.5, 1];
 /** Brightness levels a streak falls into (by the star's peak light): its opacity and width in CSS pixels. */
 const LEVELS = [
-  { below: 0.8, alpha: 0.45, width: 1.2 },
-  { below: Number.POSITIVE_INFINITY, alpha: 0.85, width: 1.8 },
+  { below: 0.5, alpha: 0.35, width: 1.1 },
+  { below: 0.9, alpha: 0.7, width: 1.6 },
+  { below: Number.POSITIVE_INFINITY, alpha: 1, width: 2.4 },
 ];
 /** Lateral colour shift of the landing's fringe at the screen edge, as a share of the distance from the centre. */
-const FRINGE = 0.0045;
-/** The core's bloom: a disc this many pixels across, warm white fading out. */
-const BLOOM_PIXELS = 256;
+const FRINGE = 0.009;
+/** Soft discs (bloom, flare) are drawn this many pixels across and stretched by the compositor. */
+const GLOW_PIXELS = 256;
+/** The galactic core's bloom: warm white fading out. */
 const BLOOM_GRADIENT = [
-  [0, '#ffeedd'],
-  [0.12, '#ffd6b0a8'],
-  [0.32, '#f0b48a50'],
-  [0.62, '#c8906a1a'],
+  [0, '#fff6ea'],
+  [0.1, '#ffe2c0e0'],
+  [0.3, '#f6bc8c78'],
+  [0.6, '#d0946c24'],
   [1, '#c8906a00'],
+] as const;
+/** The landing's exposure: a warm lift around the vanishing point, fading toward the edges. */
+const FLARE_GRADIENT = [
+  [0, '#fff3e4'],
+  [0.25, '#ffd9b880'],
+  [0.6, '#b08cff1c'],
+  [1, '#8070ff00'],
 ] as const;
 
 type Point = { x: number; y: number };
@@ -44,6 +53,14 @@ interface Scene {
   height: number;
   /** CSS pixels per sky unit (skyUnit). */
   unit: number;
+}
+
+/** One animation of `play`: a layer it drew (removed afterwards) or a sky layer it only animates (`keep`). */
+interface Shot {
+  layer: HTMLCanvasElement | null;
+  keyframes: Keyframe[];
+  options: KeyframeAnimationOptions;
+  keep?: boolean;
 }
 
 /** The effects' stars for one sky box, kept until the box or the sky changes. */
@@ -89,7 +106,8 @@ const rgba = ([r, g, b]: Rgb, alpha: number) =>
  * colour, brightness and segment, so the whole layer takes a few dozen strokes.
  */
 function streaks(scene: Scene, stretch: number): HTMLCanvasElement | null {
-  const { canvas, context } = layer(scene, 1);
+  // Motion-blurred light: a lower resolution keeps the one-off raster cheap on a slow GPU.
+  const { canvas, context } = layer(scene, 0.6);
   if (!context) return null;
   context.globalCompositeOperation = 'lighter';
   const { origin } = scene;
@@ -107,7 +125,7 @@ function streaks(scene: Scene, stretch: number): HTMLCanvasElement | null {
       }
       for (const [i, { alpha, path }] of segments.entries()) {
         context.strokeStyle = rgba([r, g, b], level.alpha * alpha);
-        context.lineWidth = level.width * (0.55 + (0.45 * (i + 1)) / TAPER.length);
+        context.lineWidth = level.width * (0.5 + (0.5 * (i + 1)) / TAPER.length);
         context.stroke(path);
       }
     }
@@ -133,11 +151,11 @@ function fringe(scene: Scene): HTMLCanvasElement | null {
     for (const star of scene.stars) {
       const dx = star.x - origin.x;
       const dy = star.y - origin.y;
-      const t = Math.min(1, Math.max(0, (Math.hypot(dx, dy) / reach - 0.3) / 0.7));
-      const strength = Math.min(1, star.light) * t * t * (3 - 2 * t);
+      const t = Math.min(1, Math.max(0, (Math.hypot(dx, dy) / reach - 0.25) / 0.6));
+      const strength = Math.min(1, star.light * 1.5) * t * t * (3 - 2 * t);
       const path = levels.find((level) => strength <= level.alpha)?.path;
       if (strength < 0.1 || !path) continue;
-      const radius = Math.max(1.2, star.sigma * 2.2);
+      const radius = Math.max(1.4, star.sigma * 2.6);
       const x = origin.x + dx * shift;
       const y = origin.y + dy * shift;
       path.moveTo(x + radius, y);
@@ -151,21 +169,30 @@ function fringe(scene: Scene): HTMLCanvasElement | null {
   return canvas;
 }
 
-/** A soft disc of light the compositor stretches over the galactic core, along the band, on the nebula's layer. */
-function bloom(scene: Scene): HTMLCanvasElement | null {
-  const far = scene.sky.querySelector('.app-space-far');
+/**
+ * A small canvas holding one soft disc (a radial gradient centred at `cx`,`cy` of `width`×`height` pixels), for
+ * the compositor to stretch: a canvas is shown as a texture, never rasterized again at its displayed size.
+ */
+function glow(width: number, height: number, cx: number, cy: number, radius: number, stops: readonly (readonly [number, string])[]) {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
-  if (!far || !context) return null;
-  // Small: a canvas is shown as a texture, never rasterized again at its displayed size.
-  canvas.width = BLOOM_PIXELS;
-  canvas.height = BLOOM_PIXELS;
-  const middle = BLOOM_PIXELS / 2;
-  const gradient = context.createRadialGradient(middle, middle, 0, middle, middle, middle);
-  for (const [stop, colour] of BLOOM_GRADIENT) gradient.addColorStop(stop, colour);
+  if (!context) return null;
+  canvas.width = width;
+  canvas.height = height;
+  const gradient = context.createRadialGradient(cx, cy, 0, cx, cy, radius);
+  for (const [stop, colour] of stops) gradient.addColorStop(stop, colour);
   context.fillStyle = gradient;
-  context.fillRect(0, 0, BLOOM_PIXELS, BLOOM_PIXELS);
-  const width = 0.65 * Math.max(scene.width, scene.height);
+  context.fillRect(0, 0, width, height);
+  return canvas;
+}
+
+/** Light over the galactic core, stretched along the band, on the nebula's layer so it stays on the core. */
+function bloom(scene: Scene): HTMLCanvasElement | null {
+  const far = scene.sky.querySelector('.app-space-far');
+  const middle = GLOW_PIXELS / 2;
+  const canvas = far && glow(GLOW_PIXELS, GLOW_PIXELS, middle, middle, middle, BLOOM_GRADIENT);
+  if (!far || !canvas) return null;
+  const width = 0.9 * Math.max(scene.width, scene.height);
   const height = 0.5 * width;
   canvas.className = 'app-space-bloom';
   Object.assign(canvas.style, {
@@ -178,27 +205,38 @@ function bloom(scene: Scene): HTMLCanvasElement | null {
   return canvas;
 }
 
+/** The landing's exposure lift around the vanishing point, over the whole sky. */
+function flare({ sky, width, height, origin }: Scene): HTMLCanvasElement | null {
+  const across = GLOW_PIXELS / width;
+  const canvas = glow(GLOW_PIXELS, Math.round(height * across), origin.x * across, origin.y * across, 0.6 * Math.hypot(width, height) * across, FLARE_GRADIENT);
+  if (!canvas) return null;
+  canvas.className = 'app-space-warp';
+  sky.append(canvas);
+  return canvas;
+}
+
 /**
  * Builds the effect layers once the frame that starts the camera move is out (drawing them in the same task
  * would hold that frame back), dates their animations back to now so they keep step with the camera, and
- * removes each layer when its animation ends. A detached canvas keeps its pixels until it is garbage-collected,
- * so each one is emptied first.
+ * removes each drawn layer when its animation ends. A detached canvas keeps its pixels until it is
+ * garbage-collected, so each one is emptied first.
  */
-function play(build: (scene: Scene) => [HTMLCanvasElement | null, Keyframe[], KeyframeAnimationOptions][]): void {
+function play(build: (scene: Scene) => Shot[]): void {
   if (!shownSky()) return;
   const start = document.timeline.currentTime;
   requestAnimationFrame(() =>
     setTimeout(() => {
       const at = scene();
       if (!at) return;
-      for (const [canvas, keyframes, options] of build(at)) {
-        if (!canvas) continue;
-        const animation = canvas.animate(keyframes, options);
+      for (const { layer, keyframes, options, keep } of build(at)) {
+        if (!layer) continue;
+        const animation = layer.animate(keyframes, options);
         animation.startTime = start;
+        if (keep) continue;
         const discard = () => {
-          canvas.width = 0;
-          canvas.height = 0;
-          canvas.remove();
+          layer.width = 0;
+          layer.height = 0;
+          layer.remove();
         };
         void animation.finished.then(discard, discard);
       }
@@ -207,58 +245,82 @@ function play(build: (scene: Scene) => [HTMLCanvasElement | null, Keyframe[], Ke
 }
 
 /**
- * Entry, for a camera move of `ms` toward the vanishing point: the stars streak outward while the camera is
- * fastest, then, as it lands, the galactic core blooms once and a slight chromatic fringe at the edges settles.
- * Timings are shares of `ms`, following the camera's ease (`--sky-ease`): fastest at about 47%, landed by 75%.
- * Each layer is on screen only while it shows: every full-screen layer is a full-screen blend per frame.
+ * Entry, for a straight camera push of `ms` toward the vanishing point (ENTRY_EASE in portalTransition.ts:
+ * 10% at 29%, fastest at 44%, 95% at 72%). The stars stretch into long streaks that race outward faster and
+ * faster while the dots themselves dim, then, as the camera lands, the stars snap back with a warm exposure
+ * lift, a bloom from the galactic core and a chromatic fringe at the edges that settles.
  */
 export function warpIn(ms: number): void {
   const land = 0.72 * ms;
   const turn = `rotate(${GALACTIC_CORE.angle}deg)`;
   play((at) => [
-    [
-      streaks(at, -STRETCH),
-      [
-        { opacity: 0, transform: 'scale(.94)' },
-        { opacity: 0.35, transform: 'scale(.99)', offset: 0.25 },
+    {
+      layer: streaks(at, -STRETCH),
+      keyframes: [
+        { opacity: 0, transform: 'scale(.8)' },
+        { opacity: 0.6, transform: 'scale(.88)', offset: 0.22 },
         { opacity: 1, transform: 'scale(1.1)', offset: 0.46 },
-        { opacity: 0.3, transform: 'scale(1.2)', offset: 0.72 },
-        { opacity: 0, transform: 'scale(1.25)' },
+        { opacity: 0.85, transform: 'scale(1.45)', offset: 0.72 },
+        { opacity: 0.3, transform: 'scale(1.65)', offset: 0.89 },
+        { opacity: 0, transform: 'scale(1.75)' },
       ],
-      { duration: 0.56 * ms, delay: 0.22 * ms },
-    ],
-    [
-      fringe(at),
-      [
-        { opacity: 0, transform: 'scale(1.004)' },
-        { opacity: 0.6, transform: 'scale(1.003)', offset: 0.12 },
+      options: { duration: 0.8 * ms, delay: 0.06 * ms },
+    },
+    {
+      // The dots give way to their streaks and are back for the landing.
+      layer: at.sky.querySelector<HTMLCanvasElement>('.app-space-stars'),
+      keyframes: [
+        { opacity: 1 },
+        { opacity: 1, offset: 0.18 },
+        { opacity: 0.3, offset: 0.42 },
+        { opacity: 0.3, offset: 0.66 },
+        { opacity: 1, offset: 0.76 },
+        { opacity: 1 },
+      ],
+      options: { duration: ms },
+      keep: true,
+    },
+    {
+      layer: flare(at),
+      keyframes: [
+        { opacity: 0, easing: 'cubic-bezier(.3, 0, .6, 1)' },
+        { opacity: 0.26, offset: 0.14, easing: 'cubic-bezier(.2, .7, .3, 1)' },
+        { opacity: 0 },
+      ],
+      options: { duration: 0.45 * ms, delay: land },
+    },
+    {
+      layer: fringe(at),
+      keyframes: [
+        { opacity: 0, transform: 'scale(1.006)' },
+        { opacity: 0.9, transform: 'scale(1.004)', offset: 0.12 },
         { opacity: 0, transform: 'scale(1)' },
       ],
-      { duration: 0.36 * ms, delay: 0.74 * ms, easing: 'cubic-bezier(.25, .7, .35, 1)' },
-    ],
-    [
-      bloom(at),
-      [
-        { opacity: 0, transform: `${turn} scale(.6)`, easing: 'cubic-bezier(.3, 0, .4, 1)' },
-        { opacity: 0.9, transform: `${turn} scale(.85)`, offset: 0.2, easing: 'cubic-bezier(.2, .6, .35, 1)' },
-        { opacity: 0, transform: `${turn} scale(1.15)` },
+      options: { duration: 0.4 * ms, delay: land, easing: 'cubic-bezier(.25, .7, .35, 1)' },
+    },
+    {
+      layer: bloom(at),
+      keyframes: [
+        { opacity: 0, transform: `${turn} scale(.55)`, easing: 'cubic-bezier(.3, 0, .4, 1)' },
+        { opacity: 1, transform: `${turn} scale(.85)`, offset: 0.2, easing: 'cubic-bezier(.2, .6, .35, 1)' },
+        { opacity: 0, transform: `${turn} scale(1.2)` },
       ],
-      { duration: 0.5 * ms, delay: land },
-    ],
+      options: { duration: 0.6 * ms, delay: land },
+    },
   ]);
 }
 
 /** Return, for a camera move of `ms` back out: softer streaks trailing outward as the stars fall back in. */
 export function warpOut(ms: number): void {
   play((at) => [
-    [
-      streaks(at, STRETCH),
-      [
-        { opacity: 0, transform: 'scale(1.1)' },
-        { opacity: 0.45, transform: 'scale(1)', offset: 0.46 },
-        { opacity: 0, transform: 'scale(.9)' },
+    {
+      layer: streaks(at, STRETCH),
+      keyframes: [
+        { opacity: 0, transform: 'scale(1.2)' },
+        { opacity: 0.55, transform: 'scale(1)', offset: 0.4 },
+        { opacity: 0, transform: 'scale(.85)' },
       ],
-      { duration: 0.56 * ms, delay: 0.22 * ms },
-    ],
+      options: { duration: 0.8 * ms, delay: 0.05 * ms },
+    },
   ]);
 }

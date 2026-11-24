@@ -6,10 +6,12 @@
   pointer-events: none;
   /* Shown until the sky is drawn, and where WebGL is unavailable. */
   background: #03050b;
-  /* The sky is drawn once (space/spaceSky.ts); camera movement only transforms its layer. */
+  /* The sky is drawn once (space/spaceSky.ts); camera movement only transforms its layer. It only scales, a
+     straight push toward the vanishing point that the radial warp streaks (space/skyWarp.ts) match. Every
+     depth is at least 1, so the layers cover the screen around any vanishing point. */
   will-change: transform;
   transform-origin: var(--portal-x, 50%) var(--portal-y, 50%);
-  transform: scale(1.04) rotate(0deg);
+  transform: scale(1.04);
   transition: transform var(--sky-ms, 950ms) var(--sky-ease, cubic-bezier(.7, 0, .2, 1.08));
 }
 /* Drawn for the deepest zoom (SKY_DEPTH), so every camera depth samples it at or below one texel per pixel.
@@ -24,8 +26,7 @@
   object-fit: cover;
 }
 /* The nebula is further away than the stars: inside the camera it scales back to its own, slower depth
-   (1.04 → 1.14 → 1.25 where the stars go 1.04 → 1.26 → 1.487), on the camera's clock. Its canvas reaches
-   NEBULA_MARGIN past each edge (App.tsx) so the slower, rotated layer keeps the corners covered. */
+   (1.04 → 1.10 → 1.20 where the stars go 1.04 → 1.34 → 1.487), on the camera's clock. */
 .app-space-far {
   position: absolute;
   inset: 0;
@@ -54,28 +55,27 @@
 }
 .app-space-deep,
 body:has(.start .search-expansion) .app-space {
-  /* -5deg needs about 1.16x to keep the corners covered on a 16:9 screen; 1.26 leaves room for an off-center origin. */
-  transform: scale(1.26) rotate(-5deg);
+  transform: scale(1.34);
 }
 .app-space-deep::before,
 body:has(.start .search-expansion) .app-space::before {
   opacity: .5;
 }
-/* One level deeper for a page dived into from a widget: 1.18x the dashboard sky, half its brightness again (50% → 25%). */
+/* One level deeper for a page dived into from a widget: 1.11x the dashboard sky, half its brightness again (50% → 25%). */
 /* Its pace (`--sky-ms`, `--sky-ease`) is set by paceSky in portalTransition.ts for each trip. */
 .app-space-deep.app-space-dive,
-body:has(.dashboard.portal-diving) .app-space-deep { transform: scale(1.487) rotate(-5deg); }
+body:has(.dashboard.portal-diving) .app-space-deep { transform: scale(1.487); }
 .app-space-deep.app-space-dive::before,
 body:has(.dashboard.portal-diving) .app-space-deep::before { opacity: .75; }
 /* Leaving that page pulls the sky back to the dashboard depth with its cards, from the first frame. */
-body:has(.page.portal-leaving) .app-space-deep.app-space-dive { transform: scale(1.26) rotate(-5deg); }
+body:has(.page.portal-leaving) .app-space-deep.app-space-dive { transform: scale(1.34); }
 body:has(.page.portal-leaving) .app-space-deep.app-space-dive::before { opacity: .5; }
 /* :where keeps the start-screen selector below the dive rules' specificity; the two never match together. */
 :where(body:has(.start .search-expansion)) .app-space-far,
-.app-space-deep .app-space-far { transform: scale(.905); }
+.app-space-deep .app-space-far { transform: scale(.821); }
 .app-space-deep.app-space-dive .app-space-far,
-body:has(.dashboard.portal-diving) .app-space-deep .app-space-far { transform: scale(.841); }
-body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { transform: scale(.905); }
+body:has(.dashboard.portal-diving) .app-space-deep .app-space-far { transform: scale(.807); }
+body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { transform: scale(.821); }
 
 /* Entry and return effects (space/skyWarp.ts): canvases that live only while they play, above the dimming. */
 .app-space-warp {
@@ -88,7 +88,8 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { t
   will-change: transform, opacity;
   transform-origin: var(--portal-x, 50%) var(--portal-y, 50%);
 }
-/* Light from the galactic core as the camera lands; on the nebula's layer, so it moves with the core. */
+/* Light from the galactic core as the camera lands; on the nebula's layer, so it moves with the core. Above
+   the nebula's canvas, below the stars and the dimming. */
 .app-space-bloom {
   position: absolute;
   opacity: 0;
@@ -231,11 +232,13 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { t
   pointer-events: all;
   background: transparent;
 }
+/* The start screen hands over after START_EXIT_MS (portalTransition.ts): its search dips once and the route
+   changes when this animation ends, so the warp plays over the dashboard. */
 .start:has(.search-expansion) .search {
   pointer-events: none;
   position: relative;
   z-index: 101;
-  animation: follow-receding-search .95s cubic-bezier(.55, 0, .25, 1) both;
+  animation: follow-receding-search .32s cubic-bezier(.55, 0, .25, 1) both;
 }
 .start:has(.search-expansion) .start-weather,
 .start:has(.search-expansion) .links { pointer-events: none; }
@@ -243,7 +246,7 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { t
 .portal-widgets { pointer-events: none; }
 @keyframes follow-receding-search {
   0% { transform: scale(1); }
-  28% { transform: scale(.68); }
+  45% { transform: scale(.94); }
   100% { transform: scale(1); }
 }
 

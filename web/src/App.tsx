@@ -3,7 +3,6 @@ import { Dashboard } from './dashboard/Dashboard.tsx';
 import { HackathonsPage } from './hackathons/HackathonsPage.tsx';
 import { LayoutPage } from './layout/LayoutPage.tsx';
 import { type Route, useRoute } from './lib/route.ts';
-import { NEBULA_MARGIN } from './space/spaceSky.ts';
 import { useSpaceSky } from './space/useSpaceSky.ts';
 import { MailPage } from './mail/MailPage.tsx';
 import { StartScreen } from './start/StartScreen.tsx';
@@ -50,11 +49,7 @@ export default function App() {
         aria-hidden="true"
       >
         <div className="app-space-far">
-          <canvas
-            ref={nebula}
-            className="app-space-nebula"
-            style={{ inset: `${-100 * NEBULA_MARGIN}%`, width: `${100 + 200 * NEBULA_MARGIN}%`, height: `${100 + 200 * NEBULA_MARGIN}%` }}
-          />
+          <canvas ref={nebula} className="app-space-nebula" />
         </div>
         <canvas ref={stars} className="app-space-stars" />
       </div>

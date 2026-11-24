@@ -5,12 +5,6 @@ const MAX_PIXELS = 4096 * 4096;
 const MAX_SIDE = 8192;
 /** The nebula is low-frequency; it is drawn at this fraction of the star layer's resolution and filtered up. */
 const NEBULA_DIVISOR = 4;
-/**
- * The nebula lies behind the stars and zooms less with the camera (`.app-space-far` in styles/shared.css), so
- * it is drawn this fraction of the viewport beyond each edge: its slower, rotated layer still covers the screen
- * at every depth, for any aspect ratio and vanishing point.
- */
-export const NEBULA_MARGIN = 0.125;
 /** Star density away from the band, relative to its peak (the nebula pass's alpha). */
 const MIN_DENSITY = 0.3;
 /**
@@ -44,12 +38,6 @@ export function skySize(cssWidth: number, cssHeight: number, dpr: number, limit:
     height: Math.max(1, Math.min(side, Math.round(cssHeight * scale))),
     scale,
   };
-}
-
-/** Nebula layer size for a star layer of `stars`: a quarter of its resolution, over the viewport and the margin. */
-export function nebulaSize(stars: { width: number; height: number }): { width: number; height: number } {
-  const extent = (1 + 2 * NEBULA_MARGIN) / NEBULA_DIVISOR;
-  return { width: Math.ceil(stars.width * extent), height: Math.ceil(stars.height * extent) };
 }
 
 /**
@@ -135,11 +123,10 @@ float fbm(vec2 p) {
   return value;
 }
 
-// Sky coordinates: centred, y down, scaled like a 3:2 picture covering the screen. A pass with a margin covers
-// that fraction of the screen beyond each edge.
+// Sky coordinates: centred, y down, scaled like a 3:2 picture covering the screen.
 float skyScale() { return max(skyPixels.x, 1.5 * skyPixels.y); }
-vec2 skyPoint(float margin) {
-  vec2 px = (gl_FragCoord.xy / passPixels * (1.0 + 2.0 * margin) - margin) * skyPixels;
+vec2 skyPoint() {
+  vec2 px = gl_FragCoord.xy / passPixels * skyPixels;
   return vec2(px.x - 0.5 * skyPixels.x, 0.5 * skyPixels.y - px.y) / skyScale();
 }
 `;
@@ -149,7 +136,7 @@ vec2 skyPoint(float margin) {
 // quarter-resolution layer up, and dark gradients would band without it.
 const NEBULA = `${COMMON}
 void main() {
-  vec2 p = skyPoint(${float(NEBULA_MARGIN)});
+  vec2 p = skyPoint();
   vec2 dir = vec2(0.84, 0.543);
   vec2 q = p - vec2(0.05, -0.04);
   float along = dot(q, dir);
@@ -217,9 +204,8 @@ vec3 stars(vec2 p, float cells, float chance, float size, float gain, float halo
 }
 
 void main() {
-  float margin = ${float(NEBULA_MARGIN)};
-  float density = texture2D(nebula, (gl_FragCoord.xy / passPixels + margin) / (1.0 + 2.0 * margin)).a;
-  vec2 p = skyPoint(0.0);
+  float density = texture2D(nebula, gl_FragCoord.xy / passPixels).a;
+  vec2 p = skyPoint();
   vec3 light = vec3(0.0);
   light += stars(p, 400.0, 0.9, 0.0002, 0.6, 0.0, 1.0, density * density);
   light += stars(p, 330.0, 0.45, 0.00028, 0.55, 0.0, 2.0, 0.35 + 0.65 * density);
@@ -366,7 +352,7 @@ export interface SkyRequest {
 }
 
 export interface SkyDrawn {
-  /** Opaque background, nebulaSize(size), covering the viewport and NEBULA_MARGIN around it. */
+  /** Opaque background, a quarter of the star layer's resolution, covering the viewport. */
   nebula: ImageBitmap;
   /** Premultiplied stars over transparency, covering the viewport. */
   stars: ImageBitmap;
@@ -419,7 +405,7 @@ export async function drawSky({ width: cssWidth, height: cssHeight, dpr }: SkyRe
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
-    const far = nebulaSize(size);
+    const far = { width: Math.ceil(size.width / NEBULA_DIVISOR), height: Math.ceil(size.height / NEBULA_DIVISOR) };
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, far.width, far.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
