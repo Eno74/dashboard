@@ -543,10 +543,13 @@ export interface GradePoint {
 }
 
 /**
- * Newest stored grade of one tracked symbol. `score` (0..1, 1 best) is the rank of the factor mean;
+ * Newest grade of one symbol. `score` (0..1, 1 best) is the rank of the factor mean;
  * `rank` (1 best) and `count` are among the peers, or `count` own past days for basis `history`.
  * `nextUp` is the score that reaches the next grade, `fallBelow` the score under which this one
  * drops (null at the ends). `direction` compares with `monthAgo`, the grade 30 days earlier.
+ * `preview`: computed on request for a symbol the account does not track, against its tracked ones
+ * (counted in `count` with it): newest day only, no hysteresis (`fallBelow` is the band's lower bound),
+ * no `monthAgo` and no history.
  */
 export interface StockGrade {
   symbol: string;
@@ -561,6 +564,13 @@ export interface StockGrade {
   monthAgo: GradePoint | null;
   direction: 'up' | 'down' | 'same' | null;
   factors: GradeFactor[];
+  preview: boolean;
+}
+
+/** One symbol's grade; null when it has none (too few candles). */
+export interface StockGradeOne {
+  symbol: string;
+  grade: StockGrade | null;
 }
 
 /** Newest grades of the account's tracked symbols, best first. */

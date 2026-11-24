@@ -40,6 +40,8 @@ type server struct {
 	msTokens  accessTokens
 
 	gmailTokens gmailTokens
+
+	gradePreviews gradePreviews // GET /api/stocks/grades/symbol for untracked symbols
 }
 
 // openDB opens the SQLite file at path and applies the embedded schema.
@@ -295,6 +297,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/stocks/consensus", s.stocksAuthed(s.getStockConsensus))
 	mux.HandleFunc("GET /api/stocks/grades", s.stocksAuthed(s.getStockGrades))
 	mux.HandleFunc("GET /api/stocks/grades/history", s.stocksAuthed(s.getStockGradeHistory))
+	mux.HandleFunc("GET /api/stocks/grades/symbol", s.stocksAuthed(s.getStockGrade))
 	mux.HandleFunc("GET /api/stocks/grades/backtest", s.stocksAuthed(s.getStockGradeBacktest))
 	mux.HandleFunc("GET /api/stocks/fundamentals", s.stocksAuthed(s.getStockFundamentals))
 	mux.HandleFunc("GET /api/stocks/flows", s.stocksAuthed(s.getStockFlows))
