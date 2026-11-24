@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"dashboard/internal/hackathons"
 	"dashboard/internal/stocks"
 	"dashboard/internal/store"
 	"dashboard/internal/testutil"
@@ -22,7 +23,7 @@ func newTestServer(t *testing.T, path string) (*server, http.Handler) {
 		t.Fatalf("open db: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	s := &server{db: db, auth: testAuthConfig(), stocks: stocks.New(db)}
+	s := &server{db: db, auth: testAuthConfig(), stocks: stocks.New(db), hackathons: hackathons.New(db)}
 	return s, withSession(s.routes(), signInForTest(t, s, "sub-a", "a@example.com"))
 }
 

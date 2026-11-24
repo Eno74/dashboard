@@ -1,4 +1,4 @@
-package main
+package hackathons
 
 import (
 	"database/sql"
@@ -35,7 +35,7 @@ type ContestMark struct {
 	End       *string `json:"end"`
 }
 
-func (s *server) listContestMarks(w http.ResponseWriter, r *http.Request, uid int64) {
+func (s *Server) listContestMarks(w http.ResponseWriter, r *http.Request, uid int64) {
 	rows, err := s.db.QueryContext(r.Context(),
 		`SELECT contest_id, status, updated_at, title, url, end_at FROM contest_marks WHERE user_id = ? ORDER BY updated_at DESC, contest_id`, uid)
 	if err != nil {
@@ -66,7 +66,7 @@ func (s *server) listContestMarks(w http.ResponseWriter, r *http.Request, uid in
 
 // putContestMark sets or (status null or omitted) clears one mark. Title, url and end are the
 // contest as shown; an empty or missing one keeps what an earlier save stored.
-func (s *server) putContestMark(w http.ResponseWriter, r *http.Request, uid int64) {
+func (s *Server) putContestMark(w http.ResponseWriter, r *http.Request, uid int64) {
 	var in struct {
 		ID     string  `json:"id"`
 		Status *string `json:"status"`

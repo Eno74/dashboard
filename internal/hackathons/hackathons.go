@@ -1,4 +1,4 @@
-package main
+package hackathons
 
 import (
 	"bytes"
@@ -259,7 +259,7 @@ func (src *hackathonSource) get(ctx context.Context, now time.Time) (items []Hac
 // Upstream base URLs: each source's *_BASE_URL. Freshly fetched lists are recorded in
 // contest_seen after every upstream request is done (the single DB connection is never held
 // during upstream requests), and AddedAt/PreviousEnd come from that table.
-func (s *server) getHackathons(w http.ResponseWriter, r *http.Request, _ int64) {
+func (s *Server) getHackathons(w http.ResponseWriter, r *http.Request, _ int64) {
 	now := hackathonNow()
 	type result struct {
 		items   []Hackathon

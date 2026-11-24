@@ -1,4 +1,4 @@
-package main
+package hackathons
 
 import (
 	"encoding/json"
@@ -34,7 +34,7 @@ func markIDs(marks []ContestMark) map[string]string {
 
 func TestContestMarks(t *testing.T) {
 	s, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	other := withSession(s.routes(), signInForTest(t, s, "sub-b", "b@example.com"))
+	other := testutil.AsUser(s.routes(), testutil.AddUser(t, s.db, "sub-b", "b@example.com"))
 
 	if got := contestMarkList(t, h); len(got) != 0 {
 		t.Fatalf("initial = %v", got)

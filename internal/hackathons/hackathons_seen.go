@@ -1,4 +1,4 @@
-package main
+package hackathons
 
 import (
 	"context"
@@ -54,7 +54,7 @@ type contestSeen struct {
 
 // recordContests stores a fresh list of one source: first sight (0 when the source was not
 // tracked yet) and end changes. Rows unseen for 60 days are dropped.
-func (s *server) recordContests(ctx context.Context, source string, items []Hackathon, now time.Time) error {
+func (s *Server) recordContests(ctx context.Context, source string, items []Hackathon, now time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -92,7 +92,7 @@ func (s *server) recordContests(ctx context.Context, source string, items []Hack
 
 // contestsSeen returns every tracked contest by id; previousEnd is set only for an end
 // changed within the last 14 days.
-func (s *server) contestsSeen(ctx context.Context, now time.Time) (map[string]contestSeen, error) {
+func (s *Server) contestsSeen(ctx context.Context, now time.Time) (map[string]contestSeen, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT contest_id, first_seen, prev_end_at, end_changed_at FROM contest_seen`)
 	if err != nil {
 		return nil, err

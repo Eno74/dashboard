@@ -1,4 +1,4 @@
-package main
+package hackathons
 
 import (
 	"context"
