@@ -822,10 +822,15 @@ func (s *server) updateUserGrades(ctx context.Context, uid int64, now time.Time)
 		graded[sym] = true
 	}
 	if inUniverse {
-		// Universe stocks move the ranks too: one gaining a first consensus or fundamentals snapshot
-		// rebuilds the account's rows, like a tracked symbol gaining one.
+		// Universe stocks move the ranks too: one gaining its first candles (collected after the grades
+		// ran, as on the first run with a universe) or a first consensus or fundamentals snapshot
+		// rebuilds the account's rows, like a tracked symbol gaining a source.
 		for _, se := range universe {
-			sources[se.symbol] = se.sources()
+			src := se.sources()
+			if len(se.days) > 0 {
+				src = append([]string{"candles"}, src...)
+			}
+			sources[se.symbol] = src
 			if len(stored) > 0 {
 				graded[se.symbol] = true
 			}

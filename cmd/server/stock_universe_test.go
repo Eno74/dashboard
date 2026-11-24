@@ -96,9 +96,32 @@ func TestGradesAmongUniverse(t *testing.T) {
 	if f := gradeFactorByID(t, top, "flow"); f.Status != "accumulating" || f.Basis != nil || *f.WaitFor != "history" {
 		t.Fatalf("flow %+v", f)
 	}
-	// The US stock has no US universe here: against its own past, as before.
+	// The US stock has no US universe candles yet: against its own past, as before.
 	if us := grades["AAPL"]; us.Basis != "history" || us.Rank != nil {
 		t.Fatalf("AAPL %+v", us)
+	}
+	// The US universe's candles arrive after the grades ran (the first collection does KR, grades, then
+	// US): the account is rebuilt and AAPL is ranked among them.
+	var us []string
+	for k := range 10 {
+		sym := fmt.Sprintf("U%d", k)
+		us = append(us, sym)
+	}
+	s.universe["US"] = us
+	if _, rebuilt, _ := s.updateUserGrades(ctx, 1, now); rebuilt {
+		t.Fatal("rebuilt for universe stocks without any data")
+	}
+	for k, sym := range us {
+		insertCandles(t, s, sym, trendCandles(dates, 0.0002*float64(k-5), float64(k)))
+	}
+	if _, rebuilt, err := s.updateUserGrades(ctx, 1, now); err != nil || !rebuilt {
+		t.Fatalf("universe candles: rebuilt %v, %v", rebuilt, err)
+	}
+	getStocksJSON(t, h, "/api/stocks/grades", &list)
+	for _, g := range list.Grades {
+		if g.Symbol == "AAPL" && (g.Basis != "universe" || g.Count != 11) {
+			t.Fatalf("AAPL after the US universe %+v", g)
+		}
 	}
 
 	// The last universe stock gains its first fundamentals snapshot: its quality now moves the ranks,
