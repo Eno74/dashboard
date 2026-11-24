@@ -1,4 +1,4 @@
-package main
+package mail
 
 import (
 	"crypto/sha256"
@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
+	"dashboard/internal/oauth"
 	"dashboard/internal/shared"
 	"dashboard/internal/testutil"
 )
@@ -46,21 +46,21 @@ func (f *fakeGoogle) token(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad token request", 400)
 			return
 		}
-		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "g-access", ExpiresIn: 3600, RefreshToken: "g-refresh", Scope: f.codeScope})
+		shared.WriteJSON(w, 200, oauth.TokenResponse{AccessToken: "g-access", ExpiresIn: 3600, RefreshToken: "g-refresh", Scope: f.codeScope})
 	case "refresh_token":
 		f.refreshes.Add(1)
 		if f.refresh != nil {
 			f.refresh(w, r)
 			return
 		}
-		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "t", ExpiresIn: 3600})
+		shared.WriteJSON(w, 200, oauth.TokenResponse{AccessToken: "t", ExpiresIn: 3600})
 	default:
 		http.Error(w, "bad token request", 400)
 	}
 }
 
 // gmailTestServer returns a server wired to f and a handler signed in as sub-a (uid).
-func gmailTestServer(t *testing.T, f *fakeGoogle) (*server, http.Handler, int64) {
+func gmailTestServer(t *testing.T, f *fakeGoogle) (*Server, http.Handler, int64) {
 	t.Helper()
 	if f.codeScope == "" {
 		f.codeScope = "openid email " + gmailReadonlyScope
@@ -99,14 +99,14 @@ func gmailTestServer(t *testing.T, f *fakeGoogle) (*server, http.Handler, int64)
 	return s, h, uid
 }
 
-func insertGmailToken(t *testing.T, s *server, uid int64, sub, email, refresh string) {
+func insertGmailToken(t *testing.T, s *Server, uid int64, sub, email, refresh string) {
 	t.Helper()
 	if err := s.saveGmailToken(t.Context(), uid, sub, email, refresh); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func gmailTokenCount(t *testing.T, s *server) int {
+func gmailTokenCount(t *testing.T, s *Server) int {
 	t.Helper()
 	var n int
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM gmail_tokens`).Scan(&n); err != nil {
@@ -116,14 +116,14 @@ func gmailTokenCount(t *testing.T, s *server) int {
 }
 
 // storedGmailToken returns the email and decrypted refresh token of one row.
-func storedGmailToken(t *testing.T, s *server, uid int64, sub string) (string, string) {
+func storedGmailToken(t *testing.T, s *Server, uid int64, sub string) (string, string) {
 	t.Helper()
 	var email string
 	var sealed []byte
 	if err := s.db.QueryRow(`SELECT email, refresh_token FROM gmail_tokens WHERE user_id = ? AND google_sub = ?`, uid, sub).Scan(&email, &sealed); err != nil {
 		t.Fatal(err)
 	}
-	plain, err := s.auth.openGmail(uid, sub, sealed)
+	plain, err := s.tokens.OpenGmail(uid, sub, sealed)
 	if err != nil {
 		t.Fatal("stored token not readable with AAD gmail_tokens:<uid>:<sub>")
 	}
@@ -138,7 +138,7 @@ func beginGmailConnect(t *testing.T, h http.Handler) (*http.Cookie, url.Values) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return responseCookie(t, rec, gmailOAuthCookieName), u.Query()
+	return testutil.ResponseCookie(t, rec, gmailOAuthCookieName), u.Query()
 }
 
 func gmailCallback(h http.Handler, cookie *http.Cookie, query url.Values) *httptest.ResponseRecorder {
@@ -178,8 +178,8 @@ func TestGmailConnectPKCEAndCookie(t *testing.T) {
 		t.Fatalf("authorize URL = %s", u.Redacted())
 	}
 	q := u.Query()
-	cookie := responseCookie(t, rec, gmailOAuthCookieName)
-	assertAuthCookie(t, cookie, int(oauthTTL.Seconds()))
+	cookie := testutil.ResponseCookie(t, rec, gmailOAuthCookieName)
+	testutil.AssertAuthCookie(t, cookie, 600)
 	state, verifier, ok := strings.Cut(cookie.Value, ".")
 	if !ok || q.Get("state") != state {
 		t.Fatal("state not bound to cookie")
@@ -204,9 +204,6 @@ func TestGmailConnectPKCEAndCookie(t *testing.T) {
 func TestGmailCallbackStoresOtherGoogleAccount(t *testing.T) {
 	f := &fakeGoogle{}
 	s, h, uid := gmailTestServer(t, f)
-	if s.auth.allowedEmails["school@example.edu"] {
-		t.Fatal("test account must not be allow-listed")
-	}
 	assertGmailResult(t, connectGmail(t, h), "ok")
 	if f.exchanges.Load() != 1 {
 		t.Fatal("code not exchanged once")
@@ -215,7 +212,7 @@ func TestGmailCallbackStoresOtherGoogleAccount(t *testing.T) {
 	if email != "school@example.edu" || refresh != "g-refresh" {
 		t.Fatal("wrong Gmail grant stored")
 	}
-	if token, ok := s.gmailTokens.get(gmailKey{uid, "1234567890"}); !ok || token != "g-access" {
+	if token, ok := s.gmailTokens.Get(gmailKey{uid, "1234567890"}); !ok || token != "g-access" {
 		t.Fatal("access token not cached")
 	}
 	var users, googleTokens int
@@ -251,7 +248,7 @@ func TestGmailCallbackFailures(t *testing.T) {
 
 func TestGmailCallbackRejectsBadGrants(t *testing.T) {
 	for name, f := range map[string]*fakeGoogle{
-		"missing gmail scope": {codeScope: "openid email " + calendarScope},
+		"missing gmail scope": {codeScope: "openid email https://www.googleapis.com/auth/calendar.events"},
 		// The old metadata-only scope is no longer enough for a new connection.
 		"metadata scope only": {codeScope: "openid email https://www.googleapis.com/auth/gmail.metadata"},
 		"unverified email":    {},
@@ -473,7 +470,7 @@ func TestGmailInboxUnauthorizedDropsCachedToken(t *testing.T) {
 	s, h, uid := gmailTestServer(t, f)
 	insertGmailToken(t, s, uid, "42", "a@example.com", "r1")
 	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/gmail/42/inbox", ""), http.StatusBadGateway)
-	if _, ok := s.gmailTokens.get(gmailKey{uid, "42"}); ok {
+	if _, ok := s.gmailTokens.Get(gmailKey{uid, "42"}); ok {
 		t.Fatal("rejected access token kept")
 	}
 }
@@ -482,12 +479,12 @@ func TestGmailDisconnect(t *testing.T) {
 	s, h, uid := gmailTestServer(t, &fakeGoogle{})
 	insertGmailToken(t, s, uid, "42", "a@example.com", "r1")
 	insertGmailToken(t, s, uid, "43", "b@example.com", "r2")
-	s.gmailTokens.put(gmailKey{uid, "42"}, "cached", time.Now().Add(time.Hour))
+	s.gmailTokens.Put(gmailKey{uid, "42"}, "cached", 3600)
 	testutil.Expect(t, testutil.Do(h, "DELETE", "/api/mail/gmail/42", ""), 204)
 	if gmailTokenCount(t, s) != 1 {
 		t.Fatal("wrong rows deleted")
 	}
-	if _, ok := s.gmailTokens.get(gmailKey{uid, "42"}); ok {
+	if _, ok := s.gmailTokens.Get(gmailKey{uid, "42"}); ok {
 		t.Fatal("cached access token kept")
 	}
 	testutil.Expect(t, testutil.Do(h, "DELETE", "/api/mail/gmail/42", ""), 204)
@@ -496,11 +493,7 @@ func TestGmailDisconnect(t *testing.T) {
 
 func TestGmailAccountIsolation(t *testing.T) {
 	s, h, _ := gmailTestServer(t, &fakeGoogle{})
-	other := signInForTest(t, s, "sub-b", "b@example.com")
-	var otherUID int64
-	if err := s.db.QueryRow(`SELECT id FROM users WHERE google_sub = 'sub-b'`).Scan(&otherUID); err != nil {
-		t.Fatal(err)
-	}
+	otherUID := testutil.AddUser(t, s.db, "sub-b", "b@example.com")
 	insertGmailToken(t, s, otherUID, "999", "b-mail@example.com", "r")
 	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/gmail/999/inbox", ""), 404)
 	testutil.Expect(t, testutil.Do(h, "DELETE", "/api/mail/gmail/999", ""), 204)
@@ -512,7 +505,7 @@ func TestGmailAccountIsolation(t *testing.T) {
 	if gmailTokenCount(t, s) != 1 {
 		t.Fatal("another account's Gmail deleted")
 	}
-	rec = testutil.Do(withSession(s.routes(), other), "GET", "/api/mail/gmail", "")
+	rec = testutil.Do(testutil.AsUser(s.routes(), otherUID), "GET", "/api/mail/gmail", "")
 	testutil.Expect(t, rec, 200)
 	if !strings.Contains(rec.Body.String(), `"999"`) {
 		t.Fatal("owner lost its Gmail")

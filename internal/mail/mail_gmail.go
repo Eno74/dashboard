@@ -1,10 +1,7 @@
-package main
+package mail
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -23,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"dashboard/internal/oauth"
 	"dashboard/internal/shared"
 )
 
@@ -81,59 +79,9 @@ type gmailKey struct {
 	sub string
 }
 
-// gmailTokens keeps each connected Gmail's access token in memory only.
-type gmailTokens struct {
-	mu    sync.Mutex
-	byKey map[gmailKey]accessToken
-}
-
-func (c *gmailTokens) get(k gmailKey) (string, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	token := c.byKey[k]
-	return token.value, token.value != "" && time.Now().Before(token.expires)
-}
-
-func (c *gmailTokens) put(k gmailKey, value string, expires time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.byKey == nil {
-		c.byKey = make(map[gmailKey]accessToken)
-	}
-	c.byKey[k] = accessToken{value, expires}
-}
-
-func (c *gmailTokens) drop(k gmailKey) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.byKey, k)
-}
-
-func gmailAAD(uid int64, sub string) []byte {
-	return []byte("gmail_tokens:" + strconv.FormatInt(uid, 10) + ":" + sub)
-}
-
-// sealGmail encrypts a Gmail refresh token as nonce || ciphertext, like authConfig.seal.
-func (c authConfig) sealGmail(uid int64, sub, plain string) []byte {
-	nonce := make([]byte, c.tokenKey.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		panic("secure random source unavailable")
-	}
-	return c.tokenKey.Seal(nonce, nonce, []byte(plain), gmailAAD(uid, sub))
-}
-
-func (c authConfig) openGmail(uid int64, sub string, sealed []byte) (string, error) {
-	n := c.tokenKey.NonceSize()
-	if len(sealed) < n {
-		return "", errors.New("invalid token ciphertext")
-	}
-	plain, err := c.tokenKey.Open(nil, sealed[:n], sealed[n:], gmailAAD(uid, sub))
-	return string(plain), err
-}
-
 // gmailRedirectURL is the login redirect URL's origin with the Gmail callback path.
-func (c authConfig) gmailRedirectURL() (string, bool) {
-	u, err := url.Parse(c.redirectURL)
+func (s *Server) gmailRedirectURL() (string, bool) {
+	u, err := url.Parse(s.google.RedirectURL())
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return "", false
 	}
@@ -141,7 +89,7 @@ func (c authConfig) gmailRedirectURL() (string, bool) {
 }
 
 // listGmailAccounts serves the Gmail accounts this account connected, in connection order.
-func (s *server) listGmailAccounts(w http.ResponseWriter, r *http.Request, uid int64) {
+func (s *Server) listGmailAccounts(w http.ResponseWriter, r *http.Request, uid int64) {
 	rows, err := s.db.QueryContext(r.Context(), `SELECT google_sub, email FROM gmail_tokens WHERE user_id = ? ORDER BY created_at, google_sub`, uid)
 	if err != nil {
 		shared.InternalError(w, "list gmail accounts", err)
@@ -164,36 +112,25 @@ func (s *server) listGmailAccounts(w http.ResponseWriter, r *http.Request, uid i
 	shared.WriteJSON(w, http.StatusOK, accounts)
 }
 
-func (s *server) connectGmailMail(w http.ResponseWriter, r *http.Request, _ int64) {
-	redirectURI, ok := s.auth.gmailRedirectURL()
+func (s *Server) connectGmailMail(w http.ResponseWriter, r *http.Request, _ int64) {
+	redirectURI, ok := s.gmailRedirectURL()
 	if !ok {
 		http.Error(w, gmailUnavailable, http.StatusServiceUnavailable)
 		return
 	}
-	u, err := url.Parse(shared.EnvOr("GOOGLE_AUTH_URL", defaultGoogleAuthURL))
+	p := oauth.NewPKCE()
+	u, err := s.google.AuthURL(redirectURI, "openid email "+gmailReadonlyScope, p)
 	if err != nil {
 		http.Error(w, gmailUnavailable, http.StatusServiceUnavailable)
 		return
 	}
-	state, verifier := randomToken(), randomToken()
-	challenge := sha256.Sum256([]byte(verifier))
-	q := u.Query()
-	for key, value := range map[string]string{
-		"client_id": s.auth.clientID, "redirect_uri": redirectURI,
-		"response_type": "code", "scope": "openid email " + gmailReadonlyScope,
-		"access_type": "offline", "prompt": "select_account consent", "state": state,
-		"code_challenge": base64.RawURLEncoding.EncodeToString(challenge[:]), "code_challenge_method": "S256",
-	} {
-		q.Set(key, value)
-	}
-	u.RawQuery = q.Encode()
-	authCookie(w, gmailOAuthCookieName, state+"."+verifier, int(oauthTTL.Seconds()))
-	http.Redirect(w, r, u.String(), http.StatusSeeOther)
+	p.SetCookie(w, gmailOAuthCookieName)
+	http.Redirect(w, r, u, http.StatusSeeOther)
 }
 
-func (s *server) gmailMailCallback(w http.ResponseWriter, r *http.Request) {
+func (s *Server) gmailMailCallback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	authCookie(w, gmailOAuthCookieName, "", -1)
+	oauth.SetCookie(w, gmailOAuthCookieName, "", -1)
 	redirect := func(result string) {
 		http.Redirect(w, r, "/?mail="+result+"&provider=gmail#/mail", http.StatusSeeOther)
 	}
@@ -206,20 +143,13 @@ func (s *server) gmailMailCallback(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	redirectURI, ok := s.auth.gmailRedirectURL()
+	redirectURI, ok := s.gmailRedirectURL()
 	if !ok {
 		redirect("failed")
 		return
 	}
-	cookie, err := r.Cookie(gmailOAuthCookieName)
-	if err != nil {
-		redirect("failed")
-		return
-	}
-	state, verifier, ok := strings.Cut(cookie.Value, ".")
-	stateBytes, stateErr := base64.RawURLEncoding.DecodeString(state)
-	verifierBytes, verifierErr := base64.RawURLEncoding.DecodeString(verifier)
-	if !ok || stateErr != nil || verifierErr != nil || len(stateBytes) != 32 || len(verifierBytes) != 32 || subtle.ConstantTimeCompare([]byte(state), []byte(q.Get("state"))) != 1 || q.Get("code") == "" {
+	verifier, ok := oauth.CallbackVerifier(r, gmailOAuthCookieName)
+	if !ok {
 		redirect("failed")
 		return
 	}
@@ -262,18 +192,18 @@ func (s *server) gmailMailCallback(w http.ResponseWriter, r *http.Request) {
 		redirect("failed")
 		return
 	}
-	s.gmailTokens.put(gmailKey{uid, sub}, tok.AccessToken, time.Now().Add(time.Duration(tok.ExpiresIn)*time.Second-calendarTokenSkew))
+	s.gmailTokens.Put(gmailKey{uid, sub}, tok.AccessToken, tok.ExpiresIn)
 	redirect("ok")
 }
 
 // gmailUserinfo returns the verified Google account id and email behind an access token.
 func gmailUserinfo(ctx context.Context, accessToken string) (string, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, shared.EnvOr("GOOGLE_USERINFO_URL", defaultGoogleUserinfoURL), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, oauth.UserinfoURL(), nil)
 	if err != nil {
 		return "", "", errGmailUpstream
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
-	resp, err := googleClient.Do(req)
+	resp, err := upstreamClient.Do(req)
 	if err != nil {
 		log.Print("gmail mail: userinfo unavailable")
 		return "", "", errGmailUpstream
@@ -284,7 +214,7 @@ func gmailUserinfo(ctx context.Context, accessToken string) (string, string, err
 		Email         string `json:"email"`
 		EmailVerified bool   `json:"email_verified"`
 	}
-	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, maxCalendarUpstreamBody)).Decode(&user)
+	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, maxUpstreamBody)).Decode(&user)
 	if resp.StatusCode != http.StatusOK || decodeErr != nil || !gmailAccountPattern.MatchString(user.Sub) || user.Email == "" || !user.EmailVerified {
 		log.Printf("gmail mail: invalid userinfo status %d", resp.StatusCode)
 		return "", "", errGmailUpstream
@@ -292,42 +222,35 @@ func gmailUserinfo(ctx context.Context, accessToken string) (string, string, err
 	return user.Sub, user.Email, nil
 }
 
-// gmailTokenRequest posts form (plus client credentials) to the Google token endpoint.
-func (s *server) gmailTokenRequest(ctx context.Context, form url.Values) (googleTokenResponse, error) {
-	form.Set("client_id", s.auth.clientID)
-	form.Set("client_secret", s.auth.clientSecret)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, shared.EnvOr("GOOGLE_TOKEN_URL", defaultGoogleTokenURL), strings.NewReader(form.Encode()))
-	if err != nil {
-		return googleTokenResponse{}, errGmailUpstream
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := googleClient.Do(req)
+// gmailTokenRequest posts form to the Google token endpoint (oauth adds the client credentials).
+func (s *Server) gmailTokenRequest(ctx context.Context, form url.Values) (oauth.TokenResponse, error) {
+	resp, err := s.google.PostToken(ctx, form)
 	if err != nil {
 		log.Print("gmail mail: token endpoint unavailable")
-		return googleTokenResponse{}, errGmailUpstream
+		return oauth.TokenResponse{}, errGmailUpstream
 	}
 	defer resp.Body.Close()
 	var out struct {
-		googleTokenResponse
+		oauth.TokenResponse
 		Error string `json:"error"`
 	}
-	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, maxCalendarUpstreamBody)).Decode(&out)
+	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, maxUpstreamBody)).Decode(&out)
 	if resp.StatusCode != http.StatusOK {
 		if (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnauthorized) && decodeErr == nil && out.Error == "invalid_grant" {
-			return googleTokenResponse{}, errGmailInvalidGrant
+			return oauth.TokenResponse{}, errGmailInvalidGrant
 		}
 		log.Printf("gmail mail: token status %d", resp.StatusCode)
-		return googleTokenResponse{}, errGmailUpstream
+		return oauth.TokenResponse{}, errGmailUpstream
 	}
 	if decodeErr != nil || out.AccessToken == "" {
 		log.Printf("gmail mail: invalid token response status %d", resp.StatusCode)
-		return googleTokenResponse{}, errGmailUpstream
+		return oauth.TokenResponse{}, errGmailUpstream
 	}
-	return out.googleTokenResponse, nil
+	return out.TokenResponse, nil
 }
 
 // saveGmailToken upserts one Gmail grant; a new Gmail beyond gmailAccountLimit is refused.
-func (s *server) saveGmailToken(ctx context.Context, uid int64, sub, email, refreshToken string) error {
+func (s *Server) saveGmailToken(ctx context.Context, uid int64, sub, email, refreshToken string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -343,26 +266,26 @@ func (s *server) saveGmailToken(ctx context.Context, uid int64, sub, email, refr
 	now := shared.NowMillis()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO gmail_tokens (user_id, google_sub, email, refresh_token, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT (user_id, google_sub) DO UPDATE SET email = excluded.email, refresh_token = excluded.refresh_token, updated_at = excluded.updated_at`,
-		uid, sub, email, s.auth.sealGmail(uid, sub, refreshToken), now, now); err != nil {
+		uid, sub, email, s.tokens.SealGmail(uid, sub, refreshToken), now, now); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
 // disconnectGmail forgets a revoked or unreadable grant; it reports not connected on success.
-func (s *server) disconnectGmail(ctx context.Context, k gmailKey) error {
+func (s *Server) disconnectGmail(ctx context.Context, k gmailKey) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM gmail_tokens WHERE user_id = ? AND google_sub = ?`, k.uid, k.sub); err != nil {
 		return errGmailUpstream
 	}
-	s.gmailTokens.drop(k)
+	s.gmailTokens.Drop(k)
 	return errGmailNotConnected
 }
 
-func (s *server) gmailAccessToken(ctx context.Context, k gmailKey, sealed []byte) (string, error) {
-	if value, ok := s.gmailTokens.get(k); ok {
+func (s *Server) gmailAccessToken(ctx context.Context, k gmailKey, sealed []byte) (string, error) {
+	if value, ok := s.gmailTokens.Get(k); ok {
 		return value, nil
 	}
-	refreshToken, err := s.auth.openGmail(k.uid, k.sub, sealed)
+	refreshToken, err := s.tokens.OpenGmail(k.uid, k.sub, sealed)
 	if err != nil {
 		return "", s.disconnectGmail(ctx, k)
 	}
@@ -373,7 +296,7 @@ func (s *server) gmailAccessToken(ctx context.Context, k gmailKey, sealed []byte
 	if err != nil {
 		return "", err
 	}
-	s.gmailTokens.put(k, tok.AccessToken, time.Now().Add(time.Duration(tok.ExpiresIn)*time.Second-calendarTokenSkew))
+	s.gmailTokens.Put(k, tok.AccessToken, tok.ExpiresIn)
 	return tok.AccessToken, nil
 }
 
@@ -401,7 +324,7 @@ type gmailMessage struct {
 }
 
 // gmailMailToken resolves the {id} Gmail of this account and its access token; false has already answered.
-func (s *server) gmailMailToken(w http.ResponseWriter, r *http.Request, uid int64) (k gmailKey, email, token string, ok bool) {
+func (s *Server) gmailMailToken(w http.ResponseWriter, r *http.Request, uid int64) (k gmailKey, email, token string, ok bool) {
 	k, ok = gmailAccountKey(w, r, uid)
 	if !ok {
 		return k, "", "", false
@@ -430,7 +353,7 @@ func (s *server) gmailMailToken(w http.ResponseWriter, r *http.Request, uid int6
 }
 
 // getGmailInbox serves the newest inbox messages of one connected Gmail (read-only).
-func (s *server) getGmailInbox(w http.ResponseWriter, r *http.Request, uid int64) {
+func (s *Server) getGmailInbox(w http.ResponseWriter, r *http.Request, uid int64) {
 	k, email, token, ok := s.gmailMailToken(w, r, uid)
 	if !ok {
 		return
@@ -441,7 +364,7 @@ func (s *server) getGmailInbox(w http.ResponseWriter, r *http.Request, uid int64
 	var label struct {
 		MessagesUnread int `json:"messagesUnread"`
 	}
-	if err := s.gmailGet(ctx, k, token, base+"/users/me/labels/INBOX", maxCalendarUpstreamBody, &label); err != nil {
+	if err := s.gmailGet(ctx, k, token, base+"/users/me/labels/INBOX", maxUpstreamBody, &label); err != nil {
 		gmailFail(w, err)
 		return
 	}
@@ -451,7 +374,7 @@ func (s *server) getGmailInbox(w http.ResponseWriter, r *http.Request, uid int64
 		} `json:"messages"`
 	}
 	q := url.Values{"labelIds": {"INBOX"}, "maxResults": {strconv.Itoa(mailMessageLimit)}}
-	if err := s.gmailGet(ctx, k, token, base+"/users/me/messages?"+q.Encode(), maxCalendarUpstreamBody, &list); err != nil {
+	if err := s.gmailGet(ctx, k, token, base+"/users/me/messages?"+q.Encode(), maxUpstreamBody, &list); err != nil {
 		gmailFail(w, err)
 		return
 	}
@@ -479,7 +402,7 @@ func (s *server) getGmailInbox(w http.ResponseWriter, r *http.Request, uid int64
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			var m gmailMessage
-			if err := s.gmailGet(ctx, k, token, base+"/users/me/messages/"+id+"?"+meta, maxCalendarUpstreamBody, &m); err != nil {
+			if err := s.gmailGet(ctx, k, token, base+"/users/me/messages/"+id+"?"+meta, maxUpstreamBody, &m); err != nil {
 				errs[i] = err
 				return
 			}
@@ -520,7 +443,7 @@ var gmailAttachmentPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // getGmailMessage serves the body of one message of a connected Gmail (read-only, format=full),
 // with the inline images its HTML references. A grant that cannot read bodies (an older
 // gmail.metadata consent) answers 403 mailBodyNeedsReconnect.
-func (s *server) getGmailMessage(w http.ResponseWriter, r *http.Request, uid int64) {
+func (s *Server) getGmailMessage(w http.ResponseWriter, r *http.Request, uid int64) {
 	id := r.PathValue("message")
 	if !gmailIDPattern.MatchString(id) {
 		http.Error(w, "invalid message id", http.StatusBadRequest)
@@ -633,7 +556,7 @@ func gmailPartHeader(p *gmailPart, name string) string {
 }
 
 // disconnectGmailMail forgets one connected Gmail; an unknown id is already gone.
-func (s *server) disconnectGmailMail(w http.ResponseWriter, r *http.Request, uid int64) {
+func (s *Server) disconnectGmailMail(w http.ResponseWriter, r *http.Request, uid int64) {
 	k, ok := gmailAccountKey(w, r, uid)
 	if !ok {
 		return
@@ -642,7 +565,7 @@ func (s *server) disconnectGmailMail(w http.ResponseWriter, r *http.Request, uid
 		shared.InternalError(w, "delete gmail token", err)
 		return
 	}
-	s.gmailTokens.drop(k)
+	s.gmailTokens.Drop(k)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -656,13 +579,13 @@ func gmailFail(w http.ResponseWriter, err error) {
 
 // gmailGet fetches one Gmail API resource of at most limit bytes into out, mapping failures to
 // errGmailScope or errGmailUpstream.
-func (s *server) gmailGet(ctx context.Context, k gmailKey, token, endpoint string, limit int64, out any) error {
+func (s *Server) gmailGet(ctx context.Context, k gmailKey, token, endpoint string, limit int64, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return errGmailUpstream
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := googleClient.Do(req)
+	resp, err := upstreamClient.Do(req)
 	if err != nil {
 		log.Print("gmail mail: api unavailable")
 		return errGmailUpstream
@@ -688,7 +611,7 @@ func (s *server) gmailGet(ctx context.Context, k gmailKey, token, endpoint strin
 		}
 	default:
 		if resp.StatusCode == http.StatusUnauthorized {
-			s.gmailTokens.drop(k)
+			s.gmailTokens.Drop(k)
 		}
 		log.Printf("gmail mail: upstream status %d", resp.StatusCode)
 		return errGmailUpstream
@@ -714,7 +637,7 @@ func googleErrorReasons(body io.Reader) []string {
 			} `json:"details"`
 		} `json:"error"`
 	}
-	if json.NewDecoder(io.LimitReader(body, maxCalendarUpstreamBody)).Decode(&failure) != nil {
+	if json.NewDecoder(io.LimitReader(body, maxUpstreamBody)).Decode(&failure) != nil {
 		return nil
 	}
 	var reasons []string

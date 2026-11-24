@@ -1,4 +1,4 @@
-package main
+package mail
 
 import (
 	"bytes"
@@ -165,7 +165,7 @@ func (c deadlineConn) SetDeadline(t time.Time) error      { return c.Conn.SetDea
 func (c deadlineConn) SetReadDeadline(t time.Time) error  { return c.Conn.SetReadDeadline(c.clamp(t)) }
 func (c deadlineConn) SetWriteDeadline(t time.Time) error { return c.Conn.SetWriteDeadline(c.clamp(t)) }
 
-func (s *server) postImapMailBox(w http.ResponseWriter, r *http.Request, _ int64) {
+func (s *Server) postImapMailBox(w http.ResponseWriter, r *http.Request, _ int64) {
 	var box MailBox
 	if serveImap(w, r, func(conn net.Conn, req ImapMailRequest) (err error) {
 		box, err = readImapInbox(conn, req.Username, req.Password)
@@ -176,7 +176,7 @@ func (s *server) postImapMailBox(w http.ResponseWriter, r *http.Request, _ int64
 }
 
 // postImapMessage serves the body of the INBOX message {uid}; the body is ImapMailRequest, as for the inbox.
-func (s *server) postImapMessage(w http.ResponseWriter, r *http.Request, _ int64) {
+func (s *Server) postImapMessage(w http.ResponseWriter, r *http.Request, _ int64) {
 	n, err := strconv.ParseUint(r.PathValue("uid"), 10, 32)
 	if err != nil || n == 0 {
 		http.Error(w, "invalid message id", http.StatusBadRequest)

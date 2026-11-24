@@ -1,4 +1,4 @@
-package main
+package mail
 
 import (
 	"bufio"
@@ -41,7 +41,7 @@ func postImap(contentType, body string) *httptest.ResponseRecorder {
 		req.Header.Set("Content-Type", contentType)
 	}
 	rec := httptest.NewRecorder()
-	(&server{}).postImapMailBox(rec, req, 1)
+	(&Server{}).postImapMailBox(rec, req, 1)
 	return rec
 }
 
@@ -600,7 +600,7 @@ func postImapMessage(uid, body string) *httptest.ResponseRecorder {
 	req.Header.Set("Content-Type", "application/json")
 	req.SetPathValue("uid", uid)
 	rec := httptest.NewRecorder()
-	(&server{}).postImapMessage(rec, req, 1)
+	(&Server{}).postImapMessage(rec, req, 1)
 	return rec
 }
 

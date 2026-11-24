@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,45 +11,6 @@ import (
 	"dashboard/internal/store"
 	"dashboard/internal/testutil"
 )
-
-func TestSessionRenewalStopsAtMaxAge(t *testing.T) {
-	s, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	token := signInForTest(t, s, "sub-b", "b@example.com")
-	hash := sha256.Sum256([]byte(token))
-	now := shared.NowMillis()
-	day := (24 * time.Hour).Milliseconds()
-	// Created 89 days ago, 1 day left: renewal may only reach the 90-day cap.
-	if _, err := s.db.Exec(`UPDATE sessions SET created_at = ?, expires_at = ? WHERE token_hash = ?`, now-89*day, now+day, hash[:]); err != nil {
-		t.Fatal(err)
-	}
-	b := withSession(s.routes(), token)
-	testutil.Expect(t, testutil.Do(b, "GET", "/api/auth/me", ""), 200)
-	var expires int64
-	if err := s.db.QueryRow(`SELECT expires_at FROM sessions WHERE token_hash = ?`, hash[:]).Scan(&expires); err != nil {
-		t.Fatal(err)
-	}
-	if expires > now+day+time.Minute.Milliseconds() {
-		t.Fatalf("session renewed past max age: %d days left", (expires-now)/day)
-	}
-	// Past the cap the session is gone.
-	if _, err := s.db.Exec(`UPDATE sessions SET expires_at = ? WHERE token_hash = ?`, now-1, hash[:]); err != nil {
-		t.Fatal(err)
-	}
-	testutil.Expect(t, testutil.Do(b, "GET", "/api/auth/me", ""), 401)
-	testutil.Expect(t, testutil.Do(h, "GET", "/api/auth/me", ""), 200)
-}
-
-func TestLogoutAllEndsOnlyThisAccountsSessions(t *testing.T) {
-	s, a := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	a2 := withSession(s.routes(), signInForTest(t, s, "sub-a", "a@example.com"))
-	b := withSession(s.routes(), signInForTest(t, s, "sub-b", "b@example.com"))
-	rec := testutil.Do(a, "POST", "/api/auth/logout-all", "")
-	testutil.Expect(t, rec, 204)
-	assertAuthCookie(t, responseCookie(t, rec, sessionCookieName), -1)
-	testutil.Expect(t, testutil.Do(a, "GET", "/api/auth/me", ""), 401)
-	testutil.Expect(t, testutil.Do(a2, "GET", "/api/auth/me", ""), 401)
-	testutil.Expect(t, testutil.Do(b, "GET", "/api/auth/me", ""), 200)
-}
 
 func TestSessionCreatedColumnMigratesInPlace(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.db")

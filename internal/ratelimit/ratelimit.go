@@ -1,4 +1,5 @@
-package main
+// Package ratelimit limits public endpoints per client.
+package ratelimit
 
 import (
 	"net"
@@ -17,8 +18,8 @@ const serverIP = "100.88.225.5"
 // rateLimiterMaxKeys bounds memory; when reached, expired windows are dropped first.
 const rateLimiterMaxKeys = 10000
 
-// rateLimiter allows at most limit requests per client per fixed window.
-type rateLimiter struct {
+// Limiter allows at most limit requests per client per fixed window.
+type Limiter struct {
 	mu     sync.Mutex
 	limit  int
 	window time.Duration
@@ -31,13 +32,13 @@ type rateWindow struct {
 	n     int
 }
 
-func newRateLimiter(limit int, window time.Duration) *rateLimiter {
-	return &rateLimiter{limit: limit, window: window, now: time.Now, hits: map[string]rateWindow{}}
+func New(limit int, window time.Duration) *Limiter {
+	return &Limiter{limit: limit, window: window, now: time.Now, hits: map[string]rateWindow{}}
 }
 
 // allow records one request for key and reports whether it is within the limit,
 // and if not, how long until the window resets.
-func (l *rateLimiter) allow(key string) (bool, time.Duration) {
+func (l *Limiter) allow(key string) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -62,7 +63,7 @@ func (l *rateLimiter) allow(key string) (bool, time.Duration) {
 	return l.count(key, w, now)
 }
 
-func (l *rateLimiter) count(key string, w rateWindow, now time.Time) (bool, time.Duration) {
+func (l *Limiter) count(key string, w rateWindow, now time.Time) (bool, time.Duration) {
 	if w.n >= l.limit {
 		return false, w.start.Add(l.window).Sub(now)
 	}
@@ -71,8 +72,8 @@ func (l *rateLimiter) count(key string, w rateWindow, now time.Time) (bool, time
 	return true, 0
 }
 
-// limited answers 429 with Retry-After once the client's window is used up.
-func limited(l *rateLimiter, h http.HandlerFunc) http.HandlerFunc {
+// Wrap answers 429 with Retry-After once the client's window is used up, else calls h.
+func (l *Limiter) Wrap(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if ok, wait := l.allow(clientIP(r)); !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))

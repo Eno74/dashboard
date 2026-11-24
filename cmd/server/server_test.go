@@ -1,16 +1,19 @@
 package main
 
 import (
-	"bytes"
-	"context"
-	"crypto/aes"
-	"crypto/cipher"
+	"crypto/sha256"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"dashboard/internal/auth"
+	"dashboard/internal/calendar"
 	"dashboard/internal/hackathons"
+	"dashboard/internal/mail"
+	"dashboard/internal/oauth"
+	"dashboard/internal/shared"
 	"dashboard/internal/stocks"
 	"dashboard/internal/store"
 	"dashboard/internal/testutil"
@@ -23,7 +26,11 @@ func newTestServer(t *testing.T, path string) (*server, http.Handler) {
 		t.Fatalf("open db: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	s := &server{db: db, auth: testAuthConfig(), stocks: stocks.New(db), hackathons: hackathons.New(db)}
+	google, tokens := testutil.OAuth(t)
+	s := &server{db: db, stocks: stocks.New(db), hackathons: hackathons.New(db)}
+	s.calendar = calendar.New(db, google, tokens)
+	s.auth = auth.New(db, google, tokens, s.calendar.Forget)
+	s.mail = mail.New(db, google, tokens, s.auth.SessionUser)
 	return s, withSession(s.routes(), signInForTest(t, s, "sub-a", "a@example.com"))
 }
 
@@ -37,22 +44,17 @@ func TestStocksRoutesNeedSessionAndAccount(t *testing.T) {
 	testutil.Expect(t, testutil.Do(owner, http.MethodGet, "/api/stocks/watchlist", ""), http.StatusOK)
 }
 
-func testAuthConfig() authConfig {
-	block, err := aes.NewCipher(bytes.Repeat([]byte{0x07}, 32))
-	if err != nil {
-		panic(err)
-	}
-	key, err := cipher.NewGCM(block)
-	if err != nil {
-		panic(err)
-	}
-	return authConfig{clientID: "cid", clientSecret: "csecret", redirectURL: "https://dash.test/api/auth/callback", tokenKey: key}
-}
-
+// signInForTest stores the account and a 30-day session as a Google sign-in does, and returns the session token.
 func signInForTest(t *testing.T, s *server, sub, email string) string {
 	t.Helper()
-	token, err := s.signIn(context.Background(), sub, email, googleTokenResponse{}, "")
-	if err != nil {
+	var uid int64
+	if err := s.db.QueryRow(`INSERT INTO users (google_sub, email, created_at) VALUES (?, ?, 0) ON CONFLICT (google_sub) DO UPDATE SET email = excluded.email RETURNING id`, sub, email).Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	token := oauth.RandomToken()
+	hash := sha256.Sum256([]byte(token))
+	now := shared.NowMillis()
+	if _, err := s.db.Exec(`INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`, hash[:], uid, now+(30*24*time.Hour).Milliseconds(), now); err != nil {
 		t.Fatal(err)
 	}
 	return token
@@ -60,8 +62,8 @@ func signInForTest(t *testing.T, s *server, sub, email string) string {
 
 func withSession(h http.Handler, token string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := r.Cookie(sessionCookieName); err != nil {
-			r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+		if _, err := r.Cookie(auth.SessionCookie); err != nil {
+			r.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: token})
 		}
 		h.ServeHTTP(w, r)
 	})

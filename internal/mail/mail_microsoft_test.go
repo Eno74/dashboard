@@ -1,4 +1,4 @@
-package main
+package mail
 
 import (
 	"crypto/sha256"
@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"dashboard/internal/oauth"
 	"dashboard/internal/shared"
 	"dashboard/internal/testutil"
 )
@@ -27,7 +28,7 @@ func setMicrosoftEnv(t *testing.T, authURL, graphURL string) {
 }
 
 // microsoftTestServer returns a configured server and a handler signed in as sub-a.
-func microsoftTestServer(t *testing.T, authURL, graphURL string) (*server, http.Handler, int64) {
+func microsoftTestServer(t *testing.T, authURL, graphURL string) (*Server, http.Handler, int64) {
 	t.Helper()
 	setMicrosoftEnv(t, authURL, graphURL)
 	s, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
@@ -41,7 +42,7 @@ func microsoftTestServer(t *testing.T, authURL, graphURL string) (*server, http.
 	return s, h, uid
 }
 
-func microsoftTokenCount(t *testing.T, s *server) int {
+func microsoftTokenCount(t *testing.T, s *Server) int {
 	t.Helper()
 	var n int
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM microsoft_tokens`).Scan(&n); err != nil {
@@ -50,20 +51,20 @@ func microsoftTokenCount(t *testing.T, s *server) int {
 	return n
 }
 
-func storedMicrosoftToken(t *testing.T, s *server, uid int64) string {
+func storedMicrosoftToken(t *testing.T, s *Server, uid int64) string {
 	t.Helper()
 	var sealed []byte
 	if err := s.db.QueryRow(`SELECT refresh_token FROM microsoft_tokens WHERE user_id = ?`, uid).Scan(&sealed); err != nil {
 		t.Fatal(err)
 	}
-	plain, err := s.auth.openMicrosoft(uid, sealed)
+	plain, err := s.tokens.OpenMicrosoft(uid, sealed)
 	if err != nil {
 		t.Fatal("stored token not readable with AAD microsoft_tokens:<uid>")
 	}
 	return plain
 }
 
-func insertMicrosoftToken(t *testing.T, s *server, uid int64, refresh string) {
+func insertMicrosoftToken(t *testing.T, s *Server, uid int64, refresh string) {
 	t.Helper()
 	if err := s.saveMicrosoftToken(t.Context(), uid, refresh); err != nil {
 		t.Fatal(err)
@@ -78,7 +79,7 @@ func beginMicrosoftConnect(t *testing.T, h http.Handler) (*http.Cookie, url.Valu
 	if err != nil {
 		t.Fatal(err)
 	}
-	return responseCookie(t, rec, microsoftOAuthCookieName), u.Query()
+	return testutil.ResponseCookie(t, rec, microsoftOAuthCookieName), u.Query()
 }
 
 func microsoftCallback(h http.Handler, cookie *http.Cookie, query url.Values) *httptest.ResponseRecorder {
@@ -106,7 +107,7 @@ func assertProviderMailResult(t *testing.T, rec *httptest.ResponseRecorder, prov
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("callback must not be cached")
 	}
-	assertAuthCookie(t, responseCookie(t, rec, cookieName), -1)
+	testutil.AssertAuthCookie(t, testutil.ResponseCookie(t, rec, cookieName), -1)
 }
 
 func TestLoadMicrosoftConfig(t *testing.T) {
@@ -157,8 +158,8 @@ func TestMicrosoftConnectPKCEAndCookie(t *testing.T) {
 		t.Fatalf("authorize URL = %s", u.Redacted())
 	}
 	q := u.Query()
-	cookie := responseCookie(t, rec, microsoftOAuthCookieName)
-	assertAuthCookie(t, cookie, int(oauthTTL.Seconds()))
+	cookie := testutil.ResponseCookie(t, rec, microsoftOAuthCookieName)
+	testutil.AssertAuthCookie(t, cookie, 600)
 	state, verifier, ok := strings.Cut(cookie.Value, ".")
 	if !ok || q.Get("state") != state {
 		t.Fatal("state not bound to cookie")
@@ -197,7 +198,7 @@ func TestMicrosoftCallbackStoresToken(t *testing.T) {
 			http.Error(w, "bad token request", 400)
 			return
 		}
-		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "ms-refresh"})
+		shared.WriteJSON(w, 200, oauth.TokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "ms-refresh"})
 	}))
 	defer auth.Close()
 	s, h, uid := microsoftTestServer(t, auth.URL, "http://127.0.0.1:1")
@@ -212,7 +213,7 @@ func TestMicrosoftCallbackStoresToken(t *testing.T) {
 	if storedMicrosoftToken(t, s, uid) != "ms-refresh" {
 		t.Fatal("wrong refresh token stored")
 	}
-	if token, ok := s.msTokens.get(uid); !ok || token != "ms-access" {
+	if token, ok := s.msTokens.Get(uid); !ok || token != "ms-access" {
 		t.Fatal("access token not cached")
 	}
 }
@@ -221,7 +222,7 @@ func TestMicrosoftCallbackFailures(t *testing.T) {
 	var exchanges atomic.Int32
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		exchanges.Add(1)
-		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "ms-refresh"})
+		shared.WriteJSON(w, 200, oauth.TokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "ms-refresh"})
 	}))
 	defer auth.Close()
 	s, h, _ := microsoftTestServer(t, auth.URL, "http://127.0.0.1:1")
@@ -242,7 +243,7 @@ func TestMicrosoftCallbackFailures(t *testing.T) {
 
 func TestMicrosoftCallbackWithoutRefreshToken(t *testing.T) {
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
+		shared.WriteJSON(w, 200, oauth.TokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
 	}))
 	defer auth.Close()
 	s, h, _ := microsoftTestServer(t, auth.URL, "http://127.0.0.1:1")
@@ -263,7 +264,7 @@ func TestMicrosoftMailBoxMappingAndRotation(t *testing.T) {
 			http.Error(w, "bad token request", 400)
 			return
 		}
-		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "new-refresh"})
+		shared.WriteJSON(w, 200, oauth.TokenResponse{AccessToken: "ms-access", ExpiresIn: 3600, RefreshToken: "new-refresh"})
 	}))
 	defer auth.Close()
 	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -347,7 +348,7 @@ func TestMicrosoftMailBoxNotConnectedAndInvalidGrant(t *testing.T) {
 func TestMicrosoftMailBoxUnreadableTokenDisconnects(t *testing.T) {
 	s, h, uid := microsoftTestServer(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
 	// Sealed for another account: the AAD does not match.
-	if _, err := s.db.Exec(`INSERT INTO microsoft_tokens (user_id, refresh_token, updated_at) VALUES (?, ?, 0)`, uid, s.auth.sealMicrosoft(uid+1, "refresh")); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO microsoft_tokens (user_id, refresh_token, updated_at) VALUES (?, ?, 0)`, uid, s.tokens.SealMicrosoft(uid+1, "refresh")); err != nil {
 		t.Fatal(err)
 	}
 	testutil.Expect(t, testutil.Do(h, "GET", "/api/mail/microsoft", ""), 403)
@@ -360,7 +361,7 @@ func TestMicrosoftMailBoxUpstreamFailures(t *testing.T) {
 	var refreshes atomic.Int32
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		refreshes.Add(1)
-		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
+		shared.WriteJSON(w, 200, oauth.TokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
 	}))
 	defer auth.Close()
 	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -387,12 +388,12 @@ func TestMicrosoftMailBoxUpstreamFailures(t *testing.T) {
 func TestMicrosoftDisconnect(t *testing.T) {
 	s, h, uid := microsoftTestServer(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
 	insertMicrosoftToken(t, s, uid, "refresh")
-	s.msTokens.put(uid, "ms-access", time.Now().Add(time.Hour))
+	s.msTokens.Put(uid, "ms-access", 3600)
 	testutil.Expect(t, testutil.Do(h, "DELETE", "/api/mail/microsoft", ""), 204)
 	if microsoftTokenCount(t, s) != 0 {
 		t.Fatal("token not deleted")
 	}
-	if _, ok := s.msTokens.get(uid); ok {
+	if _, ok := s.msTokens.Get(uid); ok {
 		t.Fatal("cached access token kept")
 	}
 	testutil.Expect(t, testutil.Do(h, "DELETE", "/api/mail/microsoft", ""), 204)
@@ -400,7 +401,7 @@ func TestMicrosoftDisconnect(t *testing.T) {
 
 func TestMicrosoftMessageBody(t *testing.T) {
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
+		shared.WriteJSON(w, 200, oauth.TokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
 	}))
 	defer auth.Close()
 	long := "<div>" + strings.Repeat("<p>paragraph</p>", 5000) + "END</div>"
@@ -444,7 +445,7 @@ func TestMicrosoftMessageBody(t *testing.T) {
 
 func TestMicrosoftMessageInlineImages(t *testing.T) {
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
+		shared.WriteJSON(w, 200, oauth.TokenResponse{AccessToken: "ms-access", ExpiresIn: 3600})
 	}))
 	defer auth.Close()
 	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

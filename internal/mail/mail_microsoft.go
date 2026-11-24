@@ -1,12 +1,8 @@
-package main
+package mail
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -19,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"dashboard/internal/oauth"
 	"dashboard/internal/shared"
 )
 
@@ -69,39 +66,16 @@ func loadMicrosoftConfig() *microsoftConfig {
 	return c
 }
 
-func microsoftAAD(uid int64) []byte {
-	return []byte("microsoft_tokens:" + strconv.FormatInt(uid, 10))
-}
-
-// sealMicrosoft encrypts a Microsoft refresh token as nonce || ciphertext, like authConfig.seal.
-func (c authConfig) sealMicrosoft(uid int64, plain string) []byte {
-	nonce := make([]byte, c.tokenKey.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		panic("secure random source unavailable")
-	}
-	return c.tokenKey.Seal(nonce, nonce, []byte(plain), microsoftAAD(uid))
-}
-
-func (c authConfig) openMicrosoft(uid int64, sealed []byte) (string, error) {
-	n := c.tokenKey.NonceSize()
-	if len(sealed) < n {
-		return "", errors.New("invalid token ciphertext")
-	}
-	plain, err := c.tokenKey.Open(nil, sealed[:n], sealed[n:], microsoftAAD(uid))
-	return string(plain), err
-}
-
 func microsoftAuthURL(endpoint string) string {
 	return shared.EnvOr("MICROSOFT_AUTH_BASE_URL", defaultMicrosoftAuthBaseURL) + "/common/oauth2/v2.0/" + endpoint
 }
 
-func (s *server) connectMicrosoftMail(w http.ResponseWriter, r *http.Request, _ int64) {
+func (s *Server) connectMicrosoftMail(w http.ResponseWriter, r *http.Request, _ int64) {
 	if s.microsoft == nil {
 		http.Error(w, microsoftMailNotConfigured, http.StatusServiceUnavailable)
 		return
 	}
-	state, verifier := randomToken(), randomToken()
-	challenge := sha256.Sum256([]byte(verifier))
+	p := oauth.NewPKCE()
 	u, err := url.Parse(microsoftAuthURL("authorize"))
 	if err != nil {
 		http.Error(w, microsoftMailNotConfigured, http.StatusServiceUnavailable)
@@ -111,31 +85,19 @@ func (s *server) connectMicrosoftMail(w http.ResponseWriter, r *http.Request, _ 
 	for key, value := range map[string]string{
 		"client_id": s.microsoft.clientID, "redirect_uri": s.microsoft.redirectURL,
 		"response_type": "code", "response_mode": "query", "scope": microsoftMailScope,
-		"state": state, "prompt": "select_account",
-		"code_challenge": base64.RawURLEncoding.EncodeToString(challenge[:]), "code_challenge_method": "S256",
+		"state": p.State, "prompt": "select_account",
+		"code_challenge": p.Challenge, "code_challenge_method": "S256",
 	} {
 		q.Set(key, value)
 	}
 	u.RawQuery = q.Encode()
-	authCookie(w, microsoftOAuthCookieName, state+"."+verifier, int(oauthTTL.Seconds()))
+	p.SetCookie(w, microsoftOAuthCookieName)
 	http.Redirect(w, r, u.String(), http.StatusSeeOther)
 }
 
-// sessionUser resolves the session cookie without answering 401, for redirect-only endpoints.
-func (s *server) sessionUser(r *http.Request) (int64, bool) {
-	cookie, err := r.Cookie(sessionCookieName)
-	if err != nil {
-		return 0, false
-	}
-	hash := sha256.Sum256([]byte(cookie.Value))
-	var uid, expires int64
-	err = s.db.QueryRowContext(r.Context(), `SELECT user_id, expires_at FROM sessions WHERE token_hash = ?`, hash[:]).Scan(&uid, &expires)
-	return uid, err == nil && expires > shared.NowMillis()
-}
-
-func (s *server) microsoftMailCallback(w http.ResponseWriter, r *http.Request) {
+func (s *Server) microsoftMailCallback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	authCookie(w, microsoftOAuthCookieName, "", -1)
+	oauth.SetCookie(w, microsoftOAuthCookieName, "", -1)
 	redirect := func(result string) {
 		http.Redirect(w, r, "/?mail="+result+"&provider=microsoft#/mail", http.StatusSeeOther)
 	}
@@ -152,15 +114,8 @@ func (s *server) microsoftMailCallback(w http.ResponseWriter, r *http.Request) {
 		redirect("failed")
 		return
 	}
-	cookie, err := r.Cookie(microsoftOAuthCookieName)
-	if err != nil {
-		redirect("failed")
-		return
-	}
-	state, verifier, ok := strings.Cut(cookie.Value, ".")
-	stateBytes, stateErr := base64.RawURLEncoding.DecodeString(state)
-	verifierBytes, verifierErr := base64.RawURLEncoding.DecodeString(verifier)
-	if !ok || stateErr != nil || verifierErr != nil || len(stateBytes) != 32 || len(verifierBytes) != 32 || subtle.ConstantTimeCompare([]byte(state), []byte(q.Get("state"))) != 1 || q.Get("code") == "" {
+	verifier, ok := oauth.CallbackVerifier(r, microsoftOAuthCookieName)
+	if !ok {
 		redirect("failed")
 		return
 	}
@@ -187,61 +142,61 @@ func (s *server) microsoftMailCallback(w http.ResponseWriter, r *http.Request) {
 		redirect("failed")
 		return
 	}
-	s.msTokens.put(uid, tok.AccessToken, time.Now().Add(time.Duration(tok.ExpiresIn)*time.Second-calendarTokenSkew))
+	s.msTokens.Put(uid, tok.AccessToken, tok.ExpiresIn)
 	redirect("ok")
 }
 
 // microsoftTokenRequest posts form (plus client credentials and scope) to the token endpoint.
-func (s *server) microsoftTokenRequest(ctx context.Context, form url.Values) (googleTokenResponse, error) {
+func (s *Server) microsoftTokenRequest(ctx context.Context, form url.Values) (oauth.TokenResponse, error) {
 	form.Set("client_id", s.microsoft.clientID)
 	form.Set("client_secret", s.microsoft.clientSecret)
 	form.Set("scope", microsoftMailScope)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, microsoftAuthURL("token"), strings.NewReader(form.Encode()))
 	if err != nil {
-		return googleTokenResponse{}, errMicrosoftUpstream
+		return oauth.TokenResponse{}, errMicrosoftUpstream
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := googleClient.Do(req)
+	resp, err := upstreamClient.Do(req)
 	if err != nil {
 		log.Print("microsoft mail: token endpoint unavailable")
-		return googleTokenResponse{}, errMicrosoftUpstream
+		return oauth.TokenResponse{}, errMicrosoftUpstream
 	}
 	defer resp.Body.Close()
 	var out struct {
-		googleTokenResponse
+		oauth.TokenResponse
 		Error string `json:"error"`
 	}
-	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, maxCalendarUpstreamBody)).Decode(&out)
+	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, maxUpstreamBody)).Decode(&out)
 	if resp.StatusCode != http.StatusOK {
 		if (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnauthorized) && decodeErr == nil && out.Error == "invalid_grant" {
-			return googleTokenResponse{}, errMicrosoftInvalidGrant
+			return oauth.TokenResponse{}, errMicrosoftInvalidGrant
 		}
 		log.Printf("microsoft mail: token status %d", resp.StatusCode)
-		return googleTokenResponse{}, errMicrosoftUpstream
+		return oauth.TokenResponse{}, errMicrosoftUpstream
 	}
 	if decodeErr != nil || out.AccessToken == "" {
 		log.Printf("microsoft mail: invalid token response status %d", resp.StatusCode)
-		return googleTokenResponse{}, errMicrosoftUpstream
+		return oauth.TokenResponse{}, errMicrosoftUpstream
 	}
-	return out.googleTokenResponse, nil
+	return out.TokenResponse, nil
 }
 
-func (s *server) saveMicrosoftToken(ctx context.Context, uid int64, refreshToken string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO microsoft_tokens (user_id, refresh_token, updated_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET refresh_token = excluded.refresh_token, updated_at = excluded.updated_at`, uid, s.auth.sealMicrosoft(uid, refreshToken), shared.NowMillis())
+func (s *Server) saveMicrosoftToken(ctx context.Context, uid int64, refreshToken string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO microsoft_tokens (user_id, refresh_token, updated_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET refresh_token = excluded.refresh_token, updated_at = excluded.updated_at`, uid, s.tokens.SealMicrosoft(uid, refreshToken), shared.NowMillis())
 	return err
 }
 
 // disconnectMicrosoft forgets a revoked or unreadable grant; it reports not connected on success.
-func (s *server) disconnectMicrosoft(ctx context.Context, uid int64) error {
+func (s *Server) disconnectMicrosoft(ctx context.Context, uid int64) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM microsoft_tokens WHERE user_id = ?`, uid); err != nil {
 		return errMicrosoftUpstream
 	}
-	s.msTokens.drop(uid)
+	s.msTokens.Drop(uid)
 	return errMicrosoftNotConnected
 }
 
-func (s *server) microsoftAccessToken(ctx context.Context, uid int64) (string, error) {
-	if value, ok := s.msTokens.get(uid); ok {
+func (s *Server) microsoftAccessToken(ctx context.Context, uid int64) (string, error) {
+	if value, ok := s.msTokens.Get(uid); ok {
 		return value, nil
 	}
 	var sealed []byte
@@ -252,7 +207,7 @@ func (s *server) microsoftAccessToken(ctx context.Context, uid int64) (string, e
 	if err != nil {
 		return "", errMicrosoftUpstream
 	}
-	refreshToken, err := s.auth.openMicrosoft(uid, sealed)
+	refreshToken, err := s.tokens.OpenMicrosoft(uid, sealed)
 	if err != nil {
 		return "", s.disconnectMicrosoft(ctx, uid)
 	}
@@ -269,13 +224,13 @@ func (s *server) microsoftAccessToken(ctx context.Context, uid int64) (string, e
 			log.Print("microsoft mail: storing rotated token failed")
 		}
 	}
-	s.msTokens.put(uid, tok.AccessToken, time.Now().Add(time.Duration(tok.ExpiresIn)*time.Second-calendarTokenSkew))
+	s.msTokens.Put(uid, tok.AccessToken, tok.ExpiresIn)
 	return tok.AccessToken, nil
 }
 
 // microsoftGraphGet decodes one Graph response of at most limit bytes; a rejected access token is
 // dropped so the next call refreshes.
-func (s *server) microsoftGraphGet(ctx context.Context, uid int64, token, path string, query url.Values, limit int64, out any) error {
+func (s *Server) microsoftGraphGet(ctx context.Context, uid int64, token, path string, query url.Values, limit int64, out any) error {
 	u := shared.EnvOr("MICROSOFT_GRAPH_BASE_URL", defaultMicrosoftGraphBaseURL) + path
 	if len(query) != 0 {
 		u += "?" + query.Encode()
@@ -286,7 +241,7 @@ func (s *server) microsoftGraphGet(ctx context.Context, uid int64, token, path s
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
-	resp, err := googleClient.Do(req)
+	resp, err := upstreamClient.Do(req)
 	if err != nil {
 		log.Print("microsoft mail: graph unavailable")
 		return errMicrosoftUpstream
@@ -294,7 +249,7 @@ func (s *server) microsoftGraphGet(ctx context.Context, uid int64, token, path s
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode == http.StatusUnauthorized {
-			s.msTokens.drop(uid)
+			s.msTokens.Drop(uid)
 		}
 		log.Printf("microsoft mail: graph status %d", resp.StatusCode)
 		return errMicrosoftUpstream
@@ -337,7 +292,7 @@ func (m graphMessage) mail() MailMessage {
 }
 
 // microsoftMailToken returns this account's Graph access token; false has already answered.
-func (s *server) microsoftMailToken(w http.ResponseWriter, r *http.Request, uid int64) (string, bool) {
+func (s *Server) microsoftMailToken(w http.ResponseWriter, r *http.Request, uid int64) (string, bool) {
 	if s.microsoft == nil {
 		http.Error(w, microsoftMailNotConfigured, http.StatusServiceUnavailable)
 		return "", false
@@ -354,7 +309,7 @@ func (s *server) microsoftMailToken(w http.ResponseWriter, r *http.Request, uid 
 	return token, true
 }
 
-func (s *server) getMicrosoftMailBox(w http.ResponseWriter, r *http.Request, uid int64) {
+func (s *Server) getMicrosoftMailBox(w http.ResponseWriter, r *http.Request, uid int64) {
 	token, ok := s.microsoftMailToken(w, r, uid)
 	if !ok {
 		return
@@ -362,7 +317,7 @@ func (s *server) getMicrosoftMailBox(w http.ResponseWriter, r *http.Request, uid
 	var folder struct {
 		UnreadItemCount *int `json:"unreadItemCount"`
 	}
-	if err := s.microsoftGraphGet(r.Context(), uid, token, "/v1.0/me/mailFolders/inbox", url.Values{"$select": {"unreadItemCount"}}, maxCalendarUpstreamBody, &folder); err != nil {
+	if err := s.microsoftGraphGet(r.Context(), uid, token, "/v1.0/me/mailFolders/inbox", url.Values{"$select": {"unreadItemCount"}}, maxUpstreamBody, &folder); err != nil {
 		http.Error(w, microsoftMailUpstreamError, http.StatusBadGateway)
 		return
 	}
@@ -373,7 +328,7 @@ func (s *server) getMicrosoftMailBox(w http.ResponseWriter, r *http.Request, uid
 		"$top":     {strconv.Itoa(mailMessageLimit)},
 		"$select":  {"id,subject,from,receivedDateTime,isRead,webLink,bodyPreview"},
 		"$orderby": {"receivedDateTime desc"},
-	}, maxCalendarUpstreamBody, &list); err != nil {
+	}, maxUpstreamBody, &list); err != nil {
 		http.Error(w, microsoftMailUpstreamError, http.StatusBadGateway)
 		return
 	}
@@ -386,7 +341,7 @@ func (s *server) getMicrosoftMailBox(w http.ResponseWriter, r *http.Request, uid
 
 // getMicrosoftMessage serves the body of one message (Graph `body`) with the inline images its HTML
 // references (Graph inline file attachments); other attachments are never requested.
-func (s *server) getMicrosoftMessage(w http.ResponseWriter, r *http.Request, uid int64) {
+func (s *Server) getMicrosoftMessage(w http.ResponseWriter, r *http.Request, uid int64) {
 	id := r.PathValue("message")
 	if !graphMessageIDPattern.MatchString(id) {
 		http.Error(w, "invalid message id", http.StatusBadRequest)
@@ -417,7 +372,7 @@ func (s *server) getMicrosoftMessage(w http.ResponseWriter, r *http.Request, uid
 }
 
 // microsoftInlineImages reads the message's inline file attachments; a failure only leaves the images out.
-func (s *server) microsoftInlineImages(ctx context.Context, uid int64, token, id, html string) []MailImage {
+func (s *Server) microsoftInlineImages(ctx context.Context, uid int64, token, id, html string) []MailImage {
 	var list struct {
 		Value []struct {
 			ContentID    string `json:"contentId"`
@@ -436,11 +391,11 @@ func (s *server) microsoftInlineImages(ctx context.Context, uid int64, token, id
 	return images.list
 }
 
-func (s *server) disconnectMicrosoftMail(w http.ResponseWriter, r *http.Request, uid int64) {
+func (s *Server) disconnectMicrosoftMail(w http.ResponseWriter, r *http.Request, uid int64) {
 	if _, err := s.db.ExecContext(r.Context(), `DELETE FROM microsoft_tokens WHERE user_id = ?`, uid); err != nil {
 		shared.InternalError(w, "delete microsoft token", err)
 		return
 	}
-	s.msTokens.drop(uid)
+	s.msTokens.Drop(uid)
 	w.WriteHeader(http.StatusNoContent)
 }

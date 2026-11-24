@@ -1,7 +1,6 @@
-package main
+package calendar
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,17 +11,44 @@ import (
 	"testing"
 	"time"
 
+	"dashboard/internal/oauth"
 	"dashboard/internal/shared"
+	"dashboard/internal/store"
 	"dashboard/internal/testutil"
 )
 
-func calendarSession(t *testing.T, s *server, sub, refresh string) http.Handler {
+// newTestServer returns a calendar server on a fresh database and a handler signed in as sub-a,
+// which has no calendar grant.
+func newTestServer(t *testing.T, path string) (*Server, http.Handler) {
 	t.Helper()
-	token, err := s.signIn(context.Background(), sub, sub+"@example.com", googleTokenResponse{RefreshToken: refresh, Scope: calendarScope}, "")
+	db, err := store.Open(path)
 	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	google, tokens := testutil.OAuth(t)
+	s := New(db, google, tokens)
+	return s, testutil.AsUser(s.routes(), testutil.AddUser(t, db, "sub-a", "a@example.com"))
+}
+
+func (s *Server) routes() http.Handler {
+	mux := http.NewServeMux()
+	s.Register(mux, testutil.Authed)
+	return mux
+}
+
+// calendarSession stores the calendar grant refresh for account sub, as sign-in does, and returns a
+// handler signed in as sub.
+func calendarSession(t *testing.T, s *Server, sub, refresh string) http.Handler {
+	t.Helper()
+	var uid int64
+	if err := s.db.QueryRow(`INSERT INTO users (google_sub, email, created_at) VALUES (?, ?, 0) ON CONFLICT (google_sub) DO UPDATE SET email = excluded.email RETURNING id`, sub, sub+"@example.com").Scan(&uid); err != nil {
 		t.Fatal(err)
 	}
-	return withSession(s.routes(), token)
+	if _, err := s.db.Exec(`INSERT INTO google_tokens (user_id, refresh_token, updated_at) VALUES (?, ?, 0) ON CONFLICT (user_id) DO UPDATE SET refresh_token = excluded.refresh_token`, uid, s.tokens.SealGoogle(uid, refresh)); err != nil {
+		t.Fatal(err)
+	}
+	return testutil.AsUser(s.routes(), uid)
 }
 
 func setCalendarEnv(t *testing.T, tokenURL, baseURL string) http.Handler {
@@ -215,10 +241,10 @@ func TestCalendarAccountTokensAreIsolated(t *testing.T) {
 		switch r.Form.Get("refresh_token") {
 		case "refresh-a":
 			callsA.Add(1)
-			shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "access-a", ExpiresIn: 3600})
+			shared.WriteJSON(w, 200, oauth.TokenResponse{AccessToken: "access-a", ExpiresIn: 3600})
 		case "refresh-b":
 			callsB.Add(1)
-			shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "access-b", ExpiresIn: 3600})
+			shared.WriteJSON(w, 200, oauth.TokenResponse{AccessToken: "access-b", ExpiresIn: 3600})
 		default:
 			http.Error(w, "wrong account", 400)
 		}
@@ -288,7 +314,7 @@ func TestCalendarRefreshFailures(t *testing.T) {
 func TestCalendarUnreadableTokenDisconnects(t *testing.T) {
 	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	h := calendarSession(t, s, "sub-a", "refresh-a")
-	if _, err := s.db.Exec(`UPDATE google_tokens SET refresh_token = ?`, s.auth.seal(999, "refresh-a")); err != nil {
+	if _, err := s.db.Exec(`UPDATE google_tokens SET refresh_token = ?`, s.tokens.SealGoogle(999, "refresh-a")); err != nil {
 		t.Fatal(err)
 	}
 	testutil.Expect(t, getCalendar(h, ""), 403)
@@ -305,7 +331,7 @@ func TestCalendarUnauthorizedDropsAccessToken(t *testing.T) {
 	var calls atomic.Int32
 	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "access-a", ExpiresIn: 3600})
+		shared.WriteJSON(w, 200, oauth.TokenResponse{AccessToken: "access-a", ExpiresIn: 3600})
 	}))
 	defer token.Close()
 	cal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "private upstream detail", 401) }))

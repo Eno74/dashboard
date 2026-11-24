@@ -1,4 +1,4 @@
-package main
+package mail
 
 import (
 	"context"
@@ -37,7 +37,7 @@ func useMailImageNet(t *testing.T, port string) {
 func getMailImage(target string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodGet, "/api/mail/image?url="+url.QueryEscape(target), nil)
 	rec := httptest.NewRecorder()
-	(&server{}).getMailImage(rec, req, 1)
+	(&Server{}).getMailImage(rec, req, 1)
 	return rec
 }
 
