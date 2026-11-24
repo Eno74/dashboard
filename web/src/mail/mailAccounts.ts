@@ -4,11 +4,11 @@
 // non-extractable AES-GCM key and kept in IndexedDB `dashboard-mail`; the
 // plaintext exists only right before `POST /api/mail/imap` (or `.../messages/{uid}`).
 // Neither the list nor the passwords are removed on logout (docs/data-model.md).
-import { GMAIL_ID_PATTERN, getGmailMessage, getMicrosoftMessage, postImapMessage } from './api.ts';
-import { removeMailCache } from './cache.ts';
-import { isRecord } from './guards.ts';
+import { getGmailMessage, getMicrosoftMessage, GMAIL_ID_PATTERN, postImapMessage } from './api.ts';
+import { removeMailCache } from '../lib/cache.ts';
+import { isRecord } from '../lib/guards.ts';
 import type { GmailAccount, MailAccount, MailBody, MailBox, MailMessage, MailProvider } from './model.ts';
-import { defineStore, type Store } from './store.ts';
+import { defineStore, type Store } from '../lib/store.ts';
 
 export const MAIL_PROVIDER_NAMES: Record<MailProvider, string> = {
   gmail: 'Gmail',

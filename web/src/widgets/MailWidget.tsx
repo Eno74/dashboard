@@ -1,8 +1,8 @@
 import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { type Cached, getMailCache } from '../lib/cache.ts';
-import { mailAccountsStoreFor, MAIL_PROVIDER_NAMES, sortedRecentMail } from '../lib/mailAccounts.ts';
-import type { MailAccount, MailBox } from '../lib/model.ts';
+import { mailAccountsStoreFor, MAIL_PROVIDER_NAMES, sortedRecentMail } from '../mail/mailAccounts.ts';
+import type { MailAccount, MailBox } from '../mail/model.ts';
 import { diveIntoWidget } from '../space/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { MAIL_HASH } from '../lib/route.ts';

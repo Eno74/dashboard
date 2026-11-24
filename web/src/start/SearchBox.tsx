@@ -1,7 +1,7 @@
 import { type CSSProperties, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { searchUrl } from './search.ts';
 import { DASHBOARD_HASH } from '../lib/route.ts';
-import { getSearchSuggestions } from '../lib/api.ts';
+import { getSearchSuggestions } from './search.ts';
 import { preparePortal, returnThroughSearch } from '../space/portalTransition.ts';
 
 /** Pause after the last keystroke before asking for suggestions. */

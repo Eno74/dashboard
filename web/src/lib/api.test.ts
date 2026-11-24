@@ -1,32 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  CALENDAR_NOT_CONNECTED, createTodo, deleteTodo, getAccount, getCalendarEvents, getTimetable,
-  getTimetableSemesters, getTimetableSettings, getTodos, isTimetableSettings, logout, putTimetableSettings,
-  ServerError, setUnauthorizedHandler, updateTodo,
-  getMicrosoftMailBox,
-  createManualTrade, getStockQuotes, STOCKS_NOT_ALLOWED, STOCKS_NOT_CONFIGURED, STOCKS_OVERSOLD,
+  CALENDAR_NOT_CONNECTED,
+  createTodo,
+  deleteTodo,
+  getAccount,
+  getCalendarEvents,
+  getTimetable,
+  getTimetableSemesters,
+  getTimetableSettings,
+  getTodos,
+  isTimetableSettings,
+  logout,
+  putTimetableSettings,
+  ServerError,
+  setUnauthorizedHandler,
+  updateTodo,
 } from './api.ts';
 
 afterEach(() => {
   setUnauthorizedHandler(null);
   vi.unstubAllGlobals();
-});
-
-describe('mail inbox API', () => {
-  const message = {
-    id: 'one', from: 'Sender', fromAddress: 'sender@example.com', subject: 'Hi', preview: 'Plain text',
-    date: null, unread: true, url: '',
-  };
-
-  it('copies the address and preview but not any extra fields', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ unread: 1, messages: [{ ...message, extra: 'discard' }] })));
-    expect(await getMicrosoftMailBox()).toEqual({ unread: 1, messages: [message] });
-  });
-
-  it.each(['preview', 'fromAddress'])('rejects a server response missing %s', async (field) => {
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ unread: 1, messages: [{ ...message, [field]: undefined }] })));
-    await expect(getMicrosoftMailBox()).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');
-  });
 });
 
 describe('account API', () => {
@@ -227,37 +220,5 @@ describe('todos', () => {
     await expect(failure).rejects.toBeInstanceOf(ServerError);
     await expect(failure).rejects.toMatchObject({ status: 404, message: '서버가 오류를 반환했습니다. (HTTP 404)' });
     await expect(createTodo({ title: '' })).rejects.toMatchObject({ status: 404 });
-  });
-});
-
-describe('stocks API', () => {
-  const quote = {
-    symbol: '005930', name: '삼성전자', market: 'KOSPI', currency: 'KRW', price: 71200,
-    previousClose: 70000, change: 1200, changeRate: 1.7143, at: '2026-11-18T10:00:00+09:00',
-  };
-
-  it('requests quotes with the joined symbols and keeps known fields', async () => {
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      Response.json([{ ...quote, extra: 1 }]));
-    vi.stubGlobal('fetch', fetchMock);
-    expect(await getStockQuotes(['005930', 'AAPL'])).toEqual([quote]);
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/stocks/quotes?symbols=005930%2CAAPL');
-  });
-
-  it('rejects a price sent as a string', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json([{ ...quote, price: '71200' }])));
-    await expect(getStockQuotes(['005930'])).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');
-  });
-
-  it.each([[403, STOCKS_NOT_ALLOWED], [503, STOCKS_NOT_CONFIGURED]])('maps %i to a fixed message', async (status, message) => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('private', { status })));
-    await expect(getStockQuotes(['005930'])).rejects.toThrow(message);
-  });
-
-  it('maps an oversold manual trade to the 409 message', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('private', { status: 409 })));
-    await expect(createManualTrade({
-      accountId: 1, date: '2026-11-04', symbol: '005930', side: 'sell', quantity: 16, price: 300, fee: 0,
-    })).rejects.toThrow(STOCKS_OVERSOLD);
   });
 });

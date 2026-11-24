@@ -1,41 +1,59 @@
+import { isDorm, isSemester } from './api.ts';
 import {
-  isContestField, isContestMarkList, isContestTarget, isDorm, isHackathonList, isHackathonSource, isMailBox, isMarketIndexList, isMarketWeather,
-  isPortfolio, isSemester, isStockEventList, isStockGradeList, isStockRuleList, isStockTradeList,
-} from './api.ts';
-import { KOREAN_REGIONS } from './hackathons.ts';
+  isContestField,
+  isContestMarkList,
+  isContestTarget,
+  isHackathonList,
+  isHackathonSource,
+} from '../hackathons/api.ts';
+import { isMailBox } from '../mail/api.ts';
+import {
+  isMarketIndexList,
+  isMarketWeather,
+  isPortfolio,
+  isStockEventList,
+  isStockGradeList,
+  isStockRuleList,
+  isStockTradeList,
+} from '../stocks/api.ts';
+import { KOREAN_REGIONS } from '../hackathons/hackathons.ts';
 import { isRecord } from './guards.ts';
 import type {
   CalendarEvent,
-  ContestField,
-  ContestMark,
-  ContestTarget,
   CryptoTicker,
   DashboardLayout,
   Dorm,
   DormMenu,
   EconomyIndicator,
   GeoLocation,
-  HackathonFilter,
-  HackathonList,
-  HackathonSource,
   Link,
-  MailBox,
-  ManualAccount,
-  MarketIndex,
-  MarketWeather,
   MemoSection,
-  Portfolio,
   Settings,
-  StockEventList,
-  StockGradeList,
-  StockQuote,
-  StockRule,
-  StockTradeList,
   Timetable,
   TimetableSettings,
   Todo,
   Weather,
 } from './model.ts';
+import type {
+  ContestField,
+  ContestMark,
+  ContestTarget,
+  HackathonFilter,
+  HackathonList,
+  HackathonSource,
+} from '../hackathons/model.ts';
+import type { MailBox } from '../mail/model.ts';
+import type {
+  ManualAccount,
+  MarketIndex,
+  MarketWeather,
+  Portfolio,
+  StockEventList,
+  StockGradeList,
+  StockQuote,
+  StockRule,
+  StockTradeList,
+} from '../stocks/model.ts';
 import { defineStore, removeStoredValues, type Store } from './store.ts';
 import { isDashboardLayout } from './layout.ts';
 

@@ -3,37 +3,37 @@
 import {
   CRYPTO_MAX_MARKETS,
   getCalendarEvents,
-  getContestMarks,
   getCryptoTickers,
   getEconomyIndicators,
-  getGmailInbox,
-  getHackathons,
   getLinks,
   getMeals,
-  getMarketWeather,
-  getMarketIndices,
   getMemoSections,
-  getMicrosoftMailBox,
-  getPortfolio,
-  getStockAccounts,
-  getStockEvents,
-  getStockGrades,
-  getStockRules,
-  getStockQuotes,
-  getStockTrades,
-  getStockWatchlist,
   getTimetable,
   getTimetableSettings,
   getTodos,
   isCryptoMarket,
   isDorm,
   isSemester,
-  postImapMailBox,
 } from '../../lib/api.ts';
+import { getContestMarks, getHackathons } from '../../hackathons/api.ts';
+import { getGmailInbox, getMicrosoftMailBox, postImapMailBox } from '../../mail/api.ts';
+import {
+  getMarketIndices,
+  getMarketWeather,
+  getPortfolio,
+  getStockAccounts,
+  getStockEvents,
+  getStockGrades,
+  getStockQuotes,
+  getStockRules,
+  getStockTrades,
+  getStockWatchlist,
+} from '../../stocks/api.ts';
 import { caches, getMailCache, getMealsCache, getTimetableCache, layoutStoreFor, refreshCache } from '../../lib/cache.ts';
-import { keepFailedSources } from '../../lib/hackathons.ts';
-import { MAIL_PASSWORD_MISSING, mailAccountsStoreFor, readMailPassword } from '../../lib/mailAccounts.ts';
-import type { Dorm, MailAccount, MailBox } from '../../lib/model.ts';
+import { keepFailedSources } from '../../hackathons/hackathons.ts';
+import { MAIL_PASSWORD_MISSING, mailAccountsStoreFor, readMailPassword } from '../../mail/mailAccounts.ts';
+import type { Dorm } from '../../lib/model.ts';
+import type { MailAccount, MailBox } from '../../mail/model.ts';
 import { activeRefreshOptions, isRefreshTargetActive, type RefreshOptions } from '../../lib/refresh.ts';
 import { activeAccount } from '../../lib/session.ts';
 

@@ -5,17 +5,23 @@ import { LoginPanel } from '../dashboard/LoginPanel.tsx';
 import { DivePage } from '../layout/DivePage.tsx';
 import { PageLayout } from '../layout/PageLayout.tsx';
 import {
-  disconnectGmail, disconnectMicrosoftMail, GMAIL_CONNECT_URL, getGmailAccounts, MAIL_BODY_NEEDS_RECONNECT, MAIL_LOGIN_FAILED,
-  MAIL_NOT_CONNECTED, MICROSOFT_MAIL_CONNECT_URL,
-} from '../lib/api.ts';
+  disconnectGmail,
+  disconnectMicrosoftMail,
+  getGmailAccounts,
+  GMAIL_CONNECT_URL,
+  MAIL_BODY_NEEDS_RECONNECT,
+  MAIL_LOGIN_FAILED,
+  MAIL_NOT_CONNECTED,
+  MICROSOFT_MAIL_CONNECT_URL,
+} from './api.ts';
 import type { Cached } from '../lib/cache.ts';
 import {
   addMailAccount, consumeMailConnectResult, fetchMailBody, groupMailByDate, listMailTime, MAIL_PASSWORD_MISSING,
   MAIL_PROVIDER_NAMES, MAIL_WEBMAIL_URLS, type MailAccountDraft, mailAccountsStoreFor, NAVER_IMAP_HOST, removeMailAccount,
   sortedRecentMail, syncGmailAccounts, updateMailPassword,
-} from '../lib/mailAccounts.ts';
+} from './mailAccounts.ts';
 import { fillMailFrame, mailFrameShell } from './mailHtml.ts';
-import type { MailAccount, MailBody, MailBox, MailMessage, MailProvider } from '../lib/model.ts';
+import type { MailAccount, MailBody, MailBox, MailMessage, MailProvider } from './model.ts';
 import { BREAKPOINTS } from '../lib/layout.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useActiveAccount } from '../lib/session.ts';

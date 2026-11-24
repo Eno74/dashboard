@@ -1,13 +1,13 @@
 import { type MouseEvent, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { caches, contestsSeenAt, settings } from '../lib/cache.ts';
-import { countryName, filterHackathons, HACKATHON_SOURCE_NAMES, hackathonDeadlineLabel, isNewContest, markOf } from '../lib/hackathons.ts';
-import type { ContestMark, Hackathon } from '../lib/model.ts';
+import { countryName, filterHackathons, HACKATHON_SOURCE_NAMES, hackathonDeadlineLabel, isNewContest, markOf } from '../hackathons/hackathons.ts';
+import type { ContestMark, Hackathon } from '../hackathons/model.ts';
 import { diveIntoWidget } from '../space/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { HACKATHONS_HASH } from '../lib/route.ts';
 import { useCached, useStore } from '../lib/useCached.ts';
-import { useNow } from '../lib/useNow.ts';
+import { useNow } from '../hackathons/useNow.ts';
 import { CacheStatus } from './CacheStatus.tsx';
 import { CardState } from './Card.tsx';
 import type { WidgetProps } from './types.ts';

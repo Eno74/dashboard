@@ -1,6 +1,14 @@
+import type { CalendarEvent, CalendarEventInput } from '../lib/model.ts';
 import type {
-  CalendarEvent, CalendarEventInput, ContestField, ContestMark, ContestTarget, Hackathon, HackathonFilter, HackathonList, HackathonPeriodKind,
-  HackathonPlace, HackathonSource,
+  ContestField,
+  ContestMark,
+  ContestTarget,
+  Hackathon,
+  HackathonFilter,
+  HackathonList,
+  HackathonPeriodKind,
+  HackathonPlace,
+  HackathonSource,
 } from './model.ts';
 
 const DAY_MS = 86_400_000;
