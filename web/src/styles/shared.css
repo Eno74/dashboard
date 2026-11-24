@@ -233,23 +233,16 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { t
   pointer-events: all;
   background: transparent;
 }
-/* The start screen hands over after START_EXIT_MS (space/entryTuning.ts): its search dips once and the route
-   changes when this animation ends, so the warp plays over the dashboard. */
+/* The search's dip on entry is dipSearch (space/portalTransition.ts); the route changes after START_EXIT_MS. */
 .start:has(.search-expansion) .search {
   pointer-events: none;
   position: relative;
   z-index: 101;
-  animation: follow-receding-search var(--start-exit-ms) cubic-bezier(.55, 0, .25, 1) both;
 }
 .start:has(.search-expansion) .start-weather,
 .start:has(.search-expansion) .links { pointer-events: none; }
 .portal-widgets .widget { overflow: visible; }
 .portal-widgets { pointer-events: none; }
-@keyframes follow-receding-search {
-  0% { transform: scale(1); }
-  45% { transform: scale(.94); }
-  100% { transform: scale(1); }
-}
 
 .portal-returning .widget { overflow: visible; }
 .portal-returning { pointer-events: none; }
@@ -274,6 +267,4 @@ html:has(.dashboard.portal-surfacing) { overflow-anchor: none; }
   .search,
   .app-space,
   .app-space::before { transition: none; }
-  .start:has(.search-expansion) .search,
-  .search-expansion { animation-duration: .01ms; }
 }

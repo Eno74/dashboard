@@ -2,7 +2,8 @@ import { type CSSProperties, type KeyboardEvent, useEffect, useId, useLayoutEffe
 import { searchUrl } from './search.ts';
 import { DASHBOARD_HASH } from '../lib/route.ts';
 import { getSearchSuggestions } from './search.ts';
-import { preparePortal, returnThroughSearch } from '../space/portalTransition.ts';
+import { dipSearch, preparePortal, returnThroughSearch } from '../space/portalTransition.ts';
+import { START_EXIT_MS } from '../space/entryTuning.ts';
 
 /** Pause after the last keystroke before asking for suggestions. */
 const SUGGEST_DELAY_MS = 120;
@@ -24,6 +25,12 @@ export function SearchBox({ focusOnMount = false }: { focusOnMount?: boolean }) 
   const returnController = useRef<AbortController | null>(null);
   const [returning, setReturning] = useState(false);
   useEffect(() => () => returnController.current?.abort(), []);
+  // The route changes while the search's dip is still under way; the dashboard's search carries it on.
+  useEffect(() => {
+    if (expansion === null) return;
+    const timer = window.setTimeout(() => { location.hash = DASHBOARD_HASH; }, START_EXIT_MS);
+    return () => clearTimeout(timer);
+  }, [expansion]);
 
   useEffect(() => {
     const query = typed.trim();
@@ -134,6 +141,7 @@ export function SearchBox({ focusOnMount = false }: { focusOnMount?: boolean }) 
     const rect = form.current?.getBoundingClientRect();
     if (!rect) return;
     preparePortal(rect);
+    if (form.current) dipSearch(form.current);
     setExpansion({
       left: rect.left, top: rect.top, width: rect.width, height: rect.height,
     });
@@ -143,9 +151,6 @@ export function SearchBox({ focusOnMount = false }: { focusOnMount?: boolean }) 
     <>
     <form
       ref={form}
-      onAnimationEnd={(event) => {
-        if (event.target === event.currentTarget && expansion !== null) location.hash = DASHBOARD_HASH;
-      }}
       className="search"
       onSubmit={(event) => {
         event.preventDefault();
