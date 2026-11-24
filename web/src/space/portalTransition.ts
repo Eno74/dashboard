@@ -4,6 +4,7 @@ import {
   ENTRY_EASE,
   ENTRY_MS,
   LAND_AT,
+  RETURN_EASE,
   RETURN_MS,
   SEARCH_RETURN_MS,
   START_EXIT_MS,
@@ -24,8 +25,6 @@ let portal: (SearchBounds & { at: number }) | null = null;
 let returning: SearchBounds | null = null;
 /** How much larger than its resting size the search is while the camera pulls back. */
 const SEARCH_ENLARGE = 1.18;
-/** Return camera ease: starts at once and settles. */
-const RETURN_EASE = 'cubic-bezier(.3, 0, .2, 1)';
 /** Ease-out only, both ways (easeOutCubic): a sharper curve seemed to start halfway. */
 const WIDGET_EASING = 'cubic-bezier(.33, 1, .68, 1)';
 /** Dashboard half of the page dive transition; with LAND_MS the whole trip takes 0.8 s (1 s at 1.25x speed). */
