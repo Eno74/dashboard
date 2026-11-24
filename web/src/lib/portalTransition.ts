@@ -1,5 +1,6 @@
 import { useLayoutEffect, type RefObject } from 'react';
 import { pageHash, START_HASH } from './route.ts';
+import { warpIn, warpOut } from './skyWarp.ts';
 
 interface SearchBounds {
   x: number;
@@ -10,6 +11,8 @@ interface SearchBounds {
 
 let portal: (SearchBounds & { at: number }) | null = null;
 let returning: SearchBounds | null = null;
+/** The camera move between the start screen and the dashboard (the default `--sky-ms` in shared.css). */
+const CAMERA_MS = 950;
 /** How much larger than its resting size the search is while the camera pulls back. */
 const SEARCH_ENLARGE = 1.18;
 /** One widget's flight between its place and the search box, both directions (1.3x the original 780ms / 90ms). */
@@ -103,6 +106,7 @@ export function preparePortal(rect: DOMRect): void {
   const sky = document.querySelector<HTMLElement>('.app-space');
   sky?.style.setProperty('--portal-x', `${x}px`);
   sky?.style.setProperty('--portal-y', `${y}px`);
+  warpIn(CAMERA_MS);
   // Project stationary world objects through one moving camera/vanishing point.
   // The more distant sky has less parallax than the foreground UI.
   for (const element of document.querySelectorAll<HTMLElement>('.start .clock, .start .start-greeting, .start .links, .start .start-weather')) {
@@ -115,7 +119,7 @@ export function preparePortal(rect: DOMRect): void {
       { transform: 'translate(0, 0) scale(1)', opacity: 1 },
       { opacity: 1, offset: .45 },
       { transform: `translate(${dx}px, ${dy}px) scale(${scale})`, opacity: 0 },
-    ], { duration: 950, easing: 'cubic-bezier(.55, 0, .25, 1)', fill: 'forwards' });
+    ], { duration: CAMERA_MS, easing: 'cubic-bezier(.55, 0, .25, 1)', fill: 'forwards' });
   }
 }
 
@@ -230,6 +234,7 @@ export function useStartReturn(): void {
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
     const animations: Animation[] = [];
+    warpOut(CAMERA_MS);
     for (const element of document.querySelectorAll<HTMLElement>('.start .clock, .start .start-greeting, .start .links, .start .start-weather')) {
       const bounds = element.getBoundingClientRect();
       const sky = element.classList.contains('space-sky');
@@ -245,7 +250,7 @@ export function useStartReturn(): void {
         },
         { transform: 'translate(0, 0) scale(1)', opacity: 1, filter: 'blur(0px)' },
       ], {
-        duration: 950,
+        duration: CAMERA_MS,
         delay,
         fill: 'backwards',
         easing: 'cubic-bezier(.55, 0, .25, 1)',
@@ -259,7 +264,7 @@ export function useStartReturn(): void {
         transform: `translate(${from.x - x}px, ${from.y - y}px) scale(${from.width / rect.width * SEARCH_ENLARGE}, ${from.height / rect.height * SEARCH_ENLARGE})`,
       },
       { transform: 'translate(0, 0) scale(1)' },
-    ], { duration: 950, easing: 'cubic-bezier(.55, 0, .25, 1)' }));
+    ], { duration: CAMERA_MS, easing: 'cubic-bezier(.55, 0, .25, 1)' }));
     void Promise.all(animations.map((animation) => animation.finished)).then(() => { returning = null; }, () => {});
     return () => { for (const animation of animations) animation.cancel(); };
   }, []);

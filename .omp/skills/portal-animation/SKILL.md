@@ -5,12 +5,13 @@ description: 시작화면↔대시보드 전환(검색창 포털, 하늘 확대,
 
 # 포털 전환 애니메이션
 
-코드: `web/src/lib/portalTransition.ts`(`preparePortal`, `useWidgetEntrance`, `returnThroughSearch`, `useStartReturn`), `web/src/start/SearchBox.tsx`(시작), `web/src/styles/shared.css`(`.app-space` 하늘, `follow-receding-search`), `web/src/lib/spaceSky.ts`·`useSpaceSky.ts`(하늘 그림).
+코드: `web/src/lib/portalTransition.ts`(`preparePortal`, `useWidgetEntrance`, `returnThroughSearch`, `useStartReturn`), `web/src/start/SearchBox.tsx`(시작), `web/src/styles/shared.css`(`.app-space` 하늘, `.app-space-far` 성운, `follow-receding-search`), `web/src/lib/spaceSky.ts`·`useSpaceSky.ts`(하늘 그림), `web/src/lib/skyWarp.ts`(입장·퇴장 별빛 효과).
 
 ## 흐름
 
-- **입장**: 검색창 더블클릭 → `preparePortal`이 검색창 중심을 저장하고 `.app-space`에 `--portal-x/y`를 넣음 → 하늘이 그 점을 향해 확대·회전·어두워짐(CSS 전환 950ms) → 검색창 애니메이션 끝나면 해시 이동 → 대시보드 검색창이 날아와 자리 잡음(`SEARCH_ARRIVE_MS`) → 그 뒤 위젯이 검색창에서 나옴(`WIDGET_MS`, `WIDGET_STAGGER_MS` 간격).
-- **퇴장**: 위젯이 역순으로 검색창에 들어감 → 검색창이 커졌다가 시작화면 위치로 이동 → 해시 이동 → 하늘 복귀, 시작화면 요소가 날아와 자리 잡음.
+- **입장**: 검색창 더블클릭 → `preparePortal`이 검색창 중심을 저장하고 `.app-space`에 `--portal-x/y`를 넣음 → 하늘이 그 점을 향해 확대·회전·어두워짐(CSS 전환 `CAMERA_MS` 950ms) → 검색창 애니메이션 끝나면 해시 이동 → 대시보드 검색창이 날아와 자리 잡음(`SEARCH_ARRIVE_MS`) → 그 뒤 위젯이 검색창에서 나옴(`WIDGET_MS`, `WIDGET_STAGGER_MS` 간격).
+  - 같은 순간 `warpIn`이 별빛 줄기(카메라가 가장 빠른 47% 무렵 최대), 도착 순간(72%)의 은하 중심 빛 번짐과 화면 가장자리 색 번짐을 시작한다. 모두 더블클릭 때 한 번 그린 층을 `transform`·`opacity`로만 움직이고 끝나면 지운다. 시간은 `CAMERA_MS`의 비율이라 하늘 속도를 바꾸면 같이 따라간다.
+- **퇴장**: 위젯이 역순으로 검색창에 들어감 → 검색창이 커졌다가 시작화면 위치로 이동 → 해시 이동 → 하늘 복귀(`warpOut`의 약한 역방향 줄기), 시작화면 요소가 날아와 자리 잡음.
 - **위젯 페이지(주식·공모전·메일)**: 한 번의 이동을 로그 곡선 하나로 보고 앞 절반(`LOG_FIRST`)은 떠나는 화면과 하늘, 뒤 절반(`LOG_SECOND`)은 도착하는 화면이 쓴다. 들어갈 때는 `diveIntoWidget` → `useDiveArrival`, 나올 때는 `surfaceToDashboard` → `useDashboardSurface`다. 나올 때 하늘은 `.page.portal-leaving`로 첫 프레임부터 같이 물러난다.
   - 나가는 길(돌아가기 버튼, 브라우저 뒤로가기)은 모두 해시를 먼저 바꾼다. `DivePage`가 `holdRoute`(`lib/route.ts`)로 퇴장이 끝날 때까지 페이지를 화면에 남긴다. 해시를 직접 바꾸는 퇴장 코드를 새로 만들지 않는다.
   - 스크롤은 앱이 맞춘다(`history.scrollRestoration = 'manual'`). 돌아오는 동안에는 `overflow-anchor: none`으로 브라우저의 스크롤 보정을 끈다.
@@ -25,7 +26,9 @@ description: 시작화면↔대시보드 전환(검색창 포털, 하늘 확대,
 6. **효과 정리.** `useLayoutEffect` 안에서 만든 애니메이션은 cleanup에서 `cancel()`한다. 취소된 애니메이션의 `finished` 처리(클래스 제거 등)는 `active` 플래그로 막는다. StrictMode가 효과를 두 번 실행해 첫 실행의 정리가 두 번째 실행의 클래스를 지운 적이 있다(위젯이 칸 모양으로 잘림).
 7. **측정 후 레이아웃이 움직이지 않게.** 출발점은 마운트 때 잰다. 스크롤바가 생겨 옆으로 밀리지 않도록 `html { scrollbar-gutter: stable }`.
 8. **하늘 변형 여유.** 회전·오버슈트 동안 모서리가 비지 않게 정지 배율을 1보다 크게 둔다(16:9에서 5°는 약 1.16배 필요, 기준점이 가운데가 아니면 더).
-   - 하늘은 사진이 아니라 워커가 WebGL로 한 번 그린 캔버스다. 가장 깊은 배율(`SKY_DEPTH`, 지금 1.487)에서 텍셀 하나가 기기 픽셀 하나가 되게 그리므로, 더 깊은 배율을 추가하면 `SKY_DEPTH`도 같이 바꾼다(아니면 그 깊이에서 흐려진다). 크기 상한은 4096²픽셀(64MB)이고 4K를 넘는 화면은 상한 안에서 그린다. 전환 중에는 다시 그리지 않는다(창 크기·DPR 변경 때만).
+   - 하늘은 사진이 아니라 워커가 WebGL로 한 번 그린 캔버스 두 장이다: 별(투명 배경, 전체 해상도)과 그 뒤의 성운(¼ 해상도, 화면 밖으로 `NEBULA_MARGIN`만큼 더 그림). 성운은 `.app-space-far`가 카메라 안에서 되돌려 덜 확대된다(1.04 → 1.14 → 1.25, 별은 1.04 → 1.26 → 1.487). 가장 깊은 배율(`SKY_DEPTH`, 지금 1.487)에서 별 텍셀 하나가 기기 픽셀 하나가 되게 그리므로, 더 깊은 배율을 추가하면 `SKY_DEPTH`도 같이 바꾼다(아니면 그 깊이에서 흐려진다). 크기 상한은 별 층 4096²픽셀(64MB)이고 4K를 넘는 화면은 상한 안에서 그린다. 전환 중에는 다시 그리지 않는다(창 크기·DPR 변경 때만).
+   - `bitmaprenderer` 캔버스는 `width`·`height` 속성이 고유 크기다. 비트맵을 넣기 전에 비트맵 크기로 맞추지 않으면 `object-fit: cover`가 300×150(2:1) 기준으로 늘린다.
+   - 별빛 효과는 GPU와 같은 해시(`brightStars`, 단정밀도)로 별 위치를 CPU에서 찾는다. 별 층 표(`BRIGHT_LAYERS`, `STAR_HUES`)를 바꾸면 셰이더와 효과가 같이 바뀐다.
 9. **동작 줄이기**: `prefers-reduced-motion: reduce`면 애니메이션 없이 바로 이동한다. 새 애니메이션도 같은 분기를 둔다.
 
 ## 확인
