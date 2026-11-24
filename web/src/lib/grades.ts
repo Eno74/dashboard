@@ -39,12 +39,16 @@ const MISSING_TEXT: Readonly<Record<GradeFactorId, { source: string; data: strin
   flow: { source: '미국 종목은 투자자별 매매 자료가 없습니다', data: '전 20거래일 수급 자료가 없습니다', input: '전 20거래일 수급이 필요합니다' },
 };
 
-/** Status of a factor without a value: "자료 없음", "출처 없음" or "쌓이는 중 (12거래일 더)". */
-export function missingLabel(factor: GradeFactor): string {
+/**
+ * Status of a factor without a value: "자료 없음", "출처 없음" or "쌓이는 중 (12거래일 더)". A preview
+ * has no stored past to build up, so its accumulating factors say "비교 기록 없음" instead.
+ */
+export function missingLabel(factor: GradeFactor, preview = false): string {
   switch (factor.status) {
     case 'no-source':
       return '출처 없음';
     case 'accumulating': {
+      if (preview && (factor.waitFor === 'history' || factor.id === 'revision')) return '비교 기록 없음';
       const unit = factor.id === 'revision' && factor.waitFor === 'input' ? '일' : '거래일';
       return `쌓이는 중 (${factor.remaining ?? 0}${unit} 더)`;
     }
@@ -53,12 +57,16 @@ export function missingLabel(factor: GradeFactor): string {
   }
 }
 
-function missingWhy(factor: GradeFactor, symbol: string): string {
+function missingWhy(factor: GradeFactor, grade: StockGrade): string {
   const text = MISSING_TEXT[factor.id];
   switch (factor.status) {
     case 'no-source':
-      return marketOf(symbol) === 'US' && text.source !== '' ? text.source : '이 요인을 넣기 전에 매긴 등급입니다. 다음 등급 갱신 때 다시 계산합니다';
+      return marketOf(grade.symbol) === 'US' && text.source !== '' ? text.source : '이 요인을 넣기 전에 매긴 등급입니다. 다음 등급 갱신 때 다시 계산합니다';
     case 'accumulating':
+      if (grade.preview && factor.waitFor === 'history') {
+        return '이 요인 값이 있는 관심·보유 종목이 10개보다 적어 자기 지난 값과 비교하는데, 추적하지 않는 종목이라 지난 값이 없습니다';
+      }
+      if (grade.preview && factor.id === 'revision') return '추적하지 않는 종목이라 30일 전 컨센서스가 없습니다';
       return factor.waitFor === 'history' ? '자기 지난 값 60거래일 치가 모여야 순위를 매깁니다' : text.input;
     default:
       return text.data;
@@ -161,7 +169,7 @@ export interface FactorRow {
   label: string;
   /** "상위 9%" ("상위 9% · 1년" against the symbol's own past); empty when missing. */
   rank: string;
-  /** factorValue; empty when missing. */
+  /** factorValue; also on a missing factor whose value waits for its own history, else empty. */
   value: string;
   /** The expanded text: the inputs in words and the full standing, or why the factor is missing. */
   detail: string;
@@ -181,8 +189,9 @@ export function factorSummary(grade: StockGrade): FactorSummary {
     const name = FACTOR_NAMES[factor.id];
     if (factor.status !== 'ok' || factor.percentile === null || factor.basis === null) {
       return {
-        factor: factor.id, name, tone: 'missing', percentile: null, label: missingLabel(factor), rank: '', value: '',
-        detail: missingWhy(factor, grade.symbol),
+        factor: factor.id, name, tone: 'missing', percentile: null, label: missingLabel(factor, grade.preview), rank: '',
+        value: factorValue(factor),
+        detail: [factorDetail(factor), missingWhy(factor, grade)].filter((part) => part !== '').join(' · '),
       };
     }
     const p = factor.percentile;

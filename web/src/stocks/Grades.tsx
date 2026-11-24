@@ -210,7 +210,7 @@ export function GradeCard({ symbol, state }: { symbol: string; state: SymbolGrad
   );
 }
 
-/** One factor as a row: name, standing bar, rank, key input and verdict; opens to the inputs in words. */
+/** One factor as a row: name, standing bar with its rank, key input and verdict; opens to the inputs in words. */
 function FactorItem({ row }: { row: FactorRow }) {
   return (
     <li>
@@ -218,13 +218,18 @@ function FactorItem({ row }: { row: FactorRow }) {
         <summary title={row.detail}>
           <span className="stocks-grade-factor-name">{row.name}</span>
           {row.percentile === null ? (
-            <span className="stocks-grade-factor-missing">{row.label}</span>
+            <>
+              <span className="stocks-grade-factor-missing">{row.label}</span>
+              <span className="stocks-grade-factor-value">{row.value}</span>
+            </>
           ) : (
             <>
-              <span className="stocks-grade-factor-bar" role="img" aria-label={row.rank}>
-                <span className="stocks-grade-factor-fill" style={{ width: `${Math.max(4, row.percentile * 100)}%` }} />
+              <span className="stocks-grade-factor-standing">
+                <span className="stocks-grade-factor-bar" aria-hidden="true">
+                  <span className="stocks-grade-factor-fill" style={{ width: `${Math.max(4, row.percentile * 100)}%` }} />
+                </span>
+                <span className="stocks-grade-factor-rank">{row.rank}</span>
               </span>
-              <span className="stocks-grade-factor-rank">{row.rank}</span>
               <span className="stocks-grade-factor-value">{row.value}</span>
               <span className="stocks-grade-factor-label">{row.label}</span>
             </>

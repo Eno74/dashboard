@@ -495,14 +495,16 @@ func (se *gradeSeries) factorsOf(i int, pcts [gradeFactorCount]float64, basis [g
 	out := make([]GradeFactor, gradeFactorCount)
 	for f := range gradeFactorCount {
 		gf := GradeFactor{ID: gradeFactorIDs[f], Status: "no-data", Metrics: map[string]float64{}}
+		if m, ok := se.metrics(f, i); ok {
+			// Also kept while the value waits for its own history, so the card can show it.
+			gf.Metrics = m.asMap()
+		}
 		switch {
 		case gradeNoSource(f, se.symbol):
 			gf.Status = "no-source"
 		case !math.IsNaN(pcts[f]):
 			p, b := pcts[f], basis[f]
 			gf.Status, gf.Percentile, gf.Basis = "ok", &p, &b
-			m, _ := se.metrics(f, i)
-			gf.Metrics = m.asMap()
 		default:
 			if n, wait, ok := se.pending(f, i); ok {
 				gf.Status, gf.Remaining, gf.WaitFor = "accumulating", &n, &wait

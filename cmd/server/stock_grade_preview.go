@@ -183,11 +183,17 @@ func (s *server) previewSeries(ctx context.Context, symbol, from string, now tim
 	if err != nil {
 		return nil, gradeUpstreamError{err}
 	}
-	cons, err := s.previewConsensus(ctx, symbol, from, now)
+	if len(candles) == 0 {
+		return newGradeSeries(symbol, nil, nil, nil, nil)
+	}
+	// The snapshots fetched now count as of the graded day, the newest settled one: a tracked symbol's
+	// row for that day reads the snapshot its collector took the same morning.
+	asOf := candles[len(candles)-1].date
+	cons, err := s.previewConsensus(ctx, symbol, from, asOf)
 	if err != nil {
 		return nil, err
 	}
-	fund, err := s.previewFundamentals(ctx, symbol, now)
+	fund, err := s.previewFundamentals(ctx, symbol, asOf, now)
 	if err != nil {
 		return nil, err
 	}
@@ -243,9 +249,9 @@ func (s *server) previewCandles(ctx context.Context, symbol string, now time.Tim
 }
 
 // previewConsensus is symbol's stored consensus since from plus, when the provider covers it and
-// nothing is stored for today's slot, a snapshot fetched now. A failed fetch leaves revision and the
-// forward value without it.
-func (s *server) previewConsensus(ctx context.Context, symbol, from string, now time.Time) ([]gradeConsensus, error) {
+// nothing is stored for asOf or later, a snapshot fetched now and dated asOf. A failed fetch leaves
+// revision and the forward value without it.
+func (s *server) previewConsensus(ctx context.Context, symbol, from, asOf string) ([]gradeConsensus, error) {
 	cons, err := loadGradeConsensus(ctx, s.db, symbol, from)
 	if err != nil {
 		return nil, err
@@ -254,7 +260,7 @@ func (s *server) previewConsensus(ctx context.Context, symbol, from string, now 
 	if p == nil || !p.covers(symbol) {
 		return cons, nil
 	}
-	day, err := dayNumber(consensusDate(now))
+	day, err := dayNumber(asOf)
 	if err != nil {
 		return nil, err
 	}
@@ -272,13 +278,13 @@ func (s *server) previewConsensus(ctx context.Context, symbol, from string, now 
 	return append(cons, gradeConsensus{day: day, source: p.name(), target: snap.TargetPrice, eps: snap.EPS12M}), nil
 }
 
-// previewFundamentals is a fundamentals snapshot of symbol fetched now; none without the collector or
-// when the fetch fails.
-func (s *server) previewFundamentals(ctx context.Context, symbol string, now time.Time) ([]gradeFundamentals, error) {
+// previewFundamentals is a fundamentals snapshot of symbol fetched now and dated asOf; none without
+// the collector or when the fetch fails.
+func (s *server) previewFundamentals(ctx context.Context, symbol, asOf string, now time.Time) ([]gradeFundamentals, error) {
 	if s.fundamentals == nil {
 		return nil, nil
 	}
-	snap, err := s.fundamentals.snapshot(ctx, symbol, fundamentalsDate(now), nil, now)
+	snap, err := s.fundamentals.snapshot(ctx, symbol, asOf, nil, now)
 	if err != nil {
 		log.Printf("grade preview: fundamentals: %v", err)
 		return nil, nil

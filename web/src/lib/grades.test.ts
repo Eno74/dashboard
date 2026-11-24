@@ -69,14 +69,29 @@ describe('grade factors', () => {
 
   it('says what accumulating factors wait for, in calendar days for the consensus and trading days otherwise', () => {
     const factors = grade.factors.map((f) =>
-      f.id === 'revision' ? waiting('revision', 30, 'input') : f.id === 'quality' ? waiting('quality', 59, 'history') : f);
+      f.id === 'revision'
+        ? waiting('revision', 30, 'input')
+        : f.id === 'quality' ? { ...waiting('quality', 59, 'history'), metrics: { roe: 0.1 } } : f);
     const summary = factorSummary({ ...grade, factors });
-    expect(summary.rows.filter((r) => r.tone === 'missing').map((r) => [r.name, r.label, r.detail])).toEqual([
-      ['어닝 리비전', '쌓이는 중 (30일 더)', '컨센서스를 30일 전 것과 비교합니다'],
-      ['퀄리티', '쌓이는 중 (59거래일 더)', '자기 지난 값 60거래일 치가 모여야 순위를 매깁니다'],
-      ['수급', '출처 없음', '이 요인을 넣기 전에 매긴 등급입니다. 다음 등급 갱신 때 다시 계산합니다'],
+    expect(summary.rows.filter((r) => r.tone === 'missing').map((r) => [r.name, r.label, r.value, r.detail])).toEqual([
+      ['어닝 리비전', '쌓이는 중 (30일 더)', '', '컨센서스를 30일 전 것과 비교합니다'],
+      ['퀄리티', '쌓이는 중 (59거래일 더)', 'ROE +10.0%', 'ROE +10.0% · 자기 지난 값 60거래일 치가 모여야 순위를 매깁니다'],
+      ['수급', '출처 없음', '', '이 요인을 넣기 전에 매긴 등급입니다. 다음 등급 갱신 때 다시 계산합니다'],
     ]);
     expect(summary.used).toBe(2);
+  });
+
+  it('says a preview has no past to rank against instead of counting days that will not come', () => {
+    const factors = grade.factors.map((f) =>
+      f.id === 'revision'
+        ? waiting('revision', 30, 'input')
+        : f.id === 'quality' ? { ...waiting('quality', 59, 'history'), metrics: { roe: 0.1 } } : f);
+    const rows = factorSummary({ ...grade, preview: true, factors }).rows;
+    expect([rows[1], rows[3]].map((r) => [r?.label, r?.value, r?.detail])).toEqual([
+      ['비교 기록 없음', '', '추적하지 않는 종목이라 30일 전 컨센서스가 없습니다'],
+      ['비교 기록 없음', 'ROE +10.0%',
+        'ROE +10.0% · 이 요인 값이 있는 관심·보유 종목이 10개보다 적어 자기 지난 값과 비교하는데, 추적하지 않는 종목이라 지난 값이 없습니다'],
+    ]);
   });
 
   it('says US stocks have no flow or consensus source, and words the flow inputs', () => {
