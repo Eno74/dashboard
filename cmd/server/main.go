@@ -4,10 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -42,6 +45,10 @@ type server struct {
 	gmailTokens gmailTokens
 
 	gradePreviews gradePreviews // GET /api/stocks/grades/symbol for untracked symbols
+	// universe is the grade universe by market (gradeUniverses; nil in tests unless set): collected
+	// with the tracked symbols and the comparison set of accounts with fewer than gradeMinPeers.
+	universe map[string][]string
+	gradesMu sync.Mutex // one updateGrades at a time: the candle, consensus and fundamentals runs start it
 }
 
 // openDB opens the SQLite file at path and applies the embedded schema.
@@ -85,6 +92,9 @@ func applySchema(db *sql.DB, schema string) error {
 		return err
 	}
 	if err = addContestMarkSnapshotColumns(tx); err != nil {
+		return err
+	}
+	if err = widenGradeBasis(tx); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(schema); err != nil {
@@ -206,6 +216,29 @@ func addContestMarkSnapshotColumns(tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// widenGradeBasis drops a stock_grades table whose basis check predates 'universe' (grade model 4). Its
+// rows are derived data; the schema recreates the table and the next grade run rebuilds every account
+// (its stock_grade_builds rows go with it).
+func widenGradeBasis(tx *sql.Tx) error {
+	var ddl string
+	err := tx.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'stock_grades'`).Scan(&ddl)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && strings.Contains(ddl, "'universe'") {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DROP TABLE stock_grades`); err != nil {
+		return err
+	}
+	var builds bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'stock_grade_builds')`).Scan(&builds); err != nil || !builds {
+		return err
+	}
+	_, err = tx.Exec(`DELETE FROM stock_grade_builds`)
+	return err
 }
 
 func (s *server) routes() http.Handler {
@@ -353,6 +386,7 @@ func main() {
 	}
 	s := &server{db: db, webDir: webDir, auth: auth}
 	s.stocks = newStocksService()
+	s.universe = gradeUniverses
 	if s.stocks != nil {
 		s.events = newEventCollector(s)
 		go s.events.run(context.Background())
