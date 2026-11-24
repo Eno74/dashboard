@@ -49,8 +49,17 @@ export const WIDGET_SPREAD_MS = 100;
 export const RETURN_MS = 950;
 /** Return camera ease: the pre-#68 camera curve. Its overshoot stays above scale 1. */
 export const RETURN_EASE = 'cubic-bezier(.7, 0, .2, 1.08)';
-/** The search's trip back to its start-screen place, begun while the cards recede. */
-export const SEARCH_RETURN_MS = 360;
+/** The search's trip back to its start-screen place, once the cards have receded (pre-#68). */
+export const SEARCH_RETURN_MS = 600;
+
+/**
+ * The search bar keeps its pre-#68 speed. On entry it dips in place for SEARCH_DIP_MS (the route changes at
+ * START_EXIT_MS, and the dashboard's search carries the same dip on without a seam), then flies to the top in
+ * SEARCH_ARRIVE_MS. On return the start search settles from where the dashboard's left it in SEARCH_SETTLE_MS.
+ */
+export const SEARCH_DIP_MS = 950;
+export const SEARCH_ARRIVE_MS = 560;
+export const SEARCH_SETTLE_MS = 950;
 /** Peak opacity of the return's reversed streaks. */
 export const RETURN_STREAK_OPACITY = 0.3;
 
@@ -58,5 +67,4 @@ export const RETURN_STREAK_OPACITY = 0.3;
 export function applyEntryTuning(root: HTMLElement): void {
   root.style.setProperty('--dashboard-depth', String(DASHBOARD_DEPTH));
   root.style.setProperty('--nebula-dashboard-depth', String(NEBULA_DASHBOARD_DEPTH));
-  root.style.setProperty('--start-exit-ms', `${START_EXIT_MS}ms`);
 }

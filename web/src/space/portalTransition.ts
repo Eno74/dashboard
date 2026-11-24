@@ -6,7 +6,10 @@ import {
   LAND_AT,
   RETURN_EASE,
   RETURN_MS,
+  SEARCH_ARRIVE_MS,
+  SEARCH_DIP_MS,
   SEARCH_RETURN_MS,
+  SEARCH_SETTLE_MS,
   START_EXIT_MS,
   WIDGET_MS,
   WIDGET_SPREAD_MS,
@@ -27,6 +30,17 @@ let returning: SearchBounds | null = null;
 const SEARCH_ENLARGE = 1.18;
 /** Ease-out only, both ways (easeOutCubic): a sharper curve seemed to start halfway. */
 const WIDGET_EASING = 'cubic-bezier(.33, 1, .68, 1)';
+/** The search's in-place dip as the camera passes it (pre-#68), as scale keyframes over SEARCH_DIP_MS. */
+const SEARCH_DIP = [
+  { scale: 1, offset: 0 },
+  { scale: 0.68, offset: 0.28 },
+  { scale: 1, offset: 1 },
+];
+const SEARCH_DIP_EASE = 'cubic-bezier(.55, 0, .25, 1)';
+/** The dashboard search's flight to the top, and the return search's trip back (pre-#68). */
+const SEARCH_FLIGHT_EASE = 'cubic-bezier(.22, 1, .36, 1)';
+/** The start search's dip, which the dashboard's search continues after the route change. */
+let dip: Animation | null = null;
 /** Dashboard half of the page dive transition; with LAND_MS the whole trip takes 0.8 s (1 s at 1.25x speed). */
 const DIVE_MS = 400;
 const DIVE_SCALE = 1.8;
@@ -121,6 +135,17 @@ export function preparePortal(rect: DOMRect): void {
 }
 
 /**
+ * Dips the start search in place for SEARCH_DIP_MS. The route changes earlier (START_EXIT_MS); the dashboard's
+ * search then plays the rest of the same dip on the same clock, so the two read as one continuous move.
+ */
+export function dipSearch(search: HTMLElement): void {
+  dip = search.animate(
+    SEARCH_DIP.map(({ scale, offset }) => ({ transform: `scale(${scale})`, offset, easing: SEARCH_DIP_EASE })),
+    { duration: SEARCH_DIP_MS, fill: 'forwards' },
+  );
+}
+
+/**
  * Brings the dashboard in as the camera lands: the search flies from its start-screen place to the top, and
  * the widgets come out of the depth along the camera's axis, nearest the vanishing point first. Animates inner
  * frames, never the transforms owned by react-grid-layout.
@@ -138,10 +163,22 @@ export function useWidgetEntrance(container: RefObject<HTMLDivElement | null>, m
     const search = root?.closest('.dashboard')?.querySelector<HTMLElement>('.search');
     const destination = search?.getBoundingClientRect();
     if (search && destination) {
-      animations.push(search.animate([
-        { transform: `translate(${origin.x - destination.left - destination.width / 2}px, ${origin.y - destination.top - destination.height / 2}px) scale(${origin.width / destination.width}, ${origin.height / destination.height})` },
-        { transform: 'translate(0, 0) scale(1)' },
-      ], { duration: Math.max(300, land), easing: 'cubic-bezier(.45, 0, .2, 1)' }));
+      // The rest of the start search's dip at its place on the start screen, then the flight to the top; dated
+      // to the dip's start, so the frames either side of the route change match.
+      const at = `translate(${origin.x - destination.left - destination.width / 2}px, ${origin.y - destination.top - destination.height / 2}px)`;
+      const sx = origin.width / destination.width;
+      const sy = origin.height / destination.height;
+      const total = SEARCH_DIP_MS + SEARCH_ARRIVE_MS;
+      const flight = search.animate([
+        ...SEARCH_DIP.map(({ scale, offset }, i) => ({
+          transform: `${at} scale(${sx * scale}, ${sy * scale})`,
+          offset: (offset * SEARCH_DIP_MS) / total,
+          easing: i === SEARCH_DIP.length - 1 ? SEARCH_FLIGHT_EASE : SEARCH_DIP_EASE,
+        })),
+        { transform: 'translate(0, 0) scale(1)', offset: 1 },
+      ], { duration: total });
+      if (dip?.startTime != null) flight.startTime = dip.startTime;
+      animations.push(flight);
     }
     const distance = (frame: HTMLElement) => { const c = centerOf(frame); return Math.hypot(c.x - origin.x, c.y - origin.y); };
     const farthest = Math.max(1, ...frames.map(distance));
@@ -193,14 +230,14 @@ export async function returnThroughSearch(search: HTMLFormElement, signal: Abort
         { transform: inFront(frame, destination, WIDGET_START_SCALE), opacity: 0 },
       ], { duration: WIDGET_MS, delay: (1 - distance(frame) / farthest) * WIDGET_SPREAD_MS, easing: WIDGET_EASING, fill: 'forwards' }));
     }
-    // Enlarge while the widgets recede, travel to the start position as they finish, then hand over (still
-    // enlarged) to the start screen, which shrinks it.
-    const receded = WIDGET_MS + WIDGET_SPREAD_MS - SEARCH_RETURN_MS;
+    // Enlarge while the widgets recede, then travel to the start position, then hand over (still enlarged) to
+    // the start screen, which shrinks it.
+    const receded = WIDGET_MS + WIDGET_SPREAD_MS;
     const move = `translate(${destination.x - x}px, ${destination.y - y}px)`;
     const fit = `scale(${(destination.width / rect.width) * SEARCH_ENLARGE}, ${(destination.height / rect.height) * SEARCH_ENLARGE})`;
     animations.push(search.animate([
       { transform: 'translate(0, 0) scale(1)', offset: 0, easing: 'cubic-bezier(.55, 0, .25, 1)' },
-      { transform: `translate(0, 0) scale(${SEARCH_ENLARGE})`, offset: receded / (receded + SEARCH_RETURN_MS), easing: 'cubic-bezier(.45, 0, .2, 1)' },
+      { transform: `translate(0, 0) scale(${SEARCH_ENLARGE})`, offset: receded / (receded + SEARCH_RETURN_MS), easing: SEARCH_FLIGHT_EASE },
       { transform: `${move} ${fit}`, offset: 1 },
     ], { duration: receded + SEARCH_RETURN_MS, fill: 'forwards' }));
     await Promise.all(animations.map((animation) => animation.finished));
@@ -259,7 +296,7 @@ export function useStartReturn(): void {
         transform: `translate(${from.x - x}px, ${from.y - y}px) scale(${from.width / rect.width * SEARCH_ENLARGE}, ${from.height / rect.height * SEARCH_ENLARGE})`,
       },
       { transform: 'translate(0, 0) scale(1)' },
-    ], { duration: RETURN_MS, easing: 'cubic-bezier(.25, .6, .3, 1)' }));
+    ], { duration: SEARCH_SETTLE_MS, easing: 'cubic-bezier(.55, 0, .25, 1)' }));
     void Promise.all(animations.map((animation) => animation.finished)).then(() => { returning = null; }, () => {});
     return () => { for (const animation of animations) animation.cancel(); };
   }, []);
