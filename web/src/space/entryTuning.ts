@@ -4,14 +4,14 @@
  * sets on the page root, so no value is repeated in CSS.
  */
 
-/** Entry camera move. The cards land at LAND_AT × ENTRY_MS + WIDGET_SPREAD_MS + WIDGET_MS (≈ 0.88 s here). */
-export const ENTRY_MS = 760;
+/** Entry camera move. The cards land at LAND_AT × ENTRY_MS + WIDGET_SPREAD_MS + WIDGET_MS (≈ 1.35 s here). */
+export const ENTRY_MS = 1100;
 /** Camera ease of the entry: accelerates, then brakes into the landing. */
-export const ENTRY_EASE = 'cubic-bezier(.6, 0, .2, 1)';
+export const ENTRY_EASE = 'cubic-bezier(.45, 0, .25, 1)';
 /** Start screen's exit; the route changes after it, so the effects play over the dashboard. */
-export const START_EXIT_MS = 220;
+export const START_EXIT_MS = 320;
 /** Share of ENTRY_MS at which the camera lands and the cards start to arrive. */
-export const LAND_AT = 0.62;
+export const LAND_AT = 0.7;
 
 /** Sky depth on the dashboard (the start screen sits at 1.04): how far the camera pushes in. */
 export const DASHBOARD_DEPTH = 1.24;
@@ -27,7 +27,7 @@ export const STREAK_OPACITY = 0.5;
 /** Streak line width multiplier (1 = 1.1 / 1.6 / 2.4 CSS px by brightness). */
 export const STREAK_WIDTH = 0.6;
 /** How long the streaks are on screen, centred on the camera's fastest moment. */
-export const STREAK_MS = 400;
+export const STREAK_MS = 650;
 /** How far the star dots fade while the streaks show (1 = not at all). */
 export const STAR_DOTS_DIM = 0.8;
 
@@ -36,19 +36,19 @@ export const BLOOM_OPACITY = 0.3;
 /** Peak opacity of the exposure lift around the vanishing point at landing. */
 export const FLARE_OPACITY = 0.08;
 /** Bloom and lift fade-out. */
-export const BLOOM_MS = 420;
+export const BLOOM_MS = 600;
 
 /** Cards' start size, deep along the camera's axis (1 = no travel). */
 export const WIDGET_START_SCALE = 0.8;
 /** One card's flight, both directions. */
-export const WIDGET_MS = 360;
+export const WIDGET_MS = 480;
 /** Nearest card first, the farthest this much later (the return mirrors it). */
-export const WIDGET_SPREAD_MS = 50;
+export const WIDGET_SPREAD_MS = 100;
 
 /** Return: the cards recede, the search heads back, then the camera pulls back for RETURN_MS. */
-export const RETURN_MS = 420;
+export const RETURN_MS = 600;
 /** The search's trip back to its start-screen place, begun while the cards recede. */
-export const SEARCH_RETURN_MS = 280;
+export const SEARCH_RETURN_MS = 360;
 /** Peak opacity of the return's reversed streaks. */
 export const RETURN_STREAK_OPACITY = 0.3;
 
