@@ -12,14 +12,26 @@
   transform: scale(1.04) rotate(0deg);
   transition: transform var(--sky-ms, 950ms) var(--sky-ease, cubic-bezier(.7, 0, .2, 1.08));
 }
-/* Drawn for the deepest zoom (SKY_DEPTH), so every camera depth samples it at or below one texel per pixel. */
-.app-space-canvas {
+/* Drawn for the deepest zoom (SKY_DEPTH), so every camera depth samples it at or below one texel per pixel.
+   Transparent between the stars; the nebula (lib/spaceSky.ts) shows through. */
+.app-space-stars,
+.app-space-nebula {
   position: absolute;
   inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+/* The nebula is further away than the stars: inside the camera it scales back to its own, slower depth
+   (1.04 → 1.14 → 1.25 where the stars go 1.04 → 1.26 → 1.487), on the camera's clock. Its canvas reaches
+   NEBULA_MARGIN past each edge (App.tsx) so the slower, rotated layer keeps the corners covered. */
+.app-space-far {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+  transform-origin: var(--portal-x, 50%) var(--portal-y, 50%);
+  transition: inherit;
 }
 
 .app-space::after {
@@ -58,6 +70,30 @@ body:has(.dashboard.portal-diving) .app-space-deep::before { opacity: .75; }
 /* Leaving that page pulls the sky back to the dashboard depth with its cards, from the first frame. */
 body:has(.page.portal-leaving) .app-space-deep.app-space-dive { transform: scale(1.26) rotate(-5deg); }
 body:has(.page.portal-leaving) .app-space-deep.app-space-dive::before { opacity: .5; }
+/* :where keeps the start-screen selector below the dive rules' specificity; the two never match together. */
+:where(body:has(.start .search-expansion)) .app-space-far,
+.app-space-deep .app-space-far { transform: scale(.905); }
+.app-space-deep.app-space-dive .app-space-far,
+body:has(.dashboard.portal-diving) .app-space-deep .app-space-far { transform: scale(.841); }
+body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { transform: scale(.905); }
+
+/* Entry and return effects (lib/skyWarp.ts): canvases that live only while they play, above the dimming. */
+.app-space-warp {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  will-change: transform, opacity;
+  transform-origin: var(--portal-x, 50%) var(--portal-y, 50%);
+}
+/* Light from the galactic core as the camera lands; on the nebula's layer, so it moves with the core. */
+.app-space-bloom {
+  position: absolute;
+  opacity: 0;
+  will-change: transform, opacity;
+}
 
 /* The glass sits on ::before so .search is not a backdrop root and the suggestion list below can
    blur the sky with its own backdrop-filter. */
