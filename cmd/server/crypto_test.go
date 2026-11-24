@@ -40,7 +40,7 @@ func TestCryptoTickers(t *testing.T) {
 	t.Setenv("UPBIT_BASE_URL", srv.URL)
 	resetCryptoCache()
 	t.Cleanup(resetCryptoCache)
-	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	s, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 
 	rec := testutil.Do(h, "GET", "/api/crypto/tickers?markets=KRW-ETH,KRW-BTC", "")
 	testutil.Expect(t, rec, http.StatusOK)
@@ -80,7 +80,7 @@ func TestCryptoTickers(t *testing.T) {
 	}
 
 	anon := httptest.NewRecorder()
-	h2 := (&server{auth: testAuthConfig()}).routes()
+	h2 := s.routes()
 	h2.ServeHTTP(anon, httptest.NewRequest("GET", "/api/crypto/tickers?markets=KRW-BTC", nil))
 	if anon.Code != http.StatusUnauthorized {
 		t.Errorf("anonymous status = %d", anon.Code)

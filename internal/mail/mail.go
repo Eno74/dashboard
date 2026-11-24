@@ -1,7 +1,10 @@
-package main
+// Package mail serves inbox summaries and opened message bodies of Gmail, Microsoft (Outlook/M365)
+// and IMAP accounts, and the remote images of an opened mail. Everything is read-only.
+package mail
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"mime"
@@ -13,11 +16,63 @@ import (
 	"unicode/utf8"
 
 	"github.com/emersion/go-message/charset"
+
+	"dashboard/internal/oauth"
+	"dashboard/internal/ratelimit"
 )
 
 // Shared response shapes of the mail providers (mail_gmail.go, mail_microsoft.go, mail_imap.go).
 // Every provider is read-only: inbox summaries with a short preview, and the body of one message
 // only when it is opened; never state changes. Bodies are passed through, never stored or logged.
+
+// maxUpstreamBody bounds a provider response without a message body: tokens, userinfo, summaries, errors.
+const maxUpstreamBody = 4 << 20
+
+// upstreamClient sends every Google and Microsoft request of this package.
+var upstreamClient = &http.Client{Timeout: 15 * time.Second}
+
+// Server serves /api/mail/*.
+type Server struct {
+	db     *sql.DB
+	google *oauth.Google
+	tokens oauth.Sealer
+	// sessionUser resolves the session cookie for the OAuth callbacks, which redirect instead of answering 401.
+	sessionUser func(*http.Request) (int64, bool)
+
+	microsoft   *microsoftConfig // nil: Microsoft mail not configured
+	msTokens    oauth.AccessTokens[int64]
+	gmailTokens oauth.AccessTokens[gmailKey]
+}
+
+// New reads the Microsoft client (MICROSOFT_*); without it only Microsoft mail is off.
+func New(db *sql.DB, google *oauth.Google, tokens oauth.Sealer, sessionUser func(*http.Request) (int64, bool)) *Server {
+	return &Server{db: db, google: google, tokens: tokens, sessionUser: sessionUser, microsoft: loadMicrosoftConfig()}
+}
+
+// Register adds the mail routes. authed checks the session; the OAuth callbacks, which resolve the
+// session themselves, count against signInLimit, the limit sign-in uses.
+func (s *Server) Register(mux *http.ServeMux, authed func(func(http.ResponseWriter, *http.Request, int64)) http.HandlerFunc, signInLimit *ratelimit.Limiter) {
+	// Gmail inbox summaries and opened message bodies of any connected Google account
+	mux.HandleFunc("GET /api/mail/gmail", authed(s.listGmailAccounts))
+	mux.HandleFunc("GET /api/mail/gmail/connect", authed(s.connectGmailMail))
+	mux.HandleFunc("GET /api/mail/gmail/callback", signInLimit.Wrap(s.gmailMailCallback))
+	mux.HandleFunc("GET /api/mail/gmail/{id}/inbox", authed(s.getGmailInbox))
+	mux.HandleFunc("GET /api/mail/gmail/{id}/messages/{message}", authed(s.getGmailMessage))
+	mux.HandleFunc("DELETE /api/mail/gmail/{id}", authed(s.disconnectGmailMail))
+	// Microsoft (Outlook/M365) inbox summary and opened message bodies
+	mux.HandleFunc("GET /api/mail/microsoft", authed(s.getMicrosoftMailBox))
+	mux.HandleFunc("GET /api/mail/microsoft/messages/{message}", authed(s.getMicrosoftMessage))
+	mux.HandleFunc("DELETE /api/mail/microsoft", authed(s.disconnectMicrosoftMail))
+	mux.HandleFunc("GET /api/mail/microsoft/connect", authed(s.connectMicrosoftMail))
+	mux.HandleFunc("GET /api/mail/microsoft/callback", signInLimit.Wrap(s.microsoftMailCallback))
+	// IMAP inbox summary and opened message bodies; each request opens an outbound connection, so both share one per-client limit
+	imapLimit := ratelimit.New(30, time.Minute)
+	mux.HandleFunc("POST /api/mail/imap", imapLimit.Wrap(authed(s.postImapMailBox)))
+	mux.HandleFunc("POST /api/mail/imap/messages/{uid}", imapLimit.Wrap(authed(s.postImapMessage)))
+	// Remote images of an opened mail, fetched for the browser so the sender sees no cookie, referrer or client address
+	mailImageLimit := ratelimit.New(600, time.Minute)
+	mux.HandleFunc("GET /api/mail/image", mailImageLimit.Wrap(authed(s.getMailImage)))
+}
 
 const (
 	// mailMessageLimit is how many newest inbox messages every provider returns.

@@ -3,6 +3,8 @@ package main
 import (
 	"net/http"
 	"strings"
+
+	"dashboard/internal/auth"
 )
 
 // sameOriginWrites rejects cross-site browser writes (CSRF). A mutating
@@ -38,7 +40,7 @@ func sameOriginWrites(next http.Handler) http.Handler {
 					http.Error(w, "cross-origin request rejected", http.StatusForbidden)
 					return
 				}
-			} else if _, err := r.Cookie(sessionCookieName); err == nil && r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+			} else if _, err := r.Cookie(auth.SessionCookie); err == nil && r.Header.Get("Sec-Fetch-Site") != "same-origin" {
 				http.Error(w, "cross-origin request rejected", http.StatusForbidden)
 				return
 			}

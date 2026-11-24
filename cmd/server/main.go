@@ -9,8 +9,13 @@ import (
 	"path/filepath"
 	"time"
 
+	"dashboard/internal/auth"
+	"dashboard/internal/calendar"
 	"dashboard/internal/economy"
 	"dashboard/internal/hackathons"
+	"dashboard/internal/mail"
+	"dashboard/internal/oauth"
+	"dashboard/internal/ratelimit"
 	"dashboard/internal/stocks"
 	"dashboard/internal/store"
 )
@@ -19,13 +24,10 @@ import (
 type server struct {
 	db     *sql.DB
 	webDir string // built homepage directory; empty disables static serving
-	auth   authConfig
-	tokens accessTokens
 
-	microsoft *microsoftConfig // nil: Microsoft mail not configured
-	msTokens  accessTokens
-
-	gmailTokens gmailTokens
+	auth     *auth.Server     // /api/auth/* and the session check of every other route
+	calendar *calendar.Server // /api/calendar/events
+	mail     *mail.Server     // /api/mail/*
 
 	stocks     *stocks.Server     // /api/stocks/* and the market data collectors
 	hackathons *hackathons.Server // /api/hackathons and /api/contest-marks
@@ -38,72 +40,49 @@ func (s *server) routes() http.Handler {
 	// method-qualified "GET /" would conflict with the "/api/" catch-all
 	mux.HandleFunc("/", s.serveStatic)
 
-	// Public endpoints are limited per client (see clientIP). Sign-in is one login plus one
+	// Public endpoints are limited per client (see ratelimit.clientIP). Sign-in is one login plus one
 	// callback per attempt; meals are cached, so normal page loads stay far below either limit.
-	authLimit := newRateLimiter(20, time.Minute)
-	mealsLimit := newRateLimiter(60, time.Minute)
-	mux.HandleFunc("GET /api/auth/login", limited(authLimit, s.login))
-	mux.HandleFunc("GET /api/auth/callback", limited(authLimit, s.callback))
-	mux.HandleFunc("GET /api/auth/me", s.authed(s.me))
-	mux.HandleFunc("POST /api/auth/logout", s.logout)
-	mux.HandleFunc("POST /api/auth/logout-all", s.authed(s.logoutAll))
+	// The mail OAuth callbacks share the sign-in limit.
+	authLimit := ratelimit.New(20, time.Minute)
+	mealsLimit := ratelimit.New(60, time.Minute)
+	s.auth.Register(mux, authLimit)
+	authed := s.auth.Authed
 
 	// todo CRUD
-	mux.HandleFunc("GET /api/todos", s.authed(s.listTodos))
-	mux.HandleFunc("POST /api/todos", s.authed(s.createTodo))
-	mux.HandleFunc("PATCH /api/todos/{id}", s.authed(s.updateTodo))
-	mux.HandleFunc("DELETE /api/todos/{id}", s.authed(s.deleteTodo))
+	mux.HandleFunc("GET /api/todos", authed(s.listTodos))
+	mux.HandleFunc("POST /api/todos", authed(s.createTodo))
+	mux.HandleFunc("PATCH /api/todos/{id}", authed(s.updateTodo))
+	mux.HandleFunc("DELETE /api/todos/{id}", authed(s.deleteTodo))
 
 	// shortcut links
-	mux.HandleFunc("GET /api/links", s.authed(s.listLinks))
-	mux.HandleFunc("PUT /api/links", s.authed(s.replaceLinks))
+	mux.HandleFunc("GET /api/links", authed(s.listLinks))
+	mux.HandleFunc("PUT /api/links", authed(s.replaceLinks))
 
 	// memo sections
-	mux.HandleFunc("GET /api/memo/sections", s.authed(s.listMemoSections))
-	mux.HandleFunc("POST /api/memo/sections", s.authed(s.createMemoSection))
-	mux.HandleFunc("PATCH /api/memo/sections/{id}", s.authed(s.updateMemoSection))
-	mux.HandleFunc("DELETE /api/memo/sections/{id}", s.authed(s.deleteMemoSection))
+	mux.HandleFunc("GET /api/memo/sections", authed(s.listMemoSections))
+	mux.HandleFunc("POST /api/memo/sections", authed(s.createMemoSection))
+	mux.HandleFunc("PATCH /api/memo/sections/{id}", authed(s.updateMemoSection))
+	mux.HandleFunc("DELETE /api/memo/sections/{id}", authed(s.deleteMemoSection))
 
 	// timetable per semester
-	mux.HandleFunc("GET /api/timetable", s.authed(s.listTimetableSemesters))
-	mux.HandleFunc("GET /api/timetable/{semester}", s.authed(s.getTimetable))
-	mux.HandleFunc("PUT /api/timetable/{semester}", s.authed(s.putTimetable))
-	mux.HandleFunc("GET /api/timetable-settings", s.authed(s.getTimetableSettings))
-	mux.HandleFunc("PUT /api/timetable-settings", s.authed(s.putTimetableSettings))
+	mux.HandleFunc("GET /api/timetable", authed(s.listTimetableSemesters))
+	mux.HandleFunc("GET /api/timetable/{semester}", authed(s.getTimetable))
+	mux.HandleFunc("PUT /api/timetable/{semester}", authed(s.putTimetable))
+	mux.HandleFunc("GET /api/timetable-settings", authed(s.getTimetableSettings))
+	mux.HandleFunc("PUT /api/timetable-settings", authed(s.putTimetableSettings))
 
 	// Google Calendar (primary calendar of the signed-in account)
-	mux.HandleFunc("GET /api/calendar/events", s.authed(s.listCalendarEvents))
-	mux.HandleFunc("POST /api/calendar/events", s.authed(s.createCalendarEvent))
-	mux.HandleFunc("PATCH /api/calendar/events/{id}", s.authed(s.updateCalendarEvent))
-	mux.HandleFunc("DELETE /api/calendar/events/{id}", s.authed(s.deleteCalendarEvent))
-	// Gmail inbox summaries and opened message bodies (read-only) of any connected Google account; the callback redirects, so it resolves the session itself
-	mux.HandleFunc("GET /api/mail/gmail", s.authed(s.listGmailAccounts))
-	mux.HandleFunc("GET /api/mail/gmail/connect", s.authed(s.connectGmailMail))
-	mux.HandleFunc("GET /api/mail/gmail/callback", limited(authLimit, s.gmailMailCallback))
-	mux.HandleFunc("GET /api/mail/gmail/{id}/inbox", s.authed(s.getGmailInbox))
-	mux.HandleFunc("GET /api/mail/gmail/{id}/messages/{message}", s.authed(s.getGmailMessage))
-	mux.HandleFunc("DELETE /api/mail/gmail/{id}", s.authed(s.disconnectGmailMail))
-	// Microsoft (Outlook/M365) inbox summary and opened message bodies (read-only); the callback redirects, so it resolves the session itself
-	mux.HandleFunc("GET /api/mail/microsoft", s.authed(s.getMicrosoftMailBox))
-	mux.HandleFunc("GET /api/mail/microsoft/messages/{message}", s.authed(s.getMicrosoftMessage))
-	mux.HandleFunc("DELETE /api/mail/microsoft", s.authed(s.disconnectMicrosoftMail))
-	mux.HandleFunc("GET /api/mail/microsoft/connect", s.authed(s.connectMicrosoftMail))
-	mux.HandleFunc("GET /api/mail/microsoft/callback", limited(authLimit, s.microsoftMailCallback))
-	// IMAP inbox summary and opened message bodies (read-only); each request opens an outbound connection, so both share one per-client limit
-	imapLimit := newRateLimiter(30, time.Minute)
-	mux.HandleFunc("POST /api/mail/imap", limited(imapLimit, s.authed(s.postImapMailBox)))
-	mux.HandleFunc("POST /api/mail/imap/messages/{uid}", limited(imapLimit, s.authed(s.postImapMessage)))
-	// Remote images of an opened mail, fetched for the browser so the sender sees no cookie, referrer or client address
-	mailImageLimit := newRateLimiter(600, time.Minute)
-	mux.HandleFunc("GET /api/mail/image", limited(mailImageLimit, s.authed(s.getMailImage)))
+	s.calendar.Register(mux, authed)
+	// Gmail, Microsoft and IMAP inboxes and opened message bodies (read-only), and the remote images of an opened mail
+	s.mail.Register(mux, authed, authLimit)
 	// stocks (DASHBOARD_STOCKS_EMAIL and DASHBOARD_STOCKS_MEMBERS accounts); market data is shared, accounts are per user
-	s.stocks.Register(mux, s.authed)
+	s.stocks.Register(mux, authed)
 	// public market data (any signed-in account)
-	mux.HandleFunc("GET /api/crypto/tickers", s.authed(getCryptoTickers))
-	mux.HandleFunc("GET /api/economy/indicators", s.authed(economy.GetIndicators))
-	mux.HandleFunc("GET /api/search/suggest", s.authed(getSearchSuggestions))
-	s.hackathons.Register(mux, s.authed)
-	mux.HandleFunc("GET /api/meals", limited(mealsLimit, listMeals))
+	mux.HandleFunc("GET /api/crypto/tickers", authed(getCryptoTickers))
+	mux.HandleFunc("GET /api/economy/indicators", authed(economy.GetIndicators))
+	mux.HandleFunc("GET /api/search/suggest", authed(getSearchSuggestions))
+	s.hackathons.Register(mux, authed)
+	mux.HandleFunc("GET /api/meals", mealsLimit.Wrap(listMeals))
 
 	// A removed resource is gone, not a successfully read empty layout.
 	// Old open tabs must retain their cached layout until the next page load.
@@ -125,7 +104,7 @@ func main() {
 		}
 		return
 	}
-	auth, err := loadAuthConfig()
+	google, tokens, err := oauth.Load()
 	if err != nil {
 		log.Fatalf("auth config: %v", err)
 	}
@@ -143,10 +122,12 @@ func main() {
 	if webDir == "" {
 		webDir = defaultWebDir
 	}
-	s := &server{db: db, webDir: webDir, auth: auth, hackathons: hackathons.New(db)}
+	s := &server{db: db, webDir: webDir, hackathons: hackathons.New(db)}
+	s.calendar = calendar.New(db, google, tokens)
+	s.auth = auth.New(db, google, tokens, s.calendar.Forget)
 	s.stocks = stocks.New(db)
 	s.stocks.Start(context.Background())
-	s.microsoft = loadMicrosoftConfig()
+	s.mail = mail.New(db, google, tokens, s.auth.SessionUser)
 	backupDir := os.Getenv("DASHBOARD_BACKUP_DIR")
 	if backupDir == "" {
 		backupDir = filepath.Join(filepath.Dir(path), "backups")

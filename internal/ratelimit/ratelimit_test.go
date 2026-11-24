@@ -1,15 +1,15 @@
-package main
+package ratelimit
 
 import (
+	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 )
 
 func TestRateLimiterWindow(t *testing.T) {
 	now := time.Unix(0, 0)
-	l := newRateLimiter(2, time.Minute)
+	l := New(2, time.Minute)
 	l.now = func() time.Time { return now }
 	for i := range 2 {
 		if ok, _ := l.allow("a"); !ok {
@@ -29,8 +29,8 @@ func TestRateLimiterWindow(t *testing.T) {
 	}
 }
 
-func TestLoginIsLimitedPerClient(t *testing.T) {
-	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+func TestLimitedPerClient(t *testing.T) {
+	h := New(20, time.Minute).Wrap(func(w http.ResponseWriter, r *http.Request) {})
 	login := func(remote, cf string) int {
 		req := httptest.NewRequest("GET", "/api/auth/login", nil)
 		req.RemoteAddr = remote

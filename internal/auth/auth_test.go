@@ -1,4 +1,4 @@
-package main
+package auth
 
 import (
 	"bytes"
@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,29 +15,52 @@ import (
 	"testing"
 	"time"
 
+	"dashboard/internal/oauth"
+	"dashboard/internal/ratelimit"
 	"dashboard/internal/shared"
+	"dashboard/internal/store"
 	"dashboard/internal/testutil"
 )
 
-func responseCookie(t *testing.T, rec *httptest.ResponseRecorder, name string) *http.Cookie {
+// newTestServer returns a sign-in server on a fresh database and a handler signed in as sub-a.
+func newTestServer(t *testing.T, path string) (*Server, http.Handler) {
 	t.Helper()
-	for _, cookie := range rec.Result().Cookies() {
-		if cookie.Name == name {
-			return cookie
+	db, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	google, tokens := testutil.OAuth(t)
+	s := New(db, google, tokens, func(int64) {})
+	return s, withSession(s.routes(), signInForTest(t, s, "sub-a", "a@example.com"))
+}
+
+// routes registers this package's routes as cmd/server does.
+func (s *Server) routes() http.Handler {
+	mux := http.NewServeMux()
+	s.Register(mux, ratelimit.New(20, time.Minute))
+	return mux
+}
+
+func signInForTest(t *testing.T, s *Server, sub, email string) string {
+	t.Helper()
+	token, err := s.signIn(context.Background(), sub, email, oauth.TokenResponse{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+func withSession(h http.Handler, token string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := r.Cookie(SessionCookie); err != nil {
+			r.AddCookie(&http.Cookie{Name: SessionCookie, Value: token})
 		}
-	}
-	t.Fatalf("missing %s cookie", name)
-	return nil
+		h.ServeHTTP(w, r)
+	})
 }
 
-func assertAuthCookie(t *testing.T, cookie *http.Cookie, maxAge int) {
-	t.Helper()
-	if cookie.Path != "/" || !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Domain != "" || cookie.MaxAge != maxAge {
-		t.Fatal("incorrect authentication cookie attributes")
-	}
-}
-
-func beginLogin(t *testing.T, s *server) (*http.Cookie, url.Values) {
+func beginLogin(t *testing.T, s *Server) (*http.Cookie, url.Values) {
 	t.Helper()
 	rec := testutil.Do(s.routes(), "GET", "/api/auth/login", "")
 	testutil.Expect(t, rec, 303)
@@ -49,10 +71,10 @@ func beginLogin(t *testing.T, s *server) (*http.Cookie, url.Values) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return responseCookie(t, rec, oauthCookieName), u.Query()
+	return testutil.ResponseCookie(t, rec, oauthCookieName), u.Query()
 }
 
-func callbackRequest(s *server, cookie *http.Cookie, query url.Values) *httptest.ResponseRecorder {
+func callbackRequest(s *Server, cookie *http.Cookie, query url.Values) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("GET", "/api/auth/callback?"+query.Encode(), nil)
 	if cookie != nil {
 		req.AddCookie(cookie)
@@ -71,14 +93,14 @@ func assertLoginResult(t *testing.T, rec *httptest.ResponseRecorder, result stri
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("callback must not be cached")
 	}
-	assertAuthCookie(t, responseCookie(t, rec, oauthCookieName), -1)
+	testutil.AssertAuthCookie(t, testutil.ResponseCookie(t, rec, oauthCookieName), -1)
 }
 
 func TestLoginPKCEAndCookie(t *testing.T) {
 	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	t.Setenv("GOOGLE_AUTH_URL", "https://accounts.test/auth")
 	cookie, q := beginLogin(t, s)
-	assertAuthCookie(t, cookie, 600)
+	testutil.AssertAuthCookie(t, cookie, 600)
 	for key, want := range map[string]string{
 		"client_id": "cid", "redirect_uri": "https://dash.test/api/auth/callback", "response_type": "code",
 		"scope": "openid email " + calendarScope, "access_type": "offline", "prompt": "select_account consent", "code_challenge_method": "S256",
@@ -122,7 +144,7 @@ func TestCallbackSuccessAndCalendarConsent(t *testing.T) {
 				if consent {
 					scope += " " + calendarScope
 				}
-				shared.WriteJSON(w, 200, googleTokenResponse{AccessToken: "test-access", RefreshToken: "test-refresh", ExpiresIn: 3600, Scope: scope})
+				shared.WriteJSON(w, 200, oauth.TokenResponse{AccessToken: "test-access", RefreshToken: "test-refresh", ExpiresIn: 3600, Scope: scope})
 			}))
 			defer token.Close()
 			userinfo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -140,8 +162,8 @@ func TestCallbackSuccessAndCalendarConsent(t *testing.T) {
 			if !verified.Load() {
 				t.Fatal("authorization code exchange parameters mismatch")
 			}
-			session := responseCookie(t, rec, sessionCookieName)
-			assertAuthCookie(t, session, int(sessionTTL.Seconds()))
+			session := testutil.ResponseCookie(t, rec, SessionCookie)
+			testutil.AssertAuthCookie(t, session, int(sessionTTL.Seconds()))
 			h := withSession(s.routes(), session.Value)
 			me := testutil.Do(h, "GET", "/api/auth/me", "")
 			testutil.Expect(t, me, 200)
@@ -157,7 +179,6 @@ func TestCallbackSuccessAndCalendarConsent(t *testing.T) {
 				if err != sql.ErrNoRows {
 					t.Fatal("calendar permission not granted but token saved")
 				}
-				testutil.Expect(t, getCalendar(h, ""), 403)
 			} else {
 				if err != nil {
 					t.Fatal(err)
@@ -165,7 +186,7 @@ func TestCallbackSuccessAndCalendarConsent(t *testing.T) {
 				if bytes.Contains(sealed, []byte("test-refresh")) {
 					t.Fatal("refresh token stored as plaintext")
 				}
-				plain, err := s.auth.open(1, sealed)
+				plain, err := s.tokens.OpenGoogle(1, sealed)
 				if err != nil || plain != "test-refresh" {
 					t.Fatal("stored refresh token cannot be decrypted")
 				}
@@ -198,7 +219,7 @@ func TestCallbackRejectsInvalidStateWithoutExchange(t *testing.T) {
 			rec := callbackRequest(s, tc.cookie, tc.query)
 			assertLoginResult(t, rec, tc.result)
 			for _, c := range rec.Result().Cookies() {
-				if c.Name == sessionCookieName {
+				if c.Name == SessionCookie {
 					t.Fatal("failed callback set session")
 				}
 			}
@@ -238,7 +259,7 @@ func TestCallbackRejectsUpstreamFailures(t *testing.T) {
 				t.Fatal("upstream response leaked")
 			}
 			for _, c := range rec.Result().Cookies() {
-				if c.Name == sessionCookieName {
+				if c.Name == SessionCookie {
 					t.Fatal("failed callback set session")
 				}
 			}
@@ -248,7 +269,7 @@ func TestCallbackRejectsUpstreamFailures(t *testing.T) {
 
 func TestCallbackCreatesOnlyAllowedAccounts(t *testing.T) {
 	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	s.auth.allowedEmails = map[string]bool{"new@example.com": true}
+	s.allowedEmails = map[string]bool{"new@example.com": true}
 	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"access_token":"test-access"}`))
 	}))
@@ -286,7 +307,7 @@ func TestSessionsLogoutExpiryAndRenewal(t *testing.T) {
 			case "logout":
 				rec := testutil.Do(h, "POST", "/api/auth/logout", "")
 				testutil.Expect(t, rec, 204)
-				assertAuthCookie(t, responseCookie(t, rec, sessionCookieName), -1)
+				testutil.AssertAuthCookie(t, testutil.ResponseCookie(t, rec, SessionCookie), -1)
 				if rec.Header().Get("Cache-Control") != "no-store" {
 					t.Fatal("logout must not be cached")
 				}
@@ -317,7 +338,7 @@ func TestSessionsLogoutExpiryAndRenewal(t *testing.T) {
 					t.Fatal(err)
 				}
 				if action == "renew" {
-					assertAuthCookie(t, responseCookie(t, rec, sessionCookieName), int(sessionTTL.Seconds()))
+					testutil.AssertAuthCookie(t, testutil.ResponseCookie(t, rec, SessionCookie), int(sessionTTL.Seconds()))
 					if renewed < time.Now().Add(sessionTTL-time.Minute).UnixMilli() {
 						t.Fatal("session not extended")
 					}
@@ -330,26 +351,13 @@ func TestSessionsLogoutExpiryAndRenewal(t *testing.T) {
 	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	rec := testutil.Do(s.routes(), "POST", "/api/auth/logout", "")
 	testutil.Expect(t, rec, 204)
-	assertAuthCookie(t, responseCookie(t, rec, sessionCookieName), -1)
-}
-
-func TestAccountRoutesRequireSession(t *testing.T) {
-	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	for _, path := range []string{"/api/todos", "/api/links", "/api/memo/sections", "/api/timetable", "/api/timetable/2026-2", "/api/timetable-settings", "/api/calendar/events", "/api/auth/me"} {
-		t.Run(path, func(t *testing.T) { testutil.Expect(t, testutil.Do(s.routes(), "GET", path, ""), 401) })
-	}
-	for _, tc := range []struct{ method, path string }{{"POST", "/api/todos"}, {"PATCH", "/api/todos/1"}, {"DELETE", "/api/todos/1"}, {"PUT", "/api/links"}, {"POST", "/api/memo/sections"}, {"PATCH", "/api/memo/sections/1"}, {"DELETE", "/api/memo/sections/1"}, {"PUT", "/api/timetable/2026-2"}, {"PUT", "/api/timetable-settings"}} {
-		testutil.Expect(t, testutil.Do(s.routes(), tc.method, tc.path, `{}`), 401)
-	}
-	// Public resources still reach their own validators without a session.
-	testutil.Expect(t, testutil.Do(s.routes(), "GET", "/api/meals?dorm=invalid", ""), 400)
-	testutil.Expect(t, testutil.Do(s.routes(), "GET", "/api/layout", ""), 410)
+	testutil.AssertAuthCookie(t, testutil.ResponseCookie(t, rec, SessionCookie), -1)
 }
 
 func TestSignInRotatesSessionAndCalendarGrant(t *testing.T) {
 	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	previous := signInForTest(t, s, "sub-a", "a@example.com")
-	tok := googleTokenResponse{Scope: calendarScope, RefreshToken: "test-refresh"}
+	tok := oauth.TokenResponse{Scope: calendarScope, RefreshToken: "test-refresh"}
 	session, err := s.signIn(context.Background(), "sub-a", "updated@example.com", tok, previous)
 	if err != nil {
 		t.Fatal(err)
@@ -368,24 +376,25 @@ func TestSignInRotatesSessionAndCalendarGrant(t *testing.T) {
 	if len(hash) != sha256.Size || bytes.Equal(hash, []byte(session)) {
 		t.Fatal("session not stored as SHA-256")
 	}
-	s.tokens.put(1, "cached-access", time.Now().Add(time.Hour))
-	if _, err := s.signIn(context.Background(), "sub-a", "a@example.com", googleTokenResponse{Scope: calendarScope}, ""); err != nil {
+	var forgotten []int64
+	s.forgetCalendar = func(uid int64) { forgotten = append(forgotten, uid) }
+	if _, err := s.signIn(context.Background(), "sub-a", "a@example.com", oauth.TokenResponse{Scope: calendarScope}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.tokens.get(1); ok {
-		t.Fatal("sign-in retained stale access token")
+	if len(forgotten) != 1 || forgotten[0] != 1 {
+		t.Fatal("sign-in retained stale calendar access token")
 	}
 	var sealed []byte
 	if err := s.db.QueryRow(`SELECT refresh_token FROM google_tokens WHERE user_id = 1`).Scan(&sealed); err != nil {
 		t.Fatal(err)
 	}
-	if plain, err := s.auth.open(1, sealed); err != nil || plain != "test-refresh" {
+	if plain, err := s.tokens.OpenGoogle(1, sealed); err != nil || plain != "test-refresh" {
 		t.Fatal("missing replacement refresh token erased existing grant")
 	}
-	if _, err := s.auth.open(2, sealed); err == nil {
+	if _, err := s.tokens.OpenGoogle(2, sealed); err == nil {
 		t.Fatal("ciphertext accepted for another account")
 	}
-	if _, err := s.signIn(context.Background(), "sub-a", "a@example.com", googleTokenResponse{Scope: "openid email"}, ""); err != nil {
+	if _, err := s.signIn(context.Background(), "sub-a", "a@example.com", oauth.TokenResponse{Scope: "openid email"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	var count int
@@ -397,173 +406,41 @@ func TestSignInRotatesSessionAndCalendarGrant(t *testing.T) {
 	}
 }
 
-func TestAccountResourceIsolation(t *testing.T) {
+func TestSessionRenewalStopsAtMaxAge(t *testing.T) {
+	s, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	token := signInForTest(t, s, "sub-b", "b@example.com")
+	hash := sha256.Sum256([]byte(token))
+	now := shared.NowMillis()
+	day := (24 * time.Hour).Milliseconds()
+	// Created 89 days ago, 1 day left: renewal may only reach the 90-day cap.
+	if _, err := s.db.Exec(`UPDATE sessions SET created_at = ?, expires_at = ? WHERE token_hash = ?`, now-89*day, now+day, hash[:]); err != nil {
+		t.Fatal(err)
+	}
+	b := withSession(s.routes(), token)
+	testutil.Expect(t, testutil.Do(b, "GET", "/api/auth/me", ""), 200)
+	var expires int64
+	if err := s.db.QueryRow(`SELECT expires_at FROM sessions WHERE token_hash = ?`, hash[:]).Scan(&expires); err != nil {
+		t.Fatal(err)
+	}
+	if expires > now+day+time.Minute.Milliseconds() {
+		t.Fatalf("session renewed past max age: %d days left", (expires-now)/day)
+	}
+	// Past the cap the session is gone.
+	if _, err := s.db.Exec(`UPDATE sessions SET expires_at = ? WHERE token_hash = ?`, now-1, hash[:]); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Expect(t, testutil.Do(b, "GET", "/api/auth/me", ""), 401)
+	testutil.Expect(t, testutil.Do(h, "GET", "/api/auth/me", ""), 200)
+}
+
+func TestLogoutAllEndsOnlyThisAccountsSessions(t *testing.T) {
 	s, a := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	testutil.Expect(t, testutil.Do(a, "POST", "/api/todos", `{"title":"a todo"}`), 201)
-	testutil.Expect(t, testutil.Do(a, "PUT", "/api/links", `[{"title":"a link","url":"https://example.com/a"}]`), 204)
-	testutil.Expect(t, testutil.Do(a, "POST", "/api/memo/sections", `{"name":"a memo"}`), 201)
-	testutil.Expect(t, testutil.Do(a, "PUT", "/api/timetable/2026-2", `[{"course":"a course","day":1,"start":"09:00","end":"10:00","room":"","professor":""}]`), 204)
+	a2 := withSession(s.routes(), signInForTest(t, s, "sub-a", "a@example.com"))
 	b := withSession(s.routes(), signInForTest(t, s, "sub-b", "b@example.com"))
-	for _, path := range []string{"/api/todos", "/api/links", "/api/memo/sections", "/api/timetable", "/api/timetable/2026-2"} {
-		rec := testutil.Do(b, "GET", path, "")
-		testutil.Expect(t, rec, 200)
-		if strings.TrimSpace(rec.Body.String()) != "[]" {
-			t.Fatalf("account data leaked at %s", path)
-		}
-	}
-	for _, tc := range []struct{ method, path, body string }{
-		{"PATCH", "/api/todos/1", `{"done":true}`}, {"DELETE", "/api/todos/1", ""},
-		{"PATCH", "/api/memo/sections/1", `{"body":"overwritten"}`}, {"DELETE", "/api/memo/sections/1", ""},
-	} {
-		testutil.Expect(t, testutil.Do(b, tc.method, tc.path, tc.body), 404)
-	}
-	testutil.Expect(t, testutil.Do(b, "PUT", "/api/links", `[{"title":"b link","url":"https://example.com/b"}]`), 204)
-	testutil.Expect(t, testutil.Do(b, "PUT", "/api/timetable/2026-2", `[]`), 204)
-	testutil.Expect(t, testutil.Do(b, "POST", "/api/memo/sections", `{"name":"b memo"}`), 201)
-	for path, marker := range map[string]string{"/api/todos": "a todo", "/api/links": "a link", "/api/memo/sections": "a memo", "/api/timetable/2026-2": "a course"} {
-		rec := testutil.Do(a, "GET", path, "")
-		testutil.Expect(t, rec, 200)
-		if !strings.Contains(rec.Body.String(), marker) {
-			t.Fatalf("account A changed at %s", path)
-		}
-	}
-	var sections []MemoSection
-	rec := testutil.Do(b, "GET", "/api/memo/sections", "")
-	if err := json.Unmarshal(rec.Body.Bytes(), &sections); err != nil {
-		t.Fatal(err)
-	}
-	if len(sections) != 1 || sections[0].Position != 0 {
-		t.Fatal("memo positions are not account scoped")
-	}
-}
-
-// This is the pre-account schema, retained independently of the embedded schema.
-const legacyAccountSchema = `
-CREATE TABLE IF NOT EXISTS todos (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  title TEXT NOT NULL,
-  done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1))
-) STRICT;
-CREATE TABLE IF NOT EXISTS links (
-  position INTEGER PRIMARY KEY,
-  title TEXT NOT NULL,
-  url TEXT NOT NULL
-) STRICT;
-CREATE TABLE IF NOT EXISTS memo_sections (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  body TEXT NOT NULL DEFAULT '',
-  position INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-) STRICT;
-CREATE TABLE IF NOT EXISTS timetable_entries (
-  id INTEGER PRIMARY KEY,
-  semester TEXT NOT NULL,
-  course TEXT NOT NULL,
-  day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 7),
-  start_time TEXT NOT NULL,
-  end_time TEXT NOT NULL,
-  room TEXT NOT NULL DEFAULT '',
-  professor TEXT NOT NULL DEFAULT ''
-) STRICT;
-CREATE INDEX IF NOT EXISTS timetable_entries_semester ON timetable_entries (semester);
-`
-
-func TestLegacyMigrationRemainsUnownedAndReopen(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "d.db")
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(legacyAccountSchema + `
-INSERT INTO todos (title) VALUES ('deleted'), ('legacy todo');
-DELETE FROM todos WHERE id = 1;
-INSERT INTO links (position, title, url) VALUES (0, 'legacy link', 'https://example.com');
-INSERT INTO memo_sections (name, body, position, updated_at) VALUES ('legacy memo', 'legacy body', 0, 1);
-INSERT INTO timetable_entries (semester, course, day, start_time, end_time) VALUES ('2026-2', 'legacy course', 1, '09:00', '10:00');
-CREATE TABLE layout (value TEXT);
-INSERT INTO layout VALUES ('untouched');
-`); err != nil {
-		db.Close()
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for reopen := range 2 {
-		s, a := newTestServer(t, path)
-		b := withSession(s.routes(), signInForTest(t, s, "sub-b", "b@example.com"))
-		for resource, marker := range map[string]string{"/api/todos": "legacy todo", "/api/links": "legacy link", "/api/memo/sections": "legacy memo", "/api/timetable/2026-2": "legacy course"} {
-			for _, h := range []http.Handler{a, b} {
-				rec := testutil.Do(h, "GET", resource, "")
-				testutil.Expect(t, rec, 200)
-				if strings.Contains(rec.Body.String(), marker) {
-					t.Fatalf("legacy resource visible to account: %s", resource)
-				}
-			}
-		}
-		for _, table := range []string{"todos", "links", "memo_sections", "timetable_entries"} {
-			var count int
-			if err := s.db.QueryRow("SELECT COUNT(*) FROM " + table + " WHERE user_id IS NULL").Scan(&count); err != nil || count != 1 {
-				t.Fatalf("legacy rows in %s: count=%d err=%v", table, count, err)
-			}
-		}
-		if reopen == 0 {
-			rec := testutil.Do(a, "POST", "/api/todos", `{"title":"new todo"}`)
-			testutil.Expect(t, rec, 201)
-			var todo Todo
-			if err := json.Unmarshal(rec.Body.Bytes(), &todo); err != nil {
-				t.Fatal(err)
-			}
-			if todo.ID != 3 {
-				t.Fatal("autoincrement sequence not preserved")
-			}
-		}
-		var layout string
-		if err := s.db.QueryRow(`SELECT value FROM layout`).Scan(&layout); err != nil || layout != "untouched" {
-			t.Fatal("legacy layout was changed")
-		}
-		var count int
-		if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name IN ('links_legacy', 'timetable_entries_semester')`).Scan(&count); err != nil {
-			t.Fatal(err)
-		}
-		if count != 0 {
-			t.Fatal("obsolete migration objects retained")
-		}
-		if err := s.db.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-func TestLoadAuthConfig(t *testing.T) {
-	for _, key := range []string{"GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URL", "DASHBOARD_TOKEN_KEY"} {
-		t.Setenv(key, "")
-	}
-	if _, err := loadAuthConfig(); err == nil || err.Error() != "missing GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URL, DASHBOARD_TOKEN_KEY" {
-		t.Fatal("missing config not reported by name")
-	}
-	t.Setenv("GOOGLE_CLIENT_ID", "cid")
-	t.Setenv("GOOGLE_CLIENT_SECRET", "csecret")
-	t.Setenv("GOOGLE_REDIRECT_URL", "https://dash.test/api/auth/callback")
-	t.Setenv("DASHBOARD_TOKEN_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
-	if _, err := loadAuthConfig(); err != nil {
-		t.Fatal(err)
-	}
-	for _, redirect := range []string{"http://dash.test/api/auth/callback", "https:///api/auth/callback", "https://dash.test/wrong", "https://user:secret@dash.test/api/auth/callback"} {
-		t.Run("invalid redirect", func(t *testing.T) {
-			t.Setenv("GOOGLE_REDIRECT_URL", redirect)
-			if _, err := loadAuthConfig(); err == nil || strings.Contains(err.Error(), redirect) {
-				t.Fatal("invalid redirect accepted or disclosed")
-			}
-		})
-	}
-	for _, key := range []string{"not-base64", base64.StdEncoding.EncodeToString(make([]byte, 31)), base64.StdEncoding.EncodeToString(make([]byte, 33))} {
-		t.Run("invalid key", func(t *testing.T) {
-			t.Setenv("DASHBOARD_TOKEN_KEY", key)
-			if _, err := loadAuthConfig(); err == nil || err.Error() != "DASHBOARD_TOKEN_KEY must be base64 of 32 random bytes" {
-				t.Fatal("invalid key accepted or disclosed")
-			}
-		})
-	}
+	rec := testutil.Do(a, "POST", "/api/auth/logout-all", "")
+	testutil.Expect(t, rec, 204)
+	testutil.AssertAuthCookie(t, testutil.ResponseCookie(t, rec, SessionCookie), -1)
+	testutil.Expect(t, testutil.Do(a, "GET", "/api/auth/me", ""), 401)
+	testutil.Expect(t, testutil.Do(a2, "GET", "/api/auth/me", ""), 401)
+	testutil.Expect(t, testutil.Do(b, "GET", "/api/auth/me", ""), 200)
 }

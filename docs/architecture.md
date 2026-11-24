@@ -120,15 +120,20 @@ flowchart LR
 
 | 패키지 | 맡는 일 |
 |---|---|
-| `cmd/server` | `main.go`: 설정·DB 열기·라우트 표·수집기 시작·`http.Server`. 로그인·세션(`auth.go`), 정적 제공(`static.go`), origin 검사(`origin.go`), 요청 제한(`ratelimit.go`), 백업(`backup.go`)과 아직 패키지로 옮기지 않은 리소스 파일 |
+| `cmd/server` | `main.go`: 설정·DB 열기·라우트 표·수집기 시작·`http.Server`. 정적 제공(`static.go`), origin 검사(`origin.go`), 백업(`backup.go`)과 아직 패키지로 옮기지 않은 리소스 파일(`todo.go`, `link.go`, `memo.go`, `timetable*.go`, `crypto.go`, `suggest.go`, `meals.go`) |
+| `internal/oauth` | 로그인·캘린더·메일이 같이 쓰는 OAuth 핵심: Google 클라이언트(`Load`, `AuthURL`, `PostToken`, `UserinfoURL`), refresh token 봉인(`Sealer`의 `Seal`·`Open` + `Google`·`Gmail`·`Microsoft`, 표와 행마다 AAD가 다르다), PKCE state 쿠키(`NewPKCE`, `CallbackVerifier`, `SetCookie`), 메모리 access token 캐시(`AccessTokens`). 클라이언트 비밀값과 토큰 키는 이 패키지 밖으로 나가지 않는다 |
+| `internal/auth` | Google 로그인·세션(`/api/auth/*`, `Register`), 다른 모든 라우트의 세션 확인 `Authed`, 리디렉트 전용 콜백용 `SessionUser`, 세션 쿠키 이름 `SessionCookie` |
+| `internal/calendar` | Google Calendar(`/api/calendar/events`, `Register`). 로그인이 저장한 `google_tokens`로 읽고 쓰며, 로그인이 grant를 바꾸면 `Forget`으로 access token 캐시를 지운다 |
+| `internal/mail` | 메일 전부(`/api/mail/*`, `Register`): `mail.go`(공통 응답·`Server`·라우트), `mail_gmail.go`, `mail_microsoft.go`(Microsoft 클라이언트 설정도 여기), `mail_imap.go`, `mail_image.go`. 파일 이름은 옮기기 전 그대로다 |
+| `internal/ratelimit` | 클라이언트별 1분 고정 창 요청 제한(`New`, `Wrap`)과 클라이언트 구분(`clientIP`) |
 | `internal/store` | SQLite 열기(`store.Open`), embed한 `schema.sql` 적용과 예전 스키마 이전 |
 | `internal/shared` | 모든 기능이 쓰는 작은 도우미: `WriteJSON`, `InternalError`, `EnvOr`(상위 주소 재정의), `Seoul`, `DateLayout`, `NowMillis` |
 | `internal/stocks` | `/api/stocks/*`(`Register`), 시장 자료 수집기(`Start`), `backtest` 하위 명령(`RunBacktestCommand`). 파일 이름은 옮기기 전(`stock_*.go`, `stocks_*.go`, `market_*.go`) 그대로다 |
 | `internal/economy` | ECOS 주요 통계(`GET /api/economy/indicators`) |
 | `internal/hackathons` | 공모전 목록(`GET /api/hackathons`)과 계정별 표시(`/api/contest-marks`). 출처 파일(`hackathons_<출처>.go`)과 `testdata/`도 함께 옮겼고 파일 이름은 그대로다 |
-| `internal/testutil` | 기능 패키지 테스트가 같이 쓰는 요청 도우미. 테스트만 import한다 |
+| `internal/testutil` | 기능 패키지 테스트가 같이 쓰는 요청 도우미(`Authed`·`SessionUser` 대역, `OAuth` 테스트 클라이언트, 쿠키 검사). 테스트만 import한다 |
 
-의존 방향은 `cmd/server` → `internal/<기능>` → `internal/store`·`internal/shared`다. 기능 패키지는 다른 기능 패키지를 import하지 않는다. 예외는 `stocks` → `economy`(보조 심리 지표가 ECOS 주소와 오류를 같이 쓴다) 하나다. 로그인·세션은 `cmd/server`에 있으므로 기능 패키지는 `Register(mux, authed)`로 세션 확인 함수를 받아 자기 라우트를 등록한다. 핸들러 모양은 `func(w http.ResponseWriter, r *http.Request, uid int64)`다. 주식처럼 계정 확인이 더 있으면 패키지가 `authed` 안쪽에 덧씌운다.
+의존 방향은 `cmd/server` → `internal/<기능>` → `internal/store`·`internal/shared`다. 기능 패키지는 다른 기능 패키지를 import하지 않는다. 예외는 `stocks` → `economy`(보조 심리 지표가 ECOS 주소와 오류를 같이 쓴다) 하나다. `auth`·`calendar`·`mail`은 `oauth`를 같이 쓰고 서로 import하지 않는다: `main.go`가 `auth.New`에 `calendar.Forget`을, `mail.New`에 `auth.SessionUser`를 넘긴다. 세션 확인은 `auth`에 있으므로 기능 패키지는 `Register(mux, authed)`로 `auth.Authed`를 받아 자기 라우트를 등록한다. 메일 OAuth 콜백은 `mail.Register`가 받는 로그인 요청 제한(`*ratelimit.Limiter`)을 같이 쓴다. 핸들러 모양은 `func(w http.ResponseWriter, r *http.Request, uid int64)`다. 주식처럼 계정 확인이 더 있으면 패키지가 `authed` 안쪽에 덧씌운다.
 
 `backtest -study`와 `backtest -range`의 요인·범위 연구(`stock_factor_study.go`, `stock_range_study.go`)는 `RunBacktestCommand`에서만 부르고 어떤 라우트나 수집기도 부르지 않는다. 요인 연구가 등급 계산의 내부(`gradeSeries`의 필드, `walkGrades`)에 붙은 메서드이고 범위 연구가 그 통계(`StudyStat`)를 쓰므로, 따로 패키지로 빼려면 등급 내부를 20개 넘게 공개해야 해서 `internal/stocks`에 둔다.
 
@@ -299,7 +304,7 @@ Google 인증 환경변수 4개가 없거나 형식이 잘못되면 DB를 열기
 
 메일 비밀값 경계: Gmail은 앱 로그인과 분리된 메일 전용 Google 동의(`https://www.googleapis.com/auth/gmail.readonly`)로 받은 refresh token을 Gmail 계정마다 `gmail_tokens`에 AES-256-GCM(AAD `gmail_tokens:<user_id>:<google_sub>`)으로 저장한다. 로그인은 Gmail 범위를 요청하지 않는다. Microsoft는 `Mail.Read`를 요청한다. 미리보기와 연 메일의 본문을 위해 본문을 읽을 수 있는 범위를 쓰므로, DB와 `DASHBOARD_TOKEN_KEY`가 함께 새면 연결된 메일함 전체를 읽을 수 있다(사용자 선택). 서버는 목록에는 본문을 미리보기 200자로만 줄여 응답하고, 본문 전체는 사용자가 연 메시지 하나만 응답하며 둘 다 저장·기록하지 않는다. Microsoft 토큰은 `microsoft_tokens`에 AES-256-GCM(AAD `microsoft_tokens:<user_id>`)으로 저장하고 Microsoft가 새 refresh token을 주면 바꿔 저장한다. 네이버·IMAP 앱 비밀번호는 서버에 저장하지 않는다. 브라우저가 IndexedDB `dashboard-mail`에 꺼낼 수 없는(`extractable: false`) AES-GCM 키로 암호화해 두고 `POST /api/mail/imap`·`POST /api/mail/imap/messages/{uid}` 본문으로만 보낸다. 이 방식은 저장소 파일 복사는 막지만 같은 출처에서 실행되는 스크립트(XSS·확장 프로그램)는 막지 못하므로 계정 비밀번호가 아닌 앱 비밀번호만 안내한다. 그래서 메일 HTML은 같은 출처의 문서에 직접 넣지 않고 스크립트가 돌지 않는 `sandbox` 틀에만 넣는다. 메일 요약(보낸 사람·제목·미리보기)은 계정 캐시이며 로그아웃·계정 전환·401에서 지운다. 연 메일의 본문은 메일 화면의 메모리에만 있고 화면을 떠나거나 계정이 바뀌면 사라진다.
 
-공개 엔드포인트는 클라이언트마다 1분 고정 창으로 요청 수를 제한하고, 넘으면 `429`와 `Retry-After`를 보낸다. 로그인(`/api/auth/login`·`/api/auth/callback` 합산)은 20회, 식단(`/api/meals`)은 60회다. 제한은 프로세스 메모리에만 있어 재시작하면 초기화된다. 클라이언트 구분 기준(`ratelimit.go` `clientIP`): cloudflared와 `tailscale serve`는 ser8 안에서 돌므로 프록시 요청은 `100.88.225.5`나 loopback에서 온다. 이 두 주소에서 온 연결에만 `CF-Connecting-IP`를 믿고, 다른 상대는 소켓 주소로 구분한다. `tailscale serve`로 온 요청은 `CF-Connecting-IP`가 없어 ser8 주소 하나로 묶인다. tailnet 사용자가 이 헤더를 꾸며 자기 구분 기준을 바꿀 수는 있지만 tailnet은 ACL로 믿는 범위다. 서버 타임아웃은 헤더 읽기 10초, 요청 읽기 30초, 응답 쓰기 60초, 유휴 연결 120초다.
+공개 엔드포인트는 클라이언트마다 1분 고정 창으로 요청 수를 제한하고, 넘으면 `429`와 `Retry-After`를 보낸다. 로그인(`/api/auth/login`·`/api/auth/callback`과 메일 연결 콜백 `/api/mail/gmail/callback`·`/api/mail/microsoft/callback` 합산)은 20회, 식단(`/api/meals`)은 60회다. 제한은 프로세스 메모리에만 있어 재시작하면 초기화된다. 클라이언트 구분 기준(`internal/ratelimit` `clientIP`): cloudflared와 `tailscale serve`는 ser8 안에서 돌므로 프록시 요청은 `100.88.225.5`나 loopback에서 온다. 이 두 주소에서 온 연결에만 `CF-Connecting-IP`를 믿고, 다른 상대는 소켓 주소로 구분한다. `tailscale serve`로 온 요청은 `CF-Connecting-IP`가 없어 ser8 주소 하나로 묶인다. tailnet 사용자가 이 헤더를 꾸며 자기 구분 기준을 바꿀 수는 있지만 tailnet은 ACL로 믿는 범위다. 서버 타임아웃은 헤더 읽기 10초, 요청 읽기 30초, 응답 쓰기 60초, 유휴 연결 120초다.
 
 ## 7. 새 위젯 추가 절차 — 현재 구현 계약
 

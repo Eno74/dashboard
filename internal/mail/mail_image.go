@@ -1,4 +1,4 @@
-package main
+package mail
 
 import (
 	"context"
@@ -84,7 +84,7 @@ func (n mailImageNetwork) allowedURL(u *url.URL) bool {
 	return u.Port() == "" || n.ports[u.Port()]
 }
 
-func (s *server) getMailImage(w http.ResponseWriter, r *http.Request, _ int64) {
+func (s *Server) getMailImage(w http.ResponseWriter, r *http.Request, _ int64) {
 	raw := r.URL.Query().Get("url")
 	u, err := url.Parse(raw)
 	if len(raw) > maxMailImageURL || err != nil || !mailImageNet.allowedURL(u) {

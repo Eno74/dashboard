@@ -1,4 +1,6 @@
-package main
+// Package calendar reads and writes the primary Google Calendar of the signed-in account with the
+// grant sign-in stored (google_tokens).
+package calendar
 
 import (
 	"bytes"
@@ -13,25 +15,46 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
+	"dashboard/internal/oauth"
 	"dashboard/internal/shared"
 )
 
 const (
-	defaultGoogleTokenURL        = "https://oauth2.googleapis.com/token"
 	defaultGoogleCalendarBaseURL = "https://www.googleapis.com/calendar/v3"
 	defaultCalendarDays          = 14
 	maxCalendarDays              = 60
 	calendarMaxResults           = "250"
-	calendarTokenSkew            = time.Minute
 	maxCalendarUpstreamBody      = 4 << 20
 	untitledEvent                = "(제목 없음)"
 )
 
 var googleClient = &http.Client{Timeout: 15 * time.Second}
+
+// Server serves /api/calendar/events.
+type Server struct {
+	db     *sql.DB
+	google *oauth.Google
+	tokens oauth.Sealer
+	// access keeps each account's access token in memory only.
+	access oauth.AccessTokens[int64]
+}
+
+func New(db *sql.DB, google *oauth.Google, tokens oauth.Sealer) *Server {
+	return &Server{db: db, google: google, tokens: tokens}
+}
+
+func (s *Server) Register(mux *http.ServeMux, authed func(func(http.ResponseWriter, *http.Request, int64)) http.HandlerFunc) {
+	mux.HandleFunc("GET /api/calendar/events", authed(s.listCalendarEvents))
+	mux.HandleFunc("POST /api/calendar/events", authed(s.createCalendarEvent))
+	mux.HandleFunc("PATCH /api/calendar/events/{id}", authed(s.updateCalendarEvent))
+	mux.HandleFunc("DELETE /api/calendar/events/{id}", authed(s.deleteCalendarEvent))
+}
+
+// Forget drops the cached access token of uid, after sign-in replaced or removed its grant.
+func (s *Server) Forget(uid int64) { s.access.Drop(uid) }
 
 // CalendarEvent is the event shape served to the web client.
 // Timed events use RFC 3339; all-day events use YYYY-MM-DD with an exclusive end.
@@ -82,44 +105,11 @@ func fromGoogle(it googleEvent) (CalendarEvent, bool) {
 	return ev, true
 }
 
-// accessTokens keeps each account's access token in memory only.
-type accessTokens struct {
-	mu     sync.Mutex
-	byUser map[int64]accessToken
-}
-
-type accessToken struct {
-	value   string
-	expires time.Time
-}
-
-func (c *accessTokens) get(uid int64) (string, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	token := c.byUser[uid]
-	return token.value, token.value != "" && time.Now().Before(token.expires)
-}
-
-func (c *accessTokens) put(uid int64, value string, expires time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.byUser == nil {
-		c.byUser = make(map[int64]accessToken)
-	}
-	c.byUser[uid] = accessToken{value, expires}
-}
-
-func (c *accessTokens) drop(uid int64) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.byUser, uid)
-}
-
 var errCalendarUpstream = errors.New("calendar upstream failure")
 var errCalendarNotConnected = errors.New("calendar not connected")
 
-func (s *server) calendarAccessToken(ctx context.Context, uid int64) (string, error) {
-	if value, ok := s.tokens.get(uid); ok {
+func (s *Server) calendarAccessToken(ctx context.Context, uid int64) (string, error) {
+	if value, ok := s.access.Get(uid); ok {
 		return value, nil
 	}
 	var sealed []byte
@@ -130,22 +120,11 @@ func (s *server) calendarAccessToken(ctx context.Context, uid int64) (string, er
 	if err != nil {
 		return "", errCalendarUpstream
 	}
-	refreshToken, err := s.auth.open(uid, sealed)
+	refreshToken, err := s.tokens.OpenGoogle(uid, sealed)
 	if err != nil {
 		return "", s.disconnectCalendar(ctx, uid)
 	}
-	form := url.Values{
-		"grant_type":    {"refresh_token"},
-		"client_id":     {s.auth.clientID},
-		"client_secret": {s.auth.clientSecret},
-		"refresh_token": {refreshToken},
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, shared.EnvOr("GOOGLE_TOKEN_URL", defaultGoogleTokenURL), strings.NewReader(form.Encode()))
-	if err != nil {
-		return "", errCalendarUpstream
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := googleClient.Do(req)
+	resp, err := s.google.PostToken(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}})
 	if err != nil {
 		return "", errCalendarUpstream
 	}
@@ -161,24 +140,24 @@ func (s *server) calendarAccessToken(ctx context.Context, uid int64) (string, er
 		}
 		return "", errCalendarUpstream
 	}
-	var out googleTokenResponse
+	var out oauth.TokenResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxCalendarUpstreamBody)).Decode(&out); err != nil || out.AccessToken == "" {
 		return "", errCalendarUpstream
 	}
-	s.tokens.put(uid, out.AccessToken, time.Now().Add(time.Duration(out.ExpiresIn)*time.Second-calendarTokenSkew))
+	s.access.Put(uid, out.AccessToken, out.ExpiresIn)
 	return out.AccessToken, nil
 }
 
-func (s *server) disconnectCalendar(ctx context.Context, uid int64) error {
+func (s *Server) disconnectCalendar(ctx context.Context, uid int64) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM google_tokens WHERE user_id = ?`, uid); err != nil {
 		return errCalendarUpstream
 	}
-	s.tokens.drop(uid)
+	s.access.Drop(uid)
 	return errCalendarNotConnected
 }
 
 // listCalendarEvents serves upcoming primary-calendar events.
-func (s *server) listCalendarEvents(w http.ResponseWriter, r *http.Request, uid int64) {
+func (s *Server) listCalendarEvents(w http.ResponseWriter, r *http.Request, uid int64) {
 	days := defaultCalendarDays
 	if v := r.URL.Query().Get("days"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -222,7 +201,7 @@ func (s *server) listCalendarEvents(w http.ResponseWriter, r *http.Request, uid 
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode == http.StatusUnauthorized {
-			s.tokens.drop(uid)
+			s.access.Drop(uid)
 		}
 		// A grant without calendar scope (e.g. Gmail-only consent) must connect again.
 		if resp.StatusCode == http.StatusForbidden && insufficientScope(resp.Body) {
@@ -398,7 +377,7 @@ func insufficientScope(body io.Reader) bool {
 // writeCalendar sends one write to the primary calendar and maps failures to
 // 403 (connect again), 404 (event gone) or 502. On success it returns the
 // response, which the caller closes.
-func (s *server) writeCalendar(w http.ResponseWriter, r *http.Request, uid int64, method, path string, body any) (*http.Response, bool) {
+func (s *Server) writeCalendar(w http.ResponseWriter, r *http.Request, uid int64, method, path string, body any) (*http.Response, bool) {
 	token, err := s.calendarAccessToken(r.Context(), uid)
 	if errors.Is(err, errCalendarNotConnected) {
 		http.Error(w, "calendar not connected", http.StatusForbidden)
@@ -438,7 +417,7 @@ func (s *server) writeCalendar(w http.ResponseWriter, r *http.Request, uid int64
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized:
-		s.tokens.drop(uid)
+		s.access.Drop(uid)
 		http.Error(w, "calendar upstream error", http.StatusBadGateway)
 	case resp.StatusCode == http.StatusForbidden && insufficientScope(resp.Body):
 		http.Error(w, "calendar not connected", http.StatusForbidden)
@@ -466,7 +445,7 @@ func respondEvent(w http.ResponseWriter, resp *http.Response, status int) {
 	shared.WriteJSON(w, status, ev)
 }
 
-func (s *server) createCalendarEvent(w http.ResponseWriter, r *http.Request, uid int64) {
+func (s *Server) createCalendarEvent(w http.ResponseWriter, r *http.Request, uid int64) {
 	in, ok := readEventInput(w, r)
 	if !ok {
 		return
@@ -479,7 +458,7 @@ func (s *server) createCalendarEvent(w http.ResponseWriter, r *http.Request, uid
 // updateCalendarEvent patches title, place and time only; other fields such as
 // the description and attendees stay as they are. One recurring instance id
 // changes only that occurrence.
-func (s *server) updateCalendarEvent(w http.ResponseWriter, r *http.Request, uid int64) {
+func (s *Server) updateCalendarEvent(w http.ResponseWriter, r *http.Request, uid int64) {
 	id, ok := eventIDFromPath(w, r)
 	if !ok {
 		return
@@ -493,7 +472,7 @@ func (s *server) updateCalendarEvent(w http.ResponseWriter, r *http.Request, uid
 	}
 }
 
-func (s *server) deleteCalendarEvent(w http.ResponseWriter, r *http.Request, uid int64) {
+func (s *Server) deleteCalendarEvent(w http.ResponseWriter, r *http.Request, uid int64) {
 	id, ok := eventIDFromPath(w, r)
 	if !ok {
 		return
