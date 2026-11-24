@@ -1,5 +1,5 @@
 import { type FormEvent, useId, useState } from 'react';
-import { type CourseIds, courseIdOf, parseCourseId, withoutAutomatic } from '../lib/eclassCourses.ts';
+import { type CourseIds, courseIdOf, parseCourseId, withoutAutomatic } from './eclassCourses.ts';
 
 type Note = { kind: 'info' | 'error'; text: string };
 

@@ -1,7 +1,7 @@
 // Parses the rendered FOR-S enrollment confirmation saved with Ctrl+S.
 // A tokenizer reads only semester controls and jqGrid cells; no DOM, script
 // execution, resource loading, or original-file storage is involved.
-import type { Timetable, TimetableEntry, Weekday } from '../model.ts';
+import type { Timetable, TimetableEntry, Weekday } from '../../lib/model.ts';
 
 /** Bound untrusted input before tokenization. */
 export const MAX_TIMETABLE_HTML_LENGTH = 2 * 1024 * 1024;

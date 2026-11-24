@@ -1,5 +1,5 @@
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
-import { surfaceToDashboard, useDiveArrival } from '../lib/portalTransition.ts';
+import { surfaceToDashboard, useDiveArrival } from '../space/portalTransition.ts';
 import { DASHBOARD_HASH, holdRoute } from '../lib/route.ts';
 
 /** Blocks the dive transition flies in and out: every card on the page. */

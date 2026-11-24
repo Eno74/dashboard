@@ -2,7 +2,7 @@ import { type MouseEvent, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { caches } from '../lib/cache.ts';
 import type { MarketIndexCode } from '../lib/model.ts';
-import { diveIntoWidget } from '../lib/portalTransition.ts';
+import { diveIntoWidget } from '../space/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { STOCKS_HASH } from '../lib/route.ts';
 import { formatIndex, formatPrice, formatRate, portfolioTotals } from '../lib/stocks.ts';

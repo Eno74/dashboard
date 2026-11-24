@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useState } from 'react';
-import { type CourseIds, courseIdOf } from '../lib/eclassCourses.ts';
+import { type CourseIds, courseIdOf } from './eclassCourses.ts';
 import type { TimetableEntry } from '../lib/model.ts';
 
 const DAY_NAMES = ['', '월', '화', '수', '목', '금', '토', '일'];

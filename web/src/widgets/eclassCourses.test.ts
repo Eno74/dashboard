@@ -9,7 +9,7 @@ import {
   withCourseIds,
   withoutAutomatic,
 } from './eclassCourses.ts';
-import type { TimetableEntry } from './model.ts';
+import type { TimetableEntry } from '../lib/model.ts';
 
 const calculusId = 'A2026312345600001';
 

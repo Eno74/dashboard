@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { type Cached, getMailCache } from '../lib/cache.ts';
 import { mailAccountsStoreFor, MAIL_PROVIDER_NAMES, sortedRecentMail } from '../lib/mailAccounts.ts';
 import type { MailAccount, MailBox } from '../lib/model.ts';
-import { diveIntoWidget } from '../lib/portalTransition.ts';
+import { diveIntoWidget } from '../space/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { MAIL_HASH } from '../lib/route.ts';
 import { useActiveAccount } from '../lib/session.ts';

@@ -11,7 +11,8 @@
   - `shared/`: 공용 도우미(`WriteJSON`, `InternalError`, `EnvOr`, `Seoul`, `DateLayout`, `NowMillis`). `testutil/`: 기능 패키지 테스트의 요청 도우미(테스트만 import).
   - `stocks/`(주식 `/api/stocks/*`와 `backtest` 명령), `economy/`(ECOS), `hackathons/`(공모전 목록·표시).
 - `web/`: Vite + React + TypeScript 홈페이지 (npm, Node 22.12 이상).
-  - `src/start/`: 시작화면, `src/dashboard/`: 대시보드, `src/widgets/`: 위젯과 공통 카드(`Card.tsx`), `src/layout/`: 설정대로 카드를 놓는 `PageLayout`, 위젯에서 들어가는 화면의 틀 `DivePage`, 배치 미리보기(`#/layout`), `src/styles/shared.css`: 시작화면과 대시보드가 같이 쓰는 하늘·검색·전환 연출.
+  - `src/start/`: 시작화면, `src/dashboard/`: 대시보드, `src/widgets/`: 위젯과 공통 카드(`Card.tsx`), `src/layout/`: 설정대로 카드를 놓는 `PageLayout`, 위젯에서 들어가는 화면의 틀 `DivePage`, 배치 미리보기(`#/layout`), `src/space/`: 하늘 그림(`spaceSky.ts`와 워커, `useSpaceSky.ts`)과 화면 전환(`portalTransition.ts`, `skyWarp.ts`), `src/styles/shared.css`: 시작화면과 대시보드가 같이 쓰는 하늘·검색·전환 연출.
+  - 화면 폴더(`start`, `dashboard`, `widgets`, `stocks`, `mail`, `hackathons`)는 그 화면만 쓰는 계산·도우미와 테스트를 옆에 둔다(예: `stocks/grades.ts`, `mail/mailHtml.ts`, `widgets/eclassCourses.ts`). `src/lib/`에는 여러 화면이 같이 쓰는 것(서버 요청, 캐시·설정, 세션, 경로, 배치, 공용 훅)만 둔다.
   - `src/lib/layoutConfig.ts`: 화면마다 어떤 카드가 어디에 어떤 크기로 놓이는지 정하는 단일 설정. 배치만 바꿀 때는 이 파일만 고친다(README '배치와 위젯 자리').
   - CSS 소유권: `src/style.css` 전역 기본, `styles/layout.css` 간격 단계·카드 토큰·페이지 틀·페이지 격자·카드 뼈대(`.page`, `.page-bar`, `.layout-*`, `.card*`), `start/start.css` 시작화면, `dashboard/dashboard.css` 대시보드 막대·격자 항목·공통 알약(`.pill`, `.pill-primary`, `.pill-quiet`, `.pill-danger`), `widgets/widgets.css` 위젯 내부. 같은 선택자를 두 파일에서 덮어쓰지 않는다.
   - `src/lib/model.ts`: 데이터 모델 타입, `src/lib/cache.ts`: 브라우저 캐시와 설정, `src/lib/usePointerDrag.ts`: 끌기 포인터 수명주기(재정렬·크기 조절 로직은 각 위젯에 둔다).
@@ -23,7 +24,7 @@
 - 오류는 `http.Error`로 보낸다: 입력 오류 400, 없음 404, 상위 API 실패 502. 상위 응답 본문이나 비밀값·개인정보는 로그에 남기지 않는다.
 - JSON 응답은 `Content-Type: application/json`을 설정한 뒤 `json.NewEncoder(w).Encode`로 쓴다.
 - 데이터 모델을 바꾸면 `docs/data-model.md`, `internal/store/schema.sql`, `web/src/lib/model.ts`를 같이 고친다.
-- 웹의 import 방향은 화면 → `widgets` → `lib`, 조정자 → `sources` → `lib`다. `widgets`는 `sources`를, `sources/<연동>`은 다른 연동을 import하지 않는다.
+- 웹의 import 방향은 화면 → `widgets` → `space`·`lib`, 조정자 → `sources` → `lib`다. `space`는 `lib`만 import한다. `widgets`는 `sources`를, `sources/<연동>`은 다른 연동을 import하지 않는다.
 - 식별자와 코드 주석은 영어, README와 문서는 한국어.
 - 커밋 메시지는 Conventional Commits 형식의 영어로 쓴다 (`feat: add deleteTodo`, `fix: ...`, `docs: ...`).
 - "출시"(예: "출시해줘")는 커밋·푸시·배포를 한 번에 요청한 것이다. 순서: ① 바뀐 범위의 검증 전부(Go: `gofmt -l .`·`go vet ./...`·`go test ./...`, 웹: '검증'의 네 명령), 하나라도 실패하면 멈추고 보고 ② 보안 검토 대상 파일('작업 분담' 표)이 바뀌었으면 `security-reviewer` ③ 이 작업의 변경만 커밋하고 남은 미커밋 변경은 보고에 적는다 ④ 푸시 ⑤ `deploy` skill로 배포, `systemctl is-active`와 바뀐 API 응답 확인. 그 밖에는 커밋·푸시·배포를 따로 요청받을 때만 한다.

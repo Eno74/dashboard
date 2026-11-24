@@ -11,7 +11,7 @@ import {
   readCourseIds,
   withCourseIds,
   withoutAutomatic,
-} from '../lib/eclassCourses.ts';
+} from './eclassCourses.ts';
 import type { TimetableSettings } from '../lib/model.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';

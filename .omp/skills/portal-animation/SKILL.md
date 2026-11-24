@@ -5,7 +5,7 @@ description: 시작화면↔대시보드 전환(검색창 포털, 하늘 확대,
 
 # 포털 전환 애니메이션
 
-코드: `web/src/lib/portalTransition.ts`(`preparePortal`, `useWidgetEntrance`, `returnThroughSearch`, `useStartReturn`), `web/src/start/SearchBox.tsx`(시작), `web/src/styles/shared.css`(`.app-space` 하늘, `.app-space-far` 성운, `follow-receding-search`), `web/src/lib/spaceSky.ts`·`useSpaceSky.ts`(하늘 그림), `web/src/lib/skyWarp.ts`(입장·퇴장 별빛 효과).
+코드: `web/src/space/portalTransition.ts`(`preparePortal`, `useWidgetEntrance`, `returnThroughSearch`, `useStartReturn`), `web/src/start/SearchBox.tsx`(시작), `web/src/styles/shared.css`(`.app-space` 하늘, `.app-space-far` 성운, `follow-receding-search`), `web/src/space/spaceSky.ts`·`useSpaceSky.ts`(하늘 그림), `web/src/space/skyWarp.ts`(입장·퇴장 별빛 효과).
 
 ## 흐름
 
