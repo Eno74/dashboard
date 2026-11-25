@@ -55,10 +55,8 @@ export interface BoardPage {
  * (TypeScript checks it); the layouts below decide where they go.
  */
 export const PAGE_CARDS = {
-  stocksHome: ['weather', 'indices', 'holdings', 'ranking', 'backtest', 'economy', 'upcoming', 'rules', 'news', 'sentiment'],
-  stocksDetail: ['weather', 'quote', 'chart', 'flow', 'reports', 'grade', 'range', 'events', 'mine', 'news'],
-  stocksHoldings: ['holdings'],
-  stocksTrades: ['trades'],
+  stocksHome: ['weather', 'indices', 'ranking', 'backtest', 'economy', 'upcoming', 'news', 'sentiment'],
+  stocksDetail: ['weather', 'quote', 'chart', 'flow', 'reports', 'grade', 'range', 'events', 'news'],
   stocksSchedule: ['schedule'],
   hackathons: ['filters', 'status', 'contests'],
   mail: ['folders', 'messages', 'reader'],
@@ -103,7 +101,6 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
       {
         span: 9,
         slots: [
-          'holdings',
           'ranking',
           'backtest',
         ],
@@ -113,7 +110,6 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
         slots: [
           'economy',
           'upcoming',
-          'rules',
           'news',
           'sentiment',
         ],
@@ -136,7 +132,7 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
               { card: 'reports', order: 7 },
             ],
           },
-          { card: 'news', order: 10 },
+          { card: 'news', order: 9 },
         ],
       },
       {
@@ -145,13 +141,10 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
           { card: 'grade', order: 4 },
           { card: 'range', order: 5 },
           { card: 'events', order: 8 },
-          { card: 'mine', order: 9 },
         ],
       },
     ],
   },
-  stocksHoldings: { title: '주식 · 보유', hash: stocksHash('holdings'), columns: [{ span: 12, slots: ['holdings'] }] },
-  stocksTrades: { title: '주식 · 매매 기록', hash: stocksHash('trades'), columns: [{ span: 12, slots: ['trades'] }] },
   stocksSchedule: { title: '주식 · 일정', hash: stocksHash('schedule'), columns: [{ span: 12, slots: ['schedule'] }] },
   hackathons: {
     title: '공모전',
