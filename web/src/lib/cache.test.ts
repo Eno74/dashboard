@@ -544,32 +544,15 @@ describe('stocks indices cache', () => {
   });
 });
 
-describe('stocks ledger caches', () => {
+describe('withdrawn stocks caches', () => {
   beforeEach(() => vi.stubGlobal('localStorage', memoryStorage()));
   afterEach(() => vi.unstubAllGlobals());
 
-  const manual = { id: 'manual:1', broker: 'manual', name: '미래에셋증권', holdings: [] };
-  const trade = {
-    id: 'manual:1', accountId: 'manual:1', broker: 'manual', date: '2026-11-01', symbol: '005930', name: '삼성전자',
-    side: 'buy', quantity: 1, price: 100, amount: 100, fee: 0, currency: 'KRW',
-  };
-
-  it('drops stored broker accounts and fills from before account linking was withdrawn', () => {
-    const toss = { ...manual, id: 'toss:1', broker: 'toss', name: '토스증권 ··8901', error: null };
-    localStorage.setItem(caches.stocksPortfolio.key, JSON.stringify({
-      data: { brokers: { toss: true, kis: false }, usdKrw: 1400, accounts: [toss, manual] }, fetchedAt: 1, error: null,
-    }));
-    expect(caches.stocksPortfolio.get().data).toBeNull();
-    localStorage.setItem(caches.stocksTrades.key, JSON.stringify({
-      data: { trades: [{ ...trade, id: 'toss:o1', accountId: 'toss:1', broker: 'toss' }, trade], failed: [] }, fetchedAt: 1, error: null,
-    }));
-    expect(caches.stocksTrades.get().data).toBeNull();
-
-    const portfolio = { usdKrw: 1400, accounts: [manual] };
-    localStorage.setItem(caches.stocksPortfolio.key, JSON.stringify({ data: portfolio, fetchedAt: 2, error: null }));
-    expect(caches.stocksPortfolio.get()).toEqual({ data: portfolio, fetchedAt: 2, error: null });
-    localStorage.setItem(caches.stocksTrades.key, JSON.stringify({ data: { trades: [trade] }, fetchedAt: 2, error: null }));
-    expect(caches.stocksTrades.get().data).toEqual({ trades: [trade] });
+  it('still clears holdings, trades, accounts and rules stored before they were withdrawn', () => {
+    const keys = ['stocksPortfolio', 'stocksTrades', 'stocksAccounts', 'stocksRules'].map((name) => `dashboard:cache:${name}`);
+    for (const key of keys) localStorage.setItem(key, JSON.stringify({ data: [], fetchedAt: 1, error: null }));
+    clearAccountCaches();
+    expect(keys.map((key) => localStorage.getItem(key))).toEqual([null, null, null, null]);
   });
 });
 

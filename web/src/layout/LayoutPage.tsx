@@ -11,20 +11,14 @@ import { useActiveAccount } from '../lib/session.ts';
 import { MailAccounts } from '../mail/MailPage.tsx';
 import { StockDetail } from '../stocks/StockDetail.tsx';
 import { StocksHome } from '../stocks/StocksHome.tsx';
-import {
-  StocksHoldingsLayout,
-  StocksScheduleLayout,
-  StocksTradesLayout,
-  useDefaultSymbol,
-  useStocksRefresh,
-} from '../stocks/StocksPage.tsx';
+import { StocksScheduleLayout, useDefaultSymbol, useStocksRefresh } from '../stocks/StocksPage.tsx';
 import { Card, CardState, PlannedCard } from '../widgets/Card.tsx';
 import { findWidget } from '../widgets/registry.ts';
 import { PageLayout } from './PageLayout.tsx';
 
 const MARGIN = [GRID_GAP, GRID_GAP] as const;
 const NO_PADDING = [0, 0] as const;
-/** Symbol for the stock tab preview when the watchlist and holdings are empty. */
+/** Symbol for the stock tab preview when the watchlist is empty. */
 const SAMPLE_SYMBOL = '005930';
 const ignore = () => {};
 
@@ -116,10 +110,6 @@ function gridPreview(page: GridPageId, accountId: number | null): ReactNode {
       return <StocksHome selected={null} onOpen={ignore} />;
     case 'stocksDetail':
       return <StockDetailPreview accountId={accountId} />;
-    case 'stocksHoldings':
-      return <StocksHoldingsLayout selected={null} onOpen={ignore} />;
-    case 'stocksTrades':
-      return <StocksTradesLayout />;
     case 'stocksSchedule':
       return <StocksScheduleLayout />;
     case 'hackathons':
@@ -131,8 +121,6 @@ function gridPreview(page: GridPageId, accountId: number | null): ReactNode {
 const PAGE_CLASS: Record<GridPageId, string> = {
   stocksHome: 'stocks',
   stocksDetail: 'stocks',
-  stocksHoldings: 'stocks',
-  stocksTrades: 'stocks',
   stocksSchedule: 'stocks',
   hackathons: 'hackathons',
   mail: 'mail-page',

@@ -102,6 +102,8 @@ CREATE TABLE IF NOT EXISTS stock_watchlist (
 ) STRICT;
 
 -- Brokerage accounts kept by hand (brokers without an API). Their holdings come from stock_trades.
+-- Holdings, trade records and rules were withdrawn on 2026-11-25: no route reads or writes stock_accounts,
+-- stock_trades or stock_rules, and their rows are kept as stored for when the features come back.
 CREATE TABLE IF NOT EXISTS stock_accounts (
   id      INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -124,10 +126,8 @@ CREATE TABLE IF NOT EXISTS stock_trades (
 
 CREATE INDEX IF NOT EXISTS stock_trades_account ON stock_trades (account_id, symbol);
 
--- Rules an account keeps over its manual holdings (stock_rules.go). The browser computes each rule's
--- status from the portfolio, prices and stock events and shows it on the stocks page only; nothing is
--- sent anywhere and no order is placed. symbol '' covers every holding (every tracked symbol for
--- 'earningsBlackout'); a symbol's own rule of the same kind replaces it for that symbol. value:
+-- Rules an account kept over its manual holdings. symbol '' covered every holding (every tracked symbol
+-- for 'earningsBlackout'); a symbol's own rule of the same kind replaced it for that symbol. value:
 -- 'stopLoss' loss % from the average price, 'weightCap' max % of the priced holdings, 'earningsBlackout'
 -- days before an earnings date, 'cashFloor' min cash %. cash: the won cash a 'cashFloor' rule weighs.
 CREATE TABLE IF NOT EXISTS stock_rules (
@@ -155,7 +155,7 @@ CREATE TABLE IF NOT EXISTS stock_broker_links (
 ) STRICT;
 
 -- Daily candles collected after each market close (stock_history.go), shared by every account. kind 'stock': a Toss
--- symbol any stocks account watches or holds manually; kind 'index': KOSPI or KOSDAQ (Toss), SPX, COMP or DJI (KIS).
+-- symbol any stocks account watches; kind 'index': KOSPI or KOSDAQ (Toss), SPX, COMP or DJI (KIS).
 -- date: market-local 'YYYY-MM-DD'. Prices are the upstream's adjusted prices; a series whose newest stored close
 -- stops matching the upstream is replaced whole.
 CREATE TABLE IF NOT EXISTS stock_daily_candles (
@@ -234,7 +234,7 @@ CREATE TABLE IF NOT EXISTS stock_consensus_changes (
 
 -- Daily grade of one account's tracked stock (stock_grades.go), written after each candle collection for the
 -- symbol's trading days not stored yet; stored rows are only rewritten by a rebuild (stock_grade_builds). Per
--- account: the peers are that account's own watchlist and manual positions (with the grade universe of the
+-- account: the peers are that account's own watchlist (with the grade universe of the
 -- market when it has fewer than 10). date: the symbol's market-local trading day. grade: +3 very favorable ..
 -- -3. score: 0..1 rank of the factor mean, 1 best. basis 'peers': ranked among count tracked symbols (rank 1
 -- best); 'universe': among count stocks of the grade universe and the account's symbols of the market;

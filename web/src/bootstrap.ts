@@ -26,10 +26,7 @@ import {
   refreshServer,
   refreshStocksEvents,
   refreshStocksGrades,
-  refreshStocksLedger,
   refreshStocksMarket,
-  refreshStocksPortfolio,
-  refreshStocksRules,
   refreshStocksWeather,
   refreshTimetableFor,
   refreshTimetableSettings,
@@ -41,7 +38,6 @@ const SERVER_PERIOD_MS = 15 * 60_000;
 const WEATHER_PERIOD_MS = WEATHER_REFRESH_MINUTES * 60_000;
 // The timer checks once a minute, so these leave 5 seconds of slack.
 const STOCKS_MARKET_PERIOD_MS = 55_000;
-const STOCKS_PORTFOLIO_PERIOD_MS = 295_000;
 /** Mail summaries; also covered by every server refresh, which restarts this period. */
 const MAIL_PERIOD_MS = 295_000;
 /** Crypto trades around the clock; its own timer polls while a crypto widget is on screen. */
@@ -68,12 +64,9 @@ export function startApp(): () => void {
     meals: refreshMealsFor,
     todos: () => canRefresh() ? refreshTodos() : Promise.resolve(false),
     stocksMarket: () => canRefresh() ? refreshStocksMarket() : Promise.resolve(false),
-    stocksPortfolio: () => canRefresh() ? refreshStocksPortfolio() : Promise.resolve(false),
-    stocksLedger: () => canRefresh() ? refreshStocksLedger() : Promise.resolve(false),
     stocksEvents: () => canRefresh() ? refreshStocksEvents() : Promise.resolve(false),
     stocksWeather: () => canRefresh() ? refreshStocksWeather() : Promise.resolve(false),
     stocksGrades: () => canRefresh() ? refreshStocksGrades() : Promise.resolve(false),
-    stocksRules: () => canRefresh() ? refreshStocksRules() : Promise.resolve(false),
     crypto: () => canRefresh() ? refreshCrypto() : Promise.resolve(false),
     economy: () => canRefresh() ? refreshEconomy() : Promise.resolve(false),
     hackathons: () => canRefresh() ? refreshHackathons() : Promise.resolve(false),
@@ -84,7 +77,6 @@ export function startApp(): () => void {
   let serverAt = 0;
   let weatherAt = 0;
   let stocksMarketAt = 0;
-  let stocksPortfolioAt = 0;
   let mailAt = 0;
   let checkedAt = Date.now();
   let refreshedFor: string | null = null;
@@ -116,11 +108,6 @@ export function startApp(): () => void {
     if (canRefresh() && isRefreshTargetActive('stocksMarket') && now - stocksMarketAt >= STOCKS_MARKET_PERIOD_MS) {
       stocksMarketAt = now;
       void refreshStocksMarket();
-    }
-    if (canRefresh() && isRefreshTargetActive('stocksPortfolio') &&
-      now - stocksPortfolioAt >= STOCKS_PORTFOLIO_PERIOD_MS) {
-      stocksPortfolioAt = now;
-      void refreshStocksPortfolio();
     }
     if (canRefresh() && isRefreshTargetActive('mail') && now - mailAt >= MAIL_PERIOD_MS) {
       mailAt = now;

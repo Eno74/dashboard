@@ -215,16 +215,6 @@
   min-height: 0;
 }
 
-.stocks-widget-summary {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.stocks-widget-note {
-  color: #a7b4cc;
-  font-size: 0.75rem;
-}
-
 .stocks-widget-indices {
   display: flex;
   flex-wrap: wrap;

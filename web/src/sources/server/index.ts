@@ -20,13 +20,9 @@ import { getGmailInbox, getMicrosoftMailBox, postImapMailBox } from '../../mail/
 import {
   getMarketIndices,
   getMarketWeather,
-  getPortfolio,
-  getStockAccounts,
   getStockEvents,
   getStockGrades,
   getStockQuotes,
-  getStockRules,
-  getStockTrades,
   getStockWatchlist,
 } from '../../stocks/api.ts';
 import { caches, getMailCache, getMealsCache, getTimetableCache, layoutStoreFor, refreshCache } from '../../lib/cache.ts';
@@ -87,10 +83,6 @@ export async function refreshStocksMarket(): Promise<boolean> {
   return quotes && indices;
 }
 
-export function refreshStocksPortfolio(): Promise<boolean> {
-  return refreshCache(caches.stocksPortfolio, getPortfolio);
-}
-
 export function refreshStocksEvents(): Promise<boolean> {
   return refreshCache(caches.stocksEvents, getStockEvents);
 }
@@ -101,18 +93,6 @@ export function refreshStocksWeather(): Promise<boolean> {
 
 export function refreshStocksGrades(): Promise<boolean> {
   return refreshCache(caches.stocksGrades, getStockGrades);
-}
-
-export function refreshStocksRules(): Promise<boolean> {
-  return refreshCache(caches.stocksRules, getStockRules);
-}
-
-export async function refreshStocksLedger(): Promise<boolean> {
-  const results = await Promise.all([
-    refreshCache(caches.stocksAccounts, getStockAccounts),
-    refreshCache(caches.stocksTrades, getStockTrades),
-  ]);
-  return results.every(Boolean);
 }
 
 /** One ticker request per 20 markets for every market an active crypto widget shows. */
@@ -202,12 +182,10 @@ export async function refreshServer(): Promise<void> {
     }),
     ...[...semesters].map(refreshTimetable),
     ...[...dorms].map(refreshMeals),
-    ...(stocks ? [refreshStocksMarket(), refreshStocksPortfolio()] : []),
-    ...(isRefreshTargetActive('stocksLedger') ? [refreshStocksLedger()] : []),
+    ...(stocks ? [refreshStocksMarket()] : []),
     ...(isRefreshTargetActive('stocksEvents') ? [refreshStocksEvents()] : []),
     ...(isRefreshTargetActive('stocksWeather') ? [refreshStocksWeather()] : []),
     ...(isRefreshTargetActive('stocksGrades') ? [refreshStocksGrades()] : []),
-    ...(isRefreshTargetActive('stocksRules') ? [refreshStocksRules()] : []),
     ...(economy ? [refreshEconomy()] : []),
     ...(hackathons ? [refreshHackathons(), refreshContestMarks()] : []),
     ...(mail ? [refreshMail()] : []),

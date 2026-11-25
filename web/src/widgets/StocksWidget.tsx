@@ -5,7 +5,7 @@ import type { MarketIndexCode } from '../stocks/model.ts';
 import { diveIntoWidget } from '../space/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { STOCKS_HASH } from '../lib/route.ts';
-import { formatIndex, formatPrice, formatRate, portfolioTotals } from '../stocks/stocks.ts';
+import { formatIndex, formatPrice, formatRate } from '../stocks/stocks.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus } from './CacheStatus.tsx';
 import { CardState } from './Card.tsx';
@@ -15,22 +15,16 @@ import type { WidgetProps } from './types.ts';
 const WIDGET_INDICES: readonly MarketIndexCode[] = ['KOSPI', 'KOSDAQ', 'SPX', 'COMP'];
 const INTERACTIVE = 'button, a, input, select, textarea, label';
 
-/** Watchlist, indices and portfolio summary; double-click opens the stocks page. */
+/** Watchlist and indices; double-click opens the stocks page. */
 export function StocksWidget({ headerActionsTarget }: WidgetProps) {
   const watchlist = useCached(caches.stocksWatchlist);
   const quotes = useCached(caches.stocksQuotes);
   const indices = useCached(caches.stocksIndices);
-  const portfolio = useCached(caches.stocksPortfolio);
 
   useEffect(() => {
-    const stopMarket = trackRefreshTarget('stocksMarket', {});
-    const stopPortfolio = trackRefreshTarget('stocksPortfolio', {});
+    const stop = trackRefreshTarget('stocksMarket', {});
     void requestRefresh('stocksMarket');
-    void requestRefresh('stocksPortfolio');
-    return () => {
-      stopMarket();
-      stopPortfolio();
-    };
+    return stop;
   }, []);
 
   const diving = useRef<AbortController | null>(null);
@@ -61,8 +55,6 @@ export function StocksWidget({ headerActionsTarget }: WidgetProps) {
     </button>
   );
 
-  const holdingsCount = portfolio.data?.accounts.reduce((n, a) => n + a.holdings.length, 0) ?? 0;
-  const totals = portfolio.data !== null && holdingsCount > 0 ? portfolioTotals(portfolio.data) : null;
   const quoteOf = new Map((quotes.data ?? []).map((q) => [q.symbol, q]));
   const symbols = watchlist.data;
 
@@ -70,13 +62,6 @@ export function StocksWidget({ headerActionsTarget }: WidgetProps) {
     // biome-ignore lint/a11y/noStaticElementInteractions: double-click is a mouse shortcut for the header open button
     <div className="stocks-widget" onDoubleClick={(event) => open(event)}>
       {headerActionsTarget ? createPortal(openButton, headerActionsTarget) : openButton}
-      {totals !== null && (
-        <p className="stocks-widget-summary">
-          <span>총 평가 {formatPrice(totals.value, 'KRW')}</span>{' '}
-          <StockChange change={totals.profit} rate={totals.rate} currency="KRW" />
-          {totals.excludedUsd && <small className="stocks-widget-note"> 달러 보유분 제외</small>}
-        </p>
-      )}
       {indices.data !== null && (
         <ul className="stocks-widget-indices">
           {WIDGET_INDICES.map((code) => {

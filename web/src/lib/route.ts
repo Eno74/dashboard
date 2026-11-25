@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 // One HTML page, six views. The hash picks the view, so the server needs no
 // route table and the browser's back button returns to the previous view. A view
-// may have sub-pages under its hash ('#/stocks/holdings'); those stay on the view.
+// may have sub-pages under its hash ('#/stocks/schedule'); those stay on the view.
 export type Route = 'start' | 'dashboard' | 'stocks' | 'hackathons' | 'mail' | 'layout';
 
 export const DASHBOARD_HASH = '#/dashboard';
@@ -13,7 +13,7 @@ export const MAIL_HASH = '#/mail';
 /** Preview of every page's layout from lib/layoutConfig.ts. */
 export const LAYOUT_HASH = '#/layout';
 
-/** Hash of the view a hash belongs to: '#/stocks/holdings' → '#/stocks'. */
+/** Hash of the view a hash belongs to: '#/stocks/schedule' → '#/stocks'. */
 export function pageHash(hash: string): string {
   const sub = hash.indexOf('/', 2);
   return sub === -1 ? hash : hash.slice(0, sub);
@@ -90,15 +90,15 @@ export function useShownHash(): string {
   return useSyncExternalStore(subscribe, () => shown ?? location.hash);
 }
 
-export type StocksTab = 'home' | 'stock' | 'holdings' | 'trades' | 'schedule';
+export type StocksTab = 'home' | 'stock' | 'schedule';
 
 /** A stocks sub-page; `symbol` is the stock tab's symbol, null for its default. */
 export type StocksView = { tab: StocksTab; symbol: string | null };
 
-const STOCKS_TABS: readonly StocksTab[] = ['stock', 'holdings', 'trades', 'schedule'];
+const STOCKS_TABS: readonly StocksTab[] = ['stock', 'schedule'];
 
 /**
- * '#/stocks' is home, '#/stocks/holdings' a tab, '#/stocks/stock/005930' one symbol.
+ * '#/stocks' is home, '#/stocks/schedule' a tab, '#/stocks/stock/005930' one symbol.
  * Anything else under '#/stocks' falls back to home.
  */
 export function stocksViewOf(hash: string): StocksView {
