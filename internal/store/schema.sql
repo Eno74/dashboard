@@ -235,8 +235,9 @@ CREATE TABLE IF NOT EXISTS stock_consensus_changes (
 -- Daily grade of one account's tracked stock (stock_grades.go), written after each candle collection for the
 -- symbol's trading days not stored yet; stored rows are only rewritten by a rebuild (stock_grade_builds). Per
 -- account: the peers are that account's own watchlist (with the grade universe of the
--- market when it has fewer than 10). date: the symbol's market-local trading day. grade: +3 very favorable ..
--- -3. score: 0..1 rank of the factor mean, 1 best. basis 'peers': ranked among count tracked symbols (rank 1
+-- market when it has fewer than 10). date: the symbol's market-local trading day. grade: +2 favorable .. -2
+-- (grade model 6; the check keeps the +3 .. -3 of earlier models, whose tables are not rewritten). score:
+-- 0..1 rank of the graded factors' mean, 1 best. basis 'peers': ranked among count tracked symbols (rank 1
 -- best); 'universe': among count stocks of the grade universe and the account's symbols of the market;
 -- 'history': against count days of the symbol's own past year (rank NULL). factors: JSON GradeFactor[].
 -- Rows are derived data: a table without 'universe' in its basis check is dropped and rebuilt.
@@ -256,12 +257,31 @@ CREATE TABLE IF NOT EXISTS stock_grades (
 -- Grade build of one account (stock_grades.go): the grade model version and, as a JSON object of tracked
 -- symbol -> factor sources ('consensus', 'fundamentals', 'flows'), the sources with stored data when its
 -- stock_grades rows were last written. Another model, rows without this record, or a source a graded symbol
--- lacked rebuilds the account's rows over the last 183 days from the inputs as of each day.
+-- lacked rebuilds the account's rows over the last 183 days from the inputs as of each day. Before another
+-- model's rows are rebuilt they are copied to stock_grade_archive.
 CREATE TABLE IF NOT EXISTS stock_grade_builds (
   user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
   model   INTEGER NOT NULL,
   sources TEXT    NOT NULL
 ) STRICT;
+
+-- The stock_grades rows an account had under an earlier grade model (stock_grades.go), copied when a model
+-- change rebuilt them: the same columns with the model that wrote them (1: rows without a build record).
+-- grade is on that model's scale (+3 .. -3 up to model 5). Nothing reads it but a later comparison of
+-- models; rows are never pruned.
+CREATE TABLE IF NOT EXISTS stock_grade_archive (
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  model   INTEGER NOT NULL,
+  symbol  TEXT    NOT NULL,
+  date    TEXT    NOT NULL,
+  grade   INTEGER NOT NULL,
+  score   REAL    NOT NULL,
+  basis   TEXT    NOT NULL,
+  rank    INTEGER,
+  count   INTEGER NOT NULL,
+  factors TEXT    NOT NULL,
+  PRIMARY KEY (user_id, model, symbol, date)
+) STRICT, WITHOUT ROWID;
 
 -- Daily fundamentals of a tracked stock (stock_fundamentals.go), one row per Seoul date, not per account.
 -- Only the source figures are stored; market cap, PER, PBR, dividend yield and ROE are derived on read.
