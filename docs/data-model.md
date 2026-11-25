@@ -148,10 +148,13 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `DormMenu` | `dorm: 'kb' \| 'sunglim' \| 'surim'`, `week: string`, `days: DormMenuDay[]` | 생활관(KB·성림·수림학사) 한 곳의 한 주 식단. `week`는 사이트 표기(예: `2026년 11월 2주`). 서버가 `GET /api/meals`로 조회해 주며 SQLite에 저장하지 않는다. 브라우저 캐시 키는 `meals`. |
 | `DormMenuDay` | `date: string`, `breakfast: string[]`, `lunch: string[]`, `dinner: string[]` | `date`는 `YYYY-MM-DD`, 월요일부터 일요일 순. 메뉴는 사이트의 쉼표 구분 항목이며 비어 있으면 `[]`. |
 | `StockCurrency` | `'KRW' \| 'USD'` | 종목 가격·금액·수수료의 통화. |
-| `StockInterval` | `'day' \| 'week' \| 'month'` | 일·주·월봉 집계 간격. |
+| `StockInterval` | `DailyInterval \| MinuteInterval` (`'day' \| 'week' \| 'month'`, `'1m' \| '5m' \| '15m'`) | 일·주·월봉, 또는 1·5·15분봉 집계 간격. |
 | `MarketIndexCode` | `'KOSPI' \| 'KOSDAQ' \| 'SPX' \| 'COMP' \| 'DJI'` | 지원 지수 5개의 코드. |
 | `StockQuote` | `symbol: string`, `name: string`, `market: string`, `currency: StockCurrency`, `price: number`, `previousClose: number \| null`, `change: number \| null`, `changeRate: number \| null`, `at: string \| null` | 최신 시세와 전일 종가 대비 등락. 등락률은 퍼센트이며 전일 종가 조회 실패 시 등락 필드는 null이다. |
-| `StockCandle` | `date: string`, `open: number`, `high: number`, `low: number`, `close: number`, `volume: number` | 날짜 오름차순 OHLCV 봉. 주·월봉 날짜는 묶음의 첫 거래일이다. |
+| `StockCandle` | `date: string`, `at?: string`, `open: number`, `high: number`, `low: number`, `close: number`, `volume: number` | 날짜 오름차순 OHLCV 봉. 주·월봉 날짜는 묶음의 첫 거래일이다. 분봉은 `at`(봉 시작 시각, RFC 3339, 시장 시간대)이 있고 `date`는 그 봉의 거래일이다(국내는 서울 날짜, 미국은 전날 뉴욕 20:00부터 그날 20:00까지). 분봉은 토스 1분봉을 서버가 메모리에 두고 5·15분으로 묶으며 저장하지 않는다. |
+| `LiveMode` | `'live' \| 'delayed' \| 'poll'` | `GET /api/stocks/live`가 종목을 갱신하는 방식. `live` 토스 실시간 체결, `delayed` 체결이 30초 이상 늦게 오는 시장의 실시간 체결, `poll` 토스 현재가 10초 간격(연결당 100종목을 넘는 종목, 토스가 거부한 종목, 연결이 끊긴 동안). |
+| `LiveStatus` | `symbols: Record<string, LiveMode>`, `delaySeconds: Partial<Record<'KR' \| 'US', number>>` | `status` 이벤트. 요청한 종목마다 갱신 방식과, 늦은 시장의 최근 체결 도착 지연 중앙값(초). 연결할 때와 바뀔 때 보낸다. |
+| `LiveTick` | `symbol: string`, `price: number`, `at: string` | `ticks` 이벤트(배열)의 한 항목. 종목의 최신 체결가(또는 폴링 현재가)와 그 시각(RFC 3339). 서버가 0.5초마다 바뀐 종목만 모아 보낸다. 브라우저 메모리에만 두며, 화면은 캐시된 `StockQuote`의 전일 종가로 등락을 다시 계산한다. |
 | `StockSearchResult` | `symbol: string`, `name: string`, `market: string` | 종목명·심볼 검색 결과, 최대 20개. |
 | `MarketIndex` | `code: MarketIndexCode`, `name: string`, `value: number \| null`, `change: number \| null`, `changeRate: number \| null`, `at: string \| null`, `error: 'not-configured' \| 'upstream' \| null`, `history: IndexClose[]` | KOSPI·KOSDAQ·SPX·COMP·DJI 순서. 각 항목의 설정·조회 실패를 독립적으로 표시한다. `history`는 `stock_daily_candles`의 최근 92일 종가(오래된 것부터)이며, 현재 값의 거래일(국내는 `at`의 서울 날짜, 미국은 한투 최신 일봉의 뉴욕 날짜)이 마지막 저장 봉보다 늦으면 현재 값을 그 날짜로 덧붙인다. 미국 지수의 `at`은 한투가 시각을 주지 않아 null이다. |
 | `IndexClose` | `date: string`, `close: number` | 지수 스파크라인의 한 점. |
