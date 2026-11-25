@@ -155,6 +155,7 @@ Google 로그인으로 계정을 구분하며, 로그인한 계정의 Google Cal
 | `StockSearchResult` | `symbol: string`, `name: string`, `market: string` | 종목명·심볼 검색 결과, 최대 20개. |
 | `MarketIndex` | `code: MarketIndexCode`, `name: string`, `value: number \| null`, `change: number \| null`, `changeRate: number \| null`, `at: string \| null`, `error: 'not-configured' \| 'upstream' \| null`, `history: IndexClose[]` | KOSPI·KOSDAQ·SPX·COMP·DJI 순서. 각 항목의 설정·조회 실패를 독립적으로 표시한다. `history`는 `stock_daily_candles`의 최근 92일 종가(오래된 것부터)이며, 현재 값의 거래일(국내는 `at`의 서울 날짜, 미국은 한투 최신 일봉의 뉴욕 날짜)이 마지막 저장 봉보다 늦으면 현재 값을 그 날짜로 덧붙인다. 미국 지수의 `at`은 한투가 시각을 주지 않아 null이다. |
 | `IndexClose` | `date: string`, `close: number` | 지수 스파크라인의 한 점. |
+| `StockFx` | `usdKrw: number \| null` | `GET /api/stocks/fx`. 토스 원/달러 중간 환율(`midRate`). 토스 미설정이거나 마지막 조회가 실패하면 `null`이다. |
 | `StockEventKind` | `'earnings' \| 'dividend' \| 'lockup'` | 실적 발표·배당 기준일·의무보호예수 해제. |
 | `StockEventSourceId` | `'edgar' \| 'alphavantage' \| 'dart' \| 'datagokr' \| 'toss'` | 종목 일정 출처. `toss`는 토스 상장일로 계산한 미국 신규 상장 보호예수 예상일이다. |
 | `StockEvent` | `symbol: string`, `name: string`, `kind: StockEventKind`, `date: string`, `estimated: boolean`, `timing: 'pre' \| 'post' \| null`, `amount: number \| null`, `exDate: string \| null`, `shares: number \| null`, `source: StockEventSourceId` | 추적 종목 하나의 일정. `date`는 시장 현지 `YYYY-MM-DD`(국내 서울, 미국 뉴욕). `estimated`는 발표되지 않은 추정(지난해 같은 분기 공시 + 52주, 상장일 + 180일)이다. `timing`은 실적의 장 시작 전·장 마감 후, `amount`는 종목 통화의 주당 배당금, `exDate`는 미국 배당락일, `shares`는 해제 주식 수(같은 날 여러 건은 합계)다. |

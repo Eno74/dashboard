@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"dashboard/internal/testutil"
 )
@@ -132,6 +133,8 @@ func TestRunnerBriefRoundTrip(t *testing.T) {
 		t.Fatalf("initial pending = %v", got)
 	}
 	requestBrief(t, user, "devpost:1")
+	// Requests in the same millisecond fall back to id order; keep the request times apart.
+	time.Sleep(2 * time.Millisecond)
 	requestBrief(t, user, "devevent:https://example.com/a/b")
 	if got := pendingIDs(t, runner); !reflect.DeepEqual(got, []string{"devpost:1", "devevent:https://example.com/a/b"}) {
 		t.Fatalf("pending = %v", got)

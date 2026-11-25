@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { getStockFx } from './api.ts';
 import { getUsdKrwHistory } from '../lib/api.ts';
 import { caches } from '../lib/cache.ts';
 import type { EconomyIndicator, RatePoint } from '../lib/model.ts';
@@ -123,10 +124,25 @@ function useUsdKrwHistory(): { points: readonly RatePoint[]; failed: boolean } {
   return state;
 }
 
-/** Index cards with three-month sparklines (domestic from Toss, US from KIS daily candles), the won-dollar closing rate with its ECOS line and the US 10-year yield slot. */
+/** The live Toss won-dollar rate, read again on every market refresh tick; null until known or without Toss. */
+function useLiveUsdKrw(): number | null {
+  const tick = useCached(caches.stocksIndices).fetchedAt;
+  const [rate, setRate] = useState<number | null>(null);
+  useEffect(() => {
+    void tick;
+    let current = true;
+    // A failed read keeps the last rate; until one is known the card shows the ECOS close.
+    getStockFx().then((fx) => { if (current) setRate(fx.usdKrw); }, () => {});
+    return () => { current = false; };
+  }, [tick]);
+  return rate;
+}
+
+/** Index cards with three-month sparklines (domestic from Toss, US from KIS daily candles), the won-dollar rate (live Toss, else the ECOS close) with its ECOS line and the US 10-year yield slot. */
 function IndexCards({ closingRate }: { closingRate: EconomyIndicator | undefined }) {
   const indices = useCached(caches.stocksIndices);
   const fx = useUsdKrwHistory();
+  const liveRate = useLiveUsdKrw();
   const byCode = new Map((indices.data ?? []).map((index) => [index.code, index] as const));
 
   return (
@@ -154,7 +170,9 @@ function IndexCards({ closingRate }: { closingRate: EconomyIndicator | undefined
         })}
         <li className="card card-tile stocks-index-card">
           <span className="stocks-index-name">원/달러</span>
-          {closingRate?.value != null ? (
+          {liveRate !== null ? (
+            <strong className="stocks-index-value">{RATE_KRW.format(liveRate)}</strong>
+          ) : closingRate?.value != null ? (
             <>
               <strong className="stocks-index-value">{RATE_KRW.format(closingRate.value)}</strong>
               <span className="stocks-sub">ECOS 종가 · {formatEconomyPeriod(closingRate.period)}</span>
