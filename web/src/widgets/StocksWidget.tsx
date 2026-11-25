@@ -6,10 +6,11 @@ import { diveIntoWidget } from '../space/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { STOCKS_HASH } from '../lib/route.ts';
 import { formatIndex, formatPrice, formatRate } from '../stocks/stocks.ts';
+import { liveLabelOf, useLive, useLiveSymbols, withLiveTick } from '../stocks/live.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus } from './CacheStatus.tsx';
 import { CardState } from './Card.tsx';
-import { StockChange } from './StockChange.tsx';
+import { FlashPrice, LiveLabel, StockChange } from './StockChange.tsx';
 import type { WidgetProps } from './types.ts';
 
 const WIDGET_INDICES: readonly MarketIndexCode[] = ['KOSPI', 'KOSDAQ', 'SPX', 'COMP'];
@@ -57,6 +58,9 @@ export function StocksWidget({ headerActionsTarget }: WidgetProps) {
 
   const quoteOf = new Map((quotes.data ?? []).map((q) => [q.symbol, q]));
   const symbols = watchlist.data;
+  useLiveSymbols(symbols ?? []);
+  const live = useLive();
+  const now = Date.now();
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: double-click is a mouse shortcut for the header open button
@@ -95,11 +99,18 @@ export function StocksWidget({ headerActionsTarget }: WidgetProps) {
       {symbols !== null && symbols.length > 0 && (
         <ul className="stocks-widget-list">
           {symbols.map((symbol) => {
-            const quote = quoteOf.get(symbol);
+            const cached = quoteOf.get(symbol);
+            const quote = cached && withLiveTick(cached, live.ticks.get(symbol));
+            // Only a late feed is labeled here; the stocks page shows every mode.
+            const delayed = live.status?.symbols[symbol] === 'delayed';
             return (
               <li key={symbol} className="stocks-widget-row">
-                <span className="stocks-widget-name" title={quote?.name ?? symbol}>{quote?.name ?? symbol}</span>
-                <span className="stocks-widget-price">{quote ? formatPrice(quote.price, quote.currency) : '—'}</span>
+                <span className="stocks-widget-name" title={quote?.name ?? symbol}>
+                  {quote?.name ?? symbol} {delayed && <LiveLabel label={liveLabelOf(live, symbol, now)} />}
+                </span>
+                <span className="stocks-widget-price">
+                  <FlashPrice value={quote?.price ?? null}>{quote ? formatPrice(quote.price, quote.currency) : '—'}</FlashPrice>
+                </span>
                 <span className="stocks-widget-rate">
                   {quote ? <StockChange change={quote.change} rate={quote.changeRate} /> : <span className="stock-flat">{formatRate(null)}</span>}
                 </span>
