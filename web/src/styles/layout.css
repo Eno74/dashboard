@@ -258,8 +258,25 @@
   padding: 0;
   margin-inline-start: auto;
 }
+/* Tabs of a page bar (layout/PageTabs.tsx); each tab is its own hash. */
+.page-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-right: auto; }
+.page-tab {
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: #a7b4cc;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.page-tab:hover { background: #ffffff12; color: #e6ecf5; }
+.page-tab[aria-selected='true'] { background: #ffffff1c; border-color: #dbe8ff40; color: #e6ecf5; }
+.page-tabpanel { min-width: 0; }
 @media (max-width: 640px) {
   .page-bar { padding: 8px 10px; }
+  .page-tabs { min-width: 0; flex-wrap: nowrap; overflow-x: auto; }
 }
 
 /* ---- #/layout preview (LayoutPage) ---- */

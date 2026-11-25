@@ -2,11 +2,14 @@ import { Fragment, useEffect, useState } from 'react';
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
 import { DivePage } from '../layout/DivePage.tsx';
 import { PageLayout } from '../layout/PageLayout.tsx';
+import { type PageTab, PageTabPanel, PageTabs } from '../layout/PageTabs.tsx';
 import { CALENDAR_NOT_CONNECTED, createCalendarEvent, LOGIN_PATH, ServerError } from '../lib/api.ts';
-import { type ContestMarkSnapshot, getContestBriefs, putContestMark, requestContestBrief } from './api.ts';
+import { type ContestMarkSnapshot, putContestMark, requestContestBrief } from './api.ts';
 import { BriefPanel } from './BriefPanel.tsx';
-import { RunnerStatusPanel } from './RunnerStatusPanel.tsx';
+import { BriefsLayout } from './BriefsTab.tsx';
+import { RunnerLayout } from './RunnerTab.tsx';
 import { backendName } from './runnerStatus.ts';
+import { useContestBriefs } from './useContestBriefs.ts';
 import { caches, contestsSeenAt, settings, updateSettings } from '../lib/cache.ts';
 import {
   CONTEST_FIELD_NAMES, CONTEST_FIELDS, CONTEST_TARGET_NAMES, CONTEST_TARGETS, contestCalendarInput, contestFieldCounts,
@@ -14,8 +17,9 @@ import {
   hackathonCountries, hackathonDateText, hackathonDeadlineLabel, hackathonEndMs, hackathonLocationText, hackathonPeriodText, isContestCalendarEvent,
   isNewContest, markOf, matchesFields, matchesSearch, sortHackathons, sourcesOf, targetsText,
 } from './hackathons.ts';
-import type { ContestBriefState, ContestMark, ContestMarkStatus, Hackathon, HackathonFilter } from './model.ts';
+import type { ContestMark, ContestMarkStatus, Hackathon, HackathonFilter } from './model.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
+import { type HackathonsTab, hackathonsHash, hackathonsTabOf, useShownHash } from '../lib/route.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useCached, useStore } from '../lib/useCached.ts';
 import { useNow } from './useNow.ts';
@@ -26,7 +30,12 @@ import { errorMessage } from '../widgets/SaveStatus.tsx';
 const NO_ITEMS: Hackathon[] = [];
 const NO_MARKS: ContestMark[] = [];
 const CARDS_PER_PAGE = 48;
-const BRIEF_REFRESH_MS = 60_000;
+
+const TABS: readonly PageTab<HackathonsTab>[] = [
+  { id: 'apply', label: '신청', hash: hackathonsHash('apply') },
+  { id: 'runner', label: '러너', hash: hackathonsHash('runner') },
+  { id: 'briefs', label: '현황', hash: hackathonsHash('briefs') },
+];
 
 type ContestView = 'all' | 'new' | ContestMarkStatus;
 
@@ -34,12 +43,24 @@ const MARK_NAMES: readonly (readonly [ContestMarkStatus, string])[] = [['interes
 const SORT_NAMES: readonly (readonly [ContestSort, string])[] = [['deadline', '마감순'], ['prize', '상금순'], ['recent', '최신순']];
 const VIEW_NAMES: readonly (readonly [ContestView, string])[] = [['all', '전체'], ['new', '새 공고'], ...MARK_NAMES];
 
+/**
+ * Contests page (#/hackathons): the list to apply from, the contest runner and the requested briefs.
+ * Each tab is its own hash (lib/route.ts hackathonsHash), so back walks the tabs before it leaves.
+ */
 export function HackathonsPage() {
   const { session, account } = useActiveAccount();
+  const tab = hackathonsTabOf(useShownHash());
 
   return (
-    <DivePage className="hackathons" bar={<h1>공모전</h1>}>
-      {account === null ? <LoginPanel session={session} /> : <HackathonsBoard />}
+    <DivePage className="hackathons" bar={account === null ? <h1>공모전</h1>
+      : <PageTabs name="hackathons" label="공모전 화면" tabs={TABS} current={tab} />}>
+      {account === null ? <LoginPanel session={session} /> : (
+        <PageTabPanel name="hackathons" current={tab}>
+          {tab === 'apply' && <HackathonsBoard />}
+          {tab === 'runner' && <RunnerLayout />}
+          {tab === 'briefs' && <BriefsLayout />}
+        </PageTabPanel>
+      )}
     </DivePage>
   );
 }
@@ -72,9 +93,7 @@ export function HackathonsBoard() {
   const [loading, setLoading] = useState(true);
   // Phones fold the filter fieldsets away so the list starts on the first screen (CSS shows them on wide screens).
   const [filtersOpen, setFiltersOpen] = useState(false);
-  // Brief states of every requested contest (shared by all accounts); null until the first load.
-  const [briefs, setBriefs] = useState<ContestBriefState[] | null>(null);
-  const [briefsError, setBriefsError] = useState<string | null>(null);
+  const { briefs, error: briefsError, reload: loadBriefs } = useContestBriefs();
   // 'asking' or an error message, per contest id.
   const [briefAsking, setBriefAsking] = useState<Record<string, string>>({});
   const [openBriefs, setOpenBriefs] = useState<ReadonlySet<string>>(() => new Set());
@@ -96,23 +115,6 @@ export function HackathonsBoard() {
     void requestRefresh('contestMarks');
     return stop;
   }, []);
-
-  // A requested brief shows up within a minute of the runner storing it, without reloading.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: loadBriefs only calls state setters
-  useEffect(() => {
-    void loadBriefs();
-    const timer = setInterval(() => void loadBriefs(), BRIEF_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, []);
-
-  async function loadBriefs() {
-    try {
-      setBriefs(await getContestBriefs());
-      setBriefsError(null);
-    } catch (err) {
-      setBriefsError(errorMessage(err));
-    }
-  }
 
   // Only the owner's click asks: nothing requests a brief on its own.
   async function askBrief(id: string, contest: ContestMarkSnapshot) {
@@ -348,7 +350,6 @@ export function HackathonsBoard() {
             </div>
             {markError !== null && <p className="cache-error" role="status">표시를 저장하지 못했습니다. {markError}</p>}
             {briefsError !== null && <p className="cache-error" role="status">브리프 상태를 불러오지 못했습니다. {briefsError}</p>}
-            <RunnerStatusPanel />
             <CacheStatus cached={cached} label="공모전" />
             {(cached.data?.failed.length ?? 0) > 0 && (
               <p className="hackathons-notice" role="status">{cached.data?.failed.map((source) => HACKATHON_SOURCE_NAMES[source]).join(' · ')} 갱신 실패 — 이전에 가져온 자료가 있으면 표시합니다.</p>

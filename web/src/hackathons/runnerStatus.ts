@@ -13,6 +13,11 @@ export function backendName(backend: string): string {
   return BACKEND_NAMES[backend] ?? backend;
 }
 
+/** "Claude Code · claude-sonnet-4-5", the backend alone when the model is unknown (''). */
+export function aiName(backend: string, model: string): string {
+  return `${backendName(backend)}${model ? ` · ${model}` : ''}`;
+}
+
 export const FALLBACK_REASON_NAMES: Record<RunnerFallbackReason, string> = {
   'limit-reached': 'Claude 사용량 한도에 닿음',
   'not-signed-in': 'Claude Code CLI 로그인 안 됨',

@@ -2,7 +2,7 @@
 // Moving, resizing, removing a card or adding a planned placeholder is an edit
 // to this file only. README '배치와 위젯 자리' explains each step, and #/layout
 // previews every page from this file.
-import { DASHBOARD_HASH, HACKATHONS_HASH, MAIL_HASH, STOCKS_HASH, stocksHash } from './route.ts';
+import { DASHBOARD_HASH, HACKATHONS_HASH, hackathonsHash, MAIL_HASH, STOCKS_HASH, stocksHash } from './route.ts';
 
 /** A feature that is not built yet: a dashed card with its name, a short note and its issue. */
 export interface PlannedSlot {
@@ -72,6 +72,8 @@ export const PAGE_CARDS = {
   stocksDetail: ['weather', 'quote', 'chart', 'flow', 'reports', 'grade', 'range', 'events', 'news'],
   stocksSchedule: ['schedule'],
   hackathons: ['filters', 'status', 'contests'],
+  hackathonsRunner: ['status', 'runs'],
+  hackathonsBriefs: ['summary', 'briefs'],
   mail: ['folders', 'messages', 'reader'],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -161,9 +163,22 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
   },
   stocksSchedule: { title: '주식 · 일정', hash: stocksHash('schedule'), columns: [{ span: 12, slots: ['schedule'] }] },
   hackathons: {
-    title: '공모전',
+    title: '공모전 · 신청',
     hash: HACKATHONS_HASH,
     columns: [{ span: 12, slots: ['filters', 'status', 'contests'] }],
+  },
+  hackathonsRunner: {
+    title: '공모전 · 러너',
+    hash: hackathonsHash('runner'),
+    columns: [
+      { span: 5, slots: ['status'] },
+      { span: 7, slots: ['runs'] },
+    ],
+  },
+  hackathonsBriefs: {
+    title: '공모전 · 현황',
+    hash: hackathonsHash('briefs'),
+    columns: [{ span: 12, slots: ['summary', 'briefs'] }],
   },
   mail: {
     title: '메일',

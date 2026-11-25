@@ -284,3 +284,43 @@ func TestContestBriefRequests(t *testing.T) {
 	requestBrief(t, user, "devpost:0")
 	testutil.Expect(t, testutil.Do(user, "GET", "/api/contest-briefs/brief?id=bad", ""), http.StatusBadRequest)
 }
+
+func TestContestBriefListShowsContestAndFailure(t *testing.T) {
+	s, user, runner := newRunnerServer(t)
+	requestBrief(t, user, "devpost:1")
+	got := briefStates(t, user)["devpost:1"]
+	if got.Title != "Contest devpost:1" || got.URL != "https://example.com/devpost:1" || got.End == nil || *got.End != "2031-12-01" || got.Failure != nil {
+		t.Fatalf("requested = %+v", got)
+	}
+	requested := got.RequestedAt
+	run := func(at int64, result, errText string) map[string]any {
+		return map[string]any{"lastRun": map[string]any{"at": at, "contestId": "devpost:1", "result": result, "backend": "deepseek", "model": "deepseek-chat", "error": errText}}
+	}
+
+	// A failure from before the request is not this request's.
+	putStatus(t, runner, statusBody(run(requested-1, "failed", "old")))
+	if got := briefStates(t, user)["devpost:1"]; got.Failure != nil {
+		t.Fatalf("earlier failure shown: %+v", got.Failure)
+	}
+	// The latest failure since the request; a skipped run after it does not clear it.
+	putStatus(t, runner, statusBody(run(requested+1, "failed", "first")))
+	putStatus(t, runner, statusBody(run(requested+2, "failed", "<b>timeout</b>")))
+	putStatus(t, runner, statusBody(run(requested+3, "skipped", "")))
+	want := ContestBriefFailure{At: requested + 2, Backend: "deepseek", Model: "deepseek-chat", Error: "<b>timeout</b>"}
+	if got := briefStates(t, user)["devpost:1"]; got.Status != "requested" || got.Failure == nil || *got.Failure != want {
+		t.Fatalf("failed = %+v", got)
+	}
+
+	// A stored brief answers the request: done, no failure. Asked again, the old failure is past.
+	testutil.Expect(t, runnerDo(runner, "PUT", "/api/runner/briefs", runnerAuth, briefBody("devpost:1", "요약")), http.StatusNoContent)
+	if got := briefStates(t, user)["devpost:1"]; got.Status != "done" || got.Failure != nil {
+		t.Fatalf("done = %+v", got)
+	}
+	if _, err := s.db.Exec(`UPDATE contest_briefs SET stored_at = ?`, requested+10); err != nil {
+		t.Fatal(err)
+	}
+	requestBrief(t, user, "devpost:1")
+	if got := briefStates(t, user)["devpost:1"]; got.Status != "requested" || got.Failure != nil {
+		t.Fatalf("re-requested = %+v", got)
+	}
+}

@@ -4,6 +4,7 @@ import { isNum, isNumOrNull, isRecord, isStrOrNull, isStringArray } from '../lib
 import { CONTEST_FIELDS, CONTEST_TARGETS, HACKATHON_SOURCES } from './hackathons.ts';
 import type {
   ContestBrief,
+  ContestBriefFailure,
   ContestBriefState,
   ContestField,
   ContestMark,
@@ -113,10 +114,16 @@ export async function putContestMark(id: string, status: ContestMarkStatus | nul
   await request('/api/contest-marks', { method: 'PUT', headers: JSON_BODY_HEADERS, body: JSON.stringify(body) });
 }
 
+function isContestBriefFailure(v: unknown): v is ContestBriefFailure {
+  return isRecord(v) && isNum(v.at) && typeof v.backend === 'string' && typeof v.model === 'string' && typeof v.error === 'string';
+}
+
 function isContestBriefState(v: unknown): v is ContestBriefState {
   return isRecord(v) && typeof v.id === 'string' && (v.status === 'requested' || v.status === 'done') &&
+    typeof v.title === 'string' && typeof v.url === 'string' && isStrOrNull(v.end) &&
     typeof v.requestedAt === 'number' && Number.isFinite(v.requestedAt) && isNumOrNull(v.storedAt) &&
-    isStrOrNull(v.backend) && isStrOrNull(v.model) && isNumOrNull(v.generatedAt);
+    isStrOrNull(v.backend) && isStrOrNull(v.model) && isNumOrNull(v.generatedAt) &&
+    (v.failure === null || isContestBriefFailure(v.failure));
 }
 
 /** GET /api/contest-briefs: every contest a brief was asked for, latest request first. */
@@ -124,8 +131,10 @@ export async function getContestBriefs(): Promise<ContestBriefState[]> {
   const response = await request('/api/contest-briefs', { headers: JSON_HEADERS });
   const body = await readJson(response);
   if (!Array.isArray(body) || !body.every(isContestBriefState)) throw new Error(BAD_SHAPE);
-  return body.map(({ id, status, requestedAt, storedAt, backend, model, generatedAt }) =>
-    ({ id, status, requestedAt, storedAt, backend, model, generatedAt }));
+  return body.map(({ id, status, title, url, end, requestedAt, storedAt, backend, model, generatedAt, failure }) => ({
+    id, status, title, url, end, requestedAt, storedAt, backend, model, generatedAt,
+    failure: failure === null ? null : { at: failure.at, backend: failure.backend, model: failure.model, error: failure.error },
+  }));
 }
 
 /**

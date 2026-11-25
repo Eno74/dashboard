@@ -217,7 +217,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | GET | `/api/hackathons` | 세션 쿠키 | 200 `HackathonList`, 모든 출처 항목을 합쳐 같은 공모전은 한 항목으로 묶고 `end`가 이른 순(끝난 항목 제외). 출처별로 1시간(실패 5분) 캐시하며 출처마다 8초 안에 받지 못하면 실패로 본다. 실패한 출처는 이전 목록을 쓰고 `failed`에 넣는다. 모든 출처가 실패했고 이전 목록도 없으면 502, 세션 없음 401 |
 | GET | `/api/contest-marks` | 세션 쿠키 | 200 `ContestMark[]`(`title`·`url`·`end` 포함), `updatedAt` 내림차순. 세션 없음 401 |
 | PUT | `/api/contest-marks` | `{ "id": string, "status": "interested" \| "applied" \| "hidden" \| null, "title"?: string, "url"?: string, "end"?: string \| null }`, 본문 8KiB | 204. `status`가 `null`이거나 없으면 삭제이며 없는 표시를 지워도 204. `title`·`url`·`end`는 표시할 때의 공모전이며 비었거나 없으면 전에 저장한 값을 그대로 둔다. JSON 아님·뒤에 남는 데이터, 본문 8KiB 초과, `id`가 `^[a-z]{2,20}:.+$`에 안 맞거나 600바이트 초과, 알 수 없는 `status`, `title` 500자 초과, `url`이 https가 아니거나 1000바이트 초과, `end`가 날짜(`YYYY-MM-DD`)·RFC 3339가 아님, 계정당 2000개 초과(`too many marks`)는 400. 저장할 때 1년 지난 이 계정의 표시를 지운다. 세션 없음 401 |
-| GET | `/api/contest-briefs` | 세션 쿠키 | 200 `ContestBriefState[]`, 요청이 최근인 순. 모든 계정이 같은 목록을 본다(공모전 brief는 계정별이 아니다). 세션 없음 401 |
+| GET | `/api/contest-briefs` | 세션 쿠키 | 200 `ContestBriefState[]`(요청할 때의 `title`·`url`·`end`, 아직 기다리는 요청이면 그 요청 뒤 러너의 마지막 실패 실행 `failure` 포함), 요청이 최근인 순. 모든 계정이 같은 목록을 본다(공모전 brief는 계정별이 아니다). 세션 없음 401 |
 | POST | `/api/contest-briefs/requests` | `{ "id": string, "title": string, "url": string, "end"?: string \| null }`, 본문 8KiB | 204. 공모전 러너가 brief를 만들 공모전으로 올린다(소유자가 누를 때만, 자동 요청 없음). 이미 기다리는 공모전은 순서를 그대로 두고 `title`·`url`·`end`만 갱신하며, brief가 있는 공모전은 다시 기다림이 된다(이전 brief는 새것이 올 때까지 보인다). JSON 아님·뒤에 남는 데이터, `id` 형식(`contest-marks`와 같음), 빈 `title`·500자 초과, `url`이 https가 아니거나 1000바이트 초과, `end` 형식 오류, 기다리는 요청 20개 초과(`too many pending requests`)는 400. 요청할 때 1년 지난 요청은 지운다 |
 | GET | `/api/contest-briefs/brief?id=` | 세션 쿠키 | 200 `ContestBrief`. 저장된 brief가 없으면 404 `no brief`, `id` 형식 오류 400 |
 | GET | `/api/contest-runner` | 세션 쿠키 | 200 `RunnerStatus`(마지막 보고와 받은 시각 `receivedAt`, 30분 넘게 지났으면 `stale: true`, 처리 중·최근 실행 공모전의 요청 제목, 최근 실행 10개) 또는 한 번도 보고가 없으면 `null`. 세션 없음 401 |
@@ -242,7 +242,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 
 `/`은 홈페이지를 제공하며 미구현 `/api/*`는 404다. 제거된 `/api/layout`은 410 Gone으로 응답해 구버전 탭이 이를 정상 빈 배치로 해석하지 않게 한다. 배치 읽기·쓰기 기능은 제공하지 않는다. Todo 입력은 본문 1MiB 제한을 포함해 오류 시 400, 없음 404다.
 
-화면은 주소의 해시로 고른다(`web/src/lib/route.ts`). 주식 화면의 탭도 각자 해시를 가진다: 홈 `#/stocks`, 종목 `#/stocks/stock`(고른 종목은 `#/stocks/stock/<종목 코드>`), 일정 `#/stocks/schedule`. 거둬들인 보유·매매 기록 탭의 주소(`#/stocks/holdings`, `#/stocks/trades`)는 홈으로 열린다. 탭을 바꾸거나 종목을 열면 기록이 하나 쌓여 브라우저 뒤로가기가 앞 탭으로 가고, 첫 탭에서 한 번 더 누르면 대시보드로 나간다. 해시는 서버로 가지 않으므로 새로 고침·직접 링크도 `/` 하나로 열린다.
+화면은 주소의 해시로 고른다(`web/src/lib/route.ts`). 주식 화면의 탭도 각자 해시를 가진다: 홈 `#/stocks`, 종목 `#/stocks/stock`(고른 종목은 `#/stocks/stock/<종목 코드>`), 일정 `#/stocks/schedule`. 거둬들인 보유·매매 기록 탭의 주소(`#/stocks/holdings`, `#/stocks/trades`)는 홈으로 열린다. 공모전 화면도 같다: 신청 `#/hackathons`, 러너 `#/hackathons/runner`, 현황 `#/hackathons/briefs`(모르는 하위 주소는 신청). 탭 막대는 두 화면이 같은 `layout/PageTabs.tsx`를 쓴다. 탭을 바꾸거나 종목을 열면 기록이 하나 쌓여 브라우저 뒤로가기가 앞 탭으로 가고, 첫 탭에서 한 번 더 누르면 대시보드로 나간다. 해시는 서버로 가지 않으므로 새로 고침·직접 링크도 `/` 하나로 열린다.
 
 
 - 수집 실패와 달리 검증된 빈 시간표 저장은 유효하다. 단순한 기본값으로 서버는 미저장 학기와 저장된 빈 학기를 구분하지 않고 `[]`를 반환한다. 별도 학기 상태 테이블은 만들지 않으며, 수집 실패는 배열이 아니라 오류로 전달한다.
