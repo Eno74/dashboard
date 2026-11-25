@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { routeOf, stocksHash, stocksViewOf } from './route.ts';
+import { hackathonsHash, hackathonsTabOf, routeOf, stocksHash, stocksViewOf } from './route.ts';
 
 type Store = { subscribe: (listener: () => void) => () => void; snapshot: () => string };
 let store: Store | null = null;
@@ -73,4 +73,14 @@ it('keeps the stocks sub-pages on the stocks view and reads each one back', () =
   expect(stocksViewOf('#/stocks/holdings')).toEqual({ tab: 'home', symbol: null });
   expect(stocksViewOf('#/stocks/trades')).toEqual({ tab: 'home', symbol: null });
   expect(routeOf('#/stocksx')).toBe('start');
+});
+
+it('keeps the contest tabs on the contests view and reads each one back', () => {
+  for (const tab of ['apply', 'runner', 'briefs'] as const) {
+    expect(routeOf(hackathonsHash(tab))).toBe('hackathons');
+    expect(hackathonsTabOf(hackathonsHash(tab))).toBe(tab);
+  }
+  expect(hackathonsHash('apply')).toBe('#/hackathons');
+  expect(hackathonsTabOf('#/hackathons/unknown')).toBe('apply');
+  expect(hackathonsTabOf('#/stocks/runner')).toBe('apply');
 });

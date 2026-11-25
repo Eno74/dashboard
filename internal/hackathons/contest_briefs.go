@@ -20,16 +20,30 @@ const (
 )
 
 // ContestBriefState is where a contest's brief stands: requested (pending for the runner) or
-// done. StoredAt, Backend, Model and GeneratedAt describe the latest stored brief, null before the first;
-// a contest requested again after a brief keeps showing that brief until the new one arrives.
+// done. Title, URL and End are the contest as shown when last requested. StoredAt, Backend, Model
+// and GeneratedAt describe the latest stored brief, null before the first; a contest requested
+// again after a brief keeps showing that brief until the new one arrives. Failure is the latest
+// failed runner run on the contest since the request, only while it is still requested.
 type ContestBriefState struct {
-	ID          string  `json:"id"`
-	Status      string  `json:"status"`
-	RequestedAt int64   `json:"requestedAt"`
-	StoredAt    *int64  `json:"storedAt"`
-	Backend     *string `json:"backend"`
-	Model       *string `json:"model"`
-	GeneratedAt *int64  `json:"generatedAt"`
+	ID          string               `json:"id"`
+	Status      string               `json:"status"`
+	Title       string               `json:"title"`
+	URL         string               `json:"url"`
+	End         *string              `json:"end"`
+	RequestedAt int64                `json:"requestedAt"`
+	StoredAt    *int64               `json:"storedAt"`
+	Backend     *string              `json:"backend"`
+	Model       *string              `json:"model"`
+	GeneratedAt *int64               `json:"generatedAt"`
+	Failure     *ContestBriefFailure `json:"failure"`
+}
+
+// ContestBriefFailure is a failed run of the contest runner (runner_runs); the text is the runner's own.
+type ContestBriefFailure struct {
+	At      int64  `json:"at"`
+	Backend string `json:"backend"`
+	Model   string `json:"model"`
+	Error   string `json:"error"`
 }
 
 // ContestBrief is a stored brief as the contest runner sent it (docs/contest-runner-api.md).
@@ -53,8 +67,14 @@ type ContestBrief struct {
 const briefPending = `(stored_at IS NULL OR stored_at < requested_at)`
 
 func (s *Server) listContestBriefs(w http.ResponseWriter, r *http.Request, _ int64) {
+	// The failure is looked up among the kept runs (keptRunnerRuns), so an old one drops out.
 	rows, err := s.db.QueryContext(r.Context(),
-		`SELECT contest_id, requested_at, stored_at, backend, model, generated_at, `+briefPending+` FROM contest_briefs ORDER BY requested_at DESC, contest_id`)
+		`SELECT cb.contest_id, cb.title, cb.url, cb.end_at, cb.requested_at, cb.stored_at, cb.backend, cb.model, cb.generated_at, `+briefPending+`,
+		   rr.at, rr.backend, rr.model, rr.error
+		 FROM contest_briefs cb
+		 LEFT JOIN runner_runs rr ON rr.at = (SELECT MAX(at) FROM runner_runs
+		   WHERE contest_id = cb.contest_id AND result = 'failed' AND at > cb.requested_at)
+		 ORDER BY cb.requested_at DESC, cb.contest_id`)
 	if err != nil {
 		shared.InternalError(w, "list contest briefs", err)
 		return
@@ -64,16 +84,21 @@ func (s *Server) listContestBriefs(w http.ResponseWriter, r *http.Request, _ int
 	out := []ContestBriefState{}
 	for rows.Next() {
 		var b ContestBriefState
-		var stored, generated sql.NullInt64
+		var stored, generated, failedAt sql.NullInt64
 		var backend, model string
+		var failedBackend, failedModel, failedError sql.NullString
 		var pending bool
-		if err := rows.Scan(&b.ID, &b.RequestedAt, &stored, &backend, &model, &generated, &pending); err != nil {
+		if err := rows.Scan(&b.ID, &b.Title, &b.URL, &b.End, &b.RequestedAt, &stored, &backend, &model, &generated, &pending,
+			&failedAt, &failedBackend, &failedModel, &failedError); err != nil {
 			shared.InternalError(w, "scan contest briefs", err)
 			return
 		}
 		b.Status = "done"
 		if pending {
 			b.Status = "requested"
+			if failedAt.Valid {
+				b.Failure = &ContestBriefFailure{At: failedAt.Int64, Backend: failedBackend.String, Model: failedModel.String, Error: failedError.String}
+			}
 		}
 		if stored.Valid {
 			b.StoredAt, b.Backend, b.Model, b.GeneratedAt = &stored.Int64, &backend, &model, &generated.Int64

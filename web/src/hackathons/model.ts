@@ -101,6 +101,10 @@ export interface ContestBriefState {
   /** `Hackathon.id` (or the id of one of its `others`) the brief was asked for. */
   id: string;
   status: 'requested' | 'done';
+  /** The contest as shown when it was last requested; `url` is https, `end` as in `Hackathon.end`. */
+  title: string;
+  url: string;
+  end: string | null;
   /** Unix ms of the latest request. */
   requestedAt: number;
   /** Unix ms the latest brief was stored, null before one. */
@@ -110,6 +114,16 @@ export interface ContestBriefState {
   model: string | null;
   /** Unix ms the runner made the latest brief. */
   generatedAt: number | null;
+  /** The runner's latest failed run on this contest since the request, while still requested; the runner's own text. */
+  failure: ContestBriefFailure | null;
+}
+
+export interface ContestBriefFailure {
+  /** Unix ms the run ended. */
+  at: number;
+  backend: string;
+  model: string;
+  error: string;
 }
 
 /**

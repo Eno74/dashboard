@@ -90,6 +90,11 @@ export function useShownHash(): string {
   return useSyncExternalStore(subscribe, () => shown ?? location.hash);
 }
 
+/** Pushes a history entry for a sub-page, except for the page already shown (no duplicate back step). */
+export function pushHash(hash: string): void {
+  if (location.hash !== hash) location.hash = hash;
+}
+
 export type StocksTab = 'home' | 'stock' | 'schedule';
 
 /** A stocks sub-page; `symbol` is the stock tab's symbol, null for its default. */
@@ -116,4 +121,18 @@ export function stocksHash(tab: StocksTab, symbol: string | null = null): string
   if (tab === 'home') return STOCKS_HASH;
   if (tab === 'stock' && symbol) return `${STOCKS_HASH}/stock/${encodeURIComponent(symbol)}`;
   return `${STOCKS_HASH}/${tab}`;
+}
+
+export type HackathonsTab = 'apply' | 'runner' | 'briefs';
+
+const HACKATHONS_TABS: readonly HackathonsTab[] = ['runner', 'briefs'];
+
+/** '#/hackathons' is the contest list (apply), '#/hackathons/runner' and '#/hackathons/briefs' the other tabs. */
+export function hackathonsTabOf(hash: string): HackathonsTab {
+  const tab = hash.slice(HACKATHONS_HASH.length + 1);
+  return pageHash(hash) === HACKATHONS_HASH && HACKATHONS_TABS.includes(tab as HackathonsTab) ? tab as HackathonsTab : 'apply';
+}
+
+export function hackathonsHash(tab: HackathonsTab): string {
+  return tab === 'apply' ? HACKATHONS_HASH : `${HACKATHONS_HASH}/${tab}`;
 }

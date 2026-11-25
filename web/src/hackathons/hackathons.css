@@ -93,10 +93,12 @@
 .hackathons-brief-draft summary { cursor: pointer; color: var(--widget-accent); }
 .hackathons-brief-draft[open] summary { margin-bottom: .4rem; }
 .hackathons-brief-sources { font-size: .8rem; }
-/* Contest runner status in the status card. */
-.hackathons-runner { display: flex; flex-direction: column; gap: .3rem; padding-top: .6rem; border-top: 1px solid #e4ecff14; font-size: .85rem; }
+/* Runner tab (RunnerTab.tsx): the latest report and the recent runs. */
+.hackathons-runner { display: flex; flex-direction: column; gap: .4rem; font-size: .85rem; }
 .hackathons-runner p { margin: 0; }
-.hackathons-runner-title { margin: 0; color: var(--card-title-color); font-size: .75rem; font-weight: normal; letter-spacing: .08em; }
+.hackathons-runner-last { color: #c8d4ee; }
+.hackathons-runner-last[data-result='failed'] strong { color: #ffb0b0; }
+.hackathons-runner-last[data-result='ok'] strong { color: #9fe3b5; }
 .hackathons-runner-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .6rem; color: #d5dcea; }
 .hackathons-runner-ai { color: #e6ecf5; font-weight: 600; }
 .hackathons-badge[data-state='running'] { background: #7ad2f224; color: #9fdcf5; }
@@ -104,9 +106,16 @@
 .hackathons-badge[data-state='error'] { background: #ff8a8a24; color: #ffb0b0; }
 .hackathons-runner-warning { padding: 4px 10px; border-radius: 8px; background: #ffd27a1f; color: #ffd27a; }
 .hackathons-runner-error { color: #ffb0b0; white-space: pre-line; }
-.hackathons-runner-runs { display: flex; flex-direction: column; gap: .15rem; margin: 0; padding: 0; list-style: none; color: #c8d4ee; font-size: .8rem; }
+.hackathons-runner-runs { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; color: #c8d4ee; font-size: .85rem; overflow-wrap: anywhere; }
+.hackathons-runner-runs li { padding: .45rem 0; border-top: 1px solid #e4ecff14; }
+.hackathons-runner-runs li:first-child { padding-top: 0; border-top: 0; }
 .hackathons-runner-runs li[data-result='failed'] strong { color: #ffb0b0; }
 .hackathons-runner-runs li[data-result='ok'] strong { color: #9fe3b5; }
+/* Brief status tab (BriefsTab.tsx). */
+.hackathons-briefs-counts { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; }
+.hackathons-badge[data-progress='requested'] { background: #7ad2f224; color: #9fdcf5; }
+.hackathons-badge[data-progress='done'] { background: #9fe3b524; color: #9fe3b5; }
+.hackathons-badge[data-progress='failed'] { background: #ff8a8a24; color: #ffb0b0; }
 /* Wide screens show every filter; the fold button is for phones. */
 .hackathons-filter-toggle { display: none; }
 @media (max-width: 640px) {

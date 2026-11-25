@@ -2,7 +2,9 @@ import { type ReactNode, useMemo } from 'react';
 import { ResponsiveGridLayout, useContainerWidth } from 'react-grid-layout';
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
 import { WidgetFrame } from '../dashboard/WidgetFrame.tsx';
+import { BriefsLayout } from '../hackathons/BriefsTab.tsx';
 import { HackathonsBoard } from '../hackathons/HackathonsPage.tsx';
+import { RunnerLayout } from '../hackathons/RunnerTab.tsx';
 import {
   BREAKPOINTS,
   breakpointFor,
@@ -131,6 +133,10 @@ function gridPreview(page: GridPageId, accountId: number | null): ReactNode {
       return <StocksScheduleLayout />;
     case 'hackathons':
       return <HackathonsBoard />;
+    case 'hackathonsRunner':
+      return <RunnerLayout />;
+    case 'hackathonsBriefs':
+      return <BriefsLayout />;
   }
 }
 
@@ -140,6 +146,8 @@ const PAGE_CLASS: Record<GridPageId, string> = {
   stocksDetail: 'stocks',
   stocksSchedule: 'stocks',
   hackathons: 'hackathons',
+  hackathonsRunner: 'hackathons',
+  hackathonsBriefs: 'hackathons',
   mail: 'mail-page',
 };
 
