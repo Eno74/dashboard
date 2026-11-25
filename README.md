@@ -114,7 +114,7 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 - [x] 4. 학교 정보: 별도 학교 위젯 대신 시간표 가져오기와 eclass 강의실 이동(과목코드로 자동 연결)
 - [x] 5. Vaultwarden 링크 (링크 목록의 바로가기, 금고 구성은 `docs/architecture.md` 'Vaultwarden')
 - [x] 6. 계정: Google 로그인, 계정별 자료, 새 계정 허용 목록
-- [x] 7. 운영: 서버 보안 헤더·타임아웃, 세션 최대 90일, 모든 기기 로그아웃, DB 하루 1회 자동 백업(5일 보관)
+- [x] 7. 운영: 서버 보안 헤더·타임아웃, 세션 최대 90일, DB 하루 1회 자동 백업(5일 보관)
 
 ## 배치와 위젯 자리
 
@@ -128,7 +128,7 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 |---|---|
 | 카드 위치·순서·크기 바꾸기 | `layoutConfig.ts`의 그 화면 항목만 |
 | 예정 카드 추가 | 그 화면의 `slots`에 `{ planned: '이름', note: '짧은 설명', issue: 12 }` 한 줄. 대시보드는 `w`·`h`도 적는다 |
-| 대시보드 위젯 추가 | 위젯 파일, `widgets/registry.ts` 한 줄(`type`·`title`·`component`·`minSize`), `DASHBOARD_LAYOUT.slots`에 `{ widget: '<type>', w, h }` 한 줄 (`docs/architecture.md` 7절, `add-widget` skill) |
+| 대시보드 위젯 추가 | 위젯 파일, `widgets/registry.ts` 한 줄(`type`·`title`·`component`·`minSize`), `DASHBOARD_LAYOUT.slots`에 `{ widget: '<type>', w, h }` 한 줄, 기본 배치에도 넣으려면 `at: { x, y, order }` (`docs/architecture.md` 7절, `add-widget` skill) |
 | 페이지에 새 카드 추가 | `PAGE_CARDS`에 키 추가 → 그 화면 모듈의 `cards`에 카드 추가(빠지면 TypeScript 오류) → `GRID_PAGES`에 자리 |
 | 예정 기능 구현 | 예정 항목을 실제 카드 키로 바꾸고 바로 위 단계 |
 

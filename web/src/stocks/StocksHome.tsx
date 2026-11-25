@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
+import { getUsdKrwHistory } from '../lib/api.ts';
 import { caches } from '../lib/cache.ts';
-import type { EconomyIndicator } from '../lib/model.ts';
+import type { EconomyIndicator, RatePoint } from '../lib/model.ts';
 import type { MarketIndexCode } from './model.ts';
 import { economyNamesOf, formatEconomyPeriod, formatEconomyValue } from '../lib/markets.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
@@ -108,9 +109,24 @@ function RankingCard({ selected, onOpen }: { selected: string | null; onOpen(sym
   );
 }
 
-/** Index cards with three-month sparklines (domestic from Toss, US from KIS daily candles), the won-dollar closing rate and the US 10-year yield slot. */
+/** ECOS won-dollar closes of about three months for the rate card's line, read once per visit (ECOS updates daily). */
+function useUsdKrwHistory(): { points: readonly RatePoint[]; failed: boolean } {
+  const [state, setState] = useState<{ points: readonly RatePoint[]; failed: boolean }>({ points: [], failed: false });
+  useEffect(() => {
+    let current = true;
+    getUsdKrwHistory().then(
+      (points) => { if (current) setState({ points, failed: false }); },
+      () => { if (current) setState((now) => ({ points: now.points, failed: true })); },
+    );
+    return () => { current = false; };
+  }, []);
+  return state;
+}
+
+/** Index cards with three-month sparklines (domestic from Toss, US from KIS daily candles), the won-dollar closing rate with its ECOS line and the US 10-year yield slot. */
 function IndexCards({ closingRate }: { closingRate: EconomyIndicator | undefined }) {
   const indices = useCached(caches.stocksIndices);
+  const fx = useUsdKrwHistory();
   const byCode = new Map((indices.data ?? []).map((index) => [index.code, index] as const));
 
   return (
@@ -144,6 +160,10 @@ function IndexCards({ closingRate }: { closingRate: EconomyIndicator | undefined
               <span className="stocks-sub">ECOS 종가 · {formatEconomyPeriod(closingRate.period)}</span>
             </>
           ) : <span className="card-note">환율 없음</span>}
+          <Sparkline points={fx.points} what="원/달러 환율 종가" />
+          {fx.points.length > 1 ? (
+            <span className="stocks-sub">최근 3개월</span>
+          ) : fx.failed && <span className="stocks-sub">환율 추이를 가져오지 못했습니다</span>}
         </li>
         <Us10yCard />
       </ul>

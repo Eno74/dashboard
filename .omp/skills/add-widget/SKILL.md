@@ -56,13 +56,14 @@ export function ExampleWidget({ instance }: WidgetProps) {
 ```ts
 // registry.ts
 { type: 'example', title: '예시', component: ExampleWidget, minSize: { w: 3, h: 4 } },
-// layoutConfig.ts, DASHBOARD_LAYOUT.slots: 기본 배치에서의 순서와 크기
+// layoutConfig.ts, DASHBOARD_LAYOUT.slots: 추가할 때의 크기. `at`을 주면 기본 배치에도 들어간다
 { widget: 'example', w: 4, h: 6 },
+// { widget: 'example', w: 4, h: 6, at: { x: 0, y: 0, order: 1 } }: 12열 위치와 좁은 화면 쌓는 순서
 ```
 
 - `type`은 저장된 배치 문서의 키다. 배포 후 이름을 바꾸지 않는다.
 - 크기는 12열·48px 줄 기준. 좁은 화면(8열·4열)에서는 열 수에 맞춰 잘린다. 자리를 정하지 않은 종류는 추가할 때 4×4로 놓인다.
-- 저장된 배치가 있는 기기는 그대로라서, 새 위젯은 기본 배치를 쓰는 기기에만 저절로 보인다. `#/layout`에서 자리를 확인한다.
+- 저장된 배치가 있는 기기는 그대로다. `at`이 있는 위젯만 기본 배치를 쓰는 기기에 저절로 보이고, 나머지는 '위젯 추가'로 넣는다. `#/layout`에서 자리를 확인한다.
 - `WidgetFrame`이 `WidgetBoundary`로 감싸므로 렌더 예외는 그 위젯 자리만 오류로 바뀐다.
 
 ## 4. 서버에 저장하는 위젯

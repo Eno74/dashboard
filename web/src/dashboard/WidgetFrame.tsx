@@ -24,13 +24,12 @@ export function WidgetFrame({ widget, editing, size, onRemove, onConfigChange }:
     <Card
       as="article"
       fill
-      className="widget-frame"
+      className={editing ? 'widget-frame is-editing' : 'widget-frame'}
       bodyClassName="widget-body"
       data-type={widget.type}
       style={size}
       aria-label={title}
       title={title}
-      titleClassName={editing ? 'widget-handle' : undefined}
       actions={
         <>
           <div className="widget-header-actions" ref={setHeaderActionsTarget} />

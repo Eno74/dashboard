@@ -1,10 +1,29 @@
 /* Dashboard toolbar, grid items and widget-only chrome. The card shell and page shell are in styles/layout.css. */
+/* The edit tools stay on screen while the page scrolls; the account bar scrolls away beneath them.
+   Both share the first row: the bar is pulled up by one row and keeps its start clear of the tools. */
+.dashboard-tools {
+  position: sticky;
+  top: var(--space-3);
+  z-index: 10;
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+}
+/* Opaque enough to read over the widget content they float above once the page scrolls. */
+.dashboard-tools > * { backdrop-filter: blur(8px); box-shadow: 0 4px 16px #00000080; }
+
 .dashboard-bar {
   display: flex;
   align-items: center;
   justify-content: flex-start;
   gap: .6rem;
+  min-height: 2.5rem;
+  margin-top: calc(-2.5rem - var(--grid-gap));
+  padding-inline-start: 3.1rem;
 }
+/* 2.5rem button + 9rem add pill + two .6rem gaps. */
+.dashboard-tools:has(.dashboard-add-pill) + .dashboard-bar { padding-inline-start: 12.7rem; }
 
 .dashboard-account {
   margin-left: auto;
@@ -13,6 +32,7 @@
   gap: .5rem;
   min-width: 0;
 }
+.dashboard-logout { flex: none; white-space: nowrap; }
 
 .dashboard-account-email {
   color: #a7b4cc;
@@ -31,18 +51,20 @@
   padding: 0;
   border-radius: 50%;
   border: 1px solid #dbe8ff26;
-  background: #111c3280;
+  background: #111c32e6;
   color: #e6ecf5;
 }
-.dashboard-edit:hover { background: #ffffff15; }
+.dashboard-edit:hover { background: #1c2a46f0; }
 .dashboard-edit[aria-pressed='true'] { border-color: #ffffff; }
 .dashboard-add-pill {
+  box-sizing: border-box;
+  width: 9rem;
   display: flex;
   align-items: stretch;
   height: 2.5rem;
   border-radius: 1.25rem;
   border: 1px solid #dbe8ff26;
-  background: #111c3280;
+  background: #111c32e6;
   overflow: hidden;
 }
 .dashboard-add-pill button,
@@ -58,6 +80,8 @@
 .dashboard-add-pill button:hover,
 .dashboard-add-pill select:hover { background: #ffffff15; }
 .dashboard-add-pill select {
+  flex: 1;
+  min-width: 0;
   border-left: 1px solid #dbe8ff26;
   padding-right: .6rem;
 }
@@ -98,15 +122,18 @@
 .widget-frame[data-type='economy'] { --widget-accent: #7fd6d0; }
 .widget-frame[data-type='hackathons'] { --widget-accent: #f2b37a; }
 .widget-frame[data-type='mail'] { --widget-accent: #e8a0a0; }
-.widget-frame:has(.widget-handle) {
+.widget-frame.is-editing {
   border-style: dashed;
   border-color: color-mix(in srgb, var(--widget-accent) 45%, transparent);
 }
 
-.widget-handle {
+/* While editing, the whole head moves the widget (GRID_DRAG_HANDLE); its controls still click. */
+.widget-frame.is-editing > .card-head {
   cursor: grab;
   touch-action: none;
+  user-select: none;
 }
+.widget-frame.is-editing > .card-head :is(button, a, input, select, textarea, label) { cursor: pointer; }
 
 /* Portal target for widget controls; its children sit in the card's actions row. */
 .widget-header-actions {
@@ -252,3 +279,7 @@
     border-radius: 16px;
   }
 }
+
+/* While editing, room below the grid keeps the page height steady: a resize or drag that shortens
+   the grid does not clamp the scroll position, and an item can be dropped below the last row. */
+.dashboard-grid.is-editing { padding-bottom: 100svh; }

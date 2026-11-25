@@ -57,8 +57,6 @@ describe('account API', () => {
     vi.stubGlobal('fetch', fetchMock);
     await expect(logout()).resolves.toBeUndefined();
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/auth/logout');
-    await expect(logout(true)).resolves.toBeUndefined();
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/auth/logout-all');
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST');
     fetchMock.mockImplementation(async () => new Response(null, { status: 200 }));
     await expect(logout()).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');

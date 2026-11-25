@@ -10,12 +10,17 @@ import { SearchBox } from '../start/SearchBox.tsx';
 import { useDashboardLayout } from './useDashboardLayout.ts';
 import { AccountMenu } from './AccountMenu.tsx';
 import { LoginPanel } from './LoginPanel.tsx';
+import { useDragAutoScroll } from './useDragAutoScroll.ts';
 import { WidgetFrame } from './WidgetFrame.tsx';
 import { Toast } from '../widgets/SaveStatus.tsx';
 
 const MARGIN = [GRID_GAP, GRID_GAP] as const;
 /** The page shell already pads the grid. */
 const CONTAINER_PADDING = [0, 0] as const;
+/** While editing, the whole head of a widget moves it; nested cards in a widget body do not. */
+const GRID_DRAG_HANDLE = '.widget-frame.is-editing > .card-head';
+/** Controls in the head keep working instead of starting a drag. */
+const GRID_DRAG_CANCEL = 'button, a, input, select, textarea, label, [role="button"]';
 
 // Dashboard view, opened from the start screen.
 export function Dashboard() {
@@ -23,6 +28,7 @@ export function Dashboard() {
   const dashboard = useDashboardLayout(account?.id ?? null);
   const [editing, setEditing] = useState(false);
   const { width, containerRef, mounted } = useGridWidth();
+  const autoScroll = useDragAutoScroll();
   const breakpoint = breakpointFor(width);
   // While resizing, the grid item follows the pointer but the result snaps to
   // grid cells; the frame is drawn at the snapped size so it matches the outline.
@@ -99,8 +105,8 @@ export function Dashboard() {
 
   return (
     <main className="page dashboard">
-      <header className="dashboard-bar">
-        {account !== null && (
+      {account !== null && (
+        <div className="dashboard-tools">
           <button
             type="button"
             className="dashboard-edit"
@@ -123,38 +129,42 @@ export function Dashboard() {
               {editing ? <path d="M5 12.5l4.5 4.5L19 7.5" /> : <path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />}
             </svg>
           </button>
-        )}
-        {account !== null && editing && (
-          <div className="dashboard-add-pill">
-            <select
-              aria-label="추가할 위젯 종류"
-              value=""
-              onChange={(event) => {
-                const definition = findWidget(event.target.value);
-                if (definition !== undefined) {
-                  dashboard.add(definition);
-                  setEditing(false);
-                }
-              }}
-            >
-              <option value="" disabled>위젯 추가</option>
-              {widgetDefinitions.map((definition) => (
-                <option key={definition.type} value={definition.type}>
-                  {definition.title}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        {account !== null && <AccountMenu key={account.id} account={account} />}
-      </header>
+          {editing && (
+            <div className="dashboard-add-pill">
+              <select
+                aria-label="추가할 위젯 종류"
+                value=""
+                onChange={(event) => {
+                  const definition = findWidget(event.target.value);
+                  if (definition !== undefined) {
+                    dashboard.add(definition);
+                    setEditing(false);
+                  }
+                }}
+              >
+                <option value="" disabled>위젯 추가</option>
+                {widgetDefinitions.map((definition) => (
+                  <option key={definition.type} value={definition.type}>
+                    {definition.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+      {account !== null && (
+        <header className="dashboard-bar">
+          <AccountMenu key={account.id} account={account} />
+        </header>
+      )}
       <div className="dashboard-search">
         <SearchBox />
       </div>
       {account !== null && dashboard.unsaved && (
         <Toast alert>이 브라우저에 배치를 저장하지 못했습니다. 이 탭을 닫으면 방금 바꾼 배치가 사라집니다.</Toast>
       )}
-      <div ref={containerRef}>
+      <div ref={containerRef} className={editing ? 'dashboard-grid is-editing' : 'dashboard-grid'}>
         {account === null ? <LoginPanel session={session} /> : mounted && (
           <ResponsiveGridLayout
             key={account.id}
@@ -166,12 +176,20 @@ export function Dashboard() {
             rowHeight={GRID_ROW_HEIGHT}
             margin={MARGIN}
             containerPadding={CONTAINER_PADDING}
-            dragConfig={{ enabled: editing, handle: '.widget-handle' }}
+            dragConfig={{ enabled: editing, handle: GRID_DRAG_HANDLE, cancel: GRID_DRAG_CANCEL }}
             resizeConfig={{ enabled: editing, handles: ['nw', 'ne', 'sw', 'se', 's', 'e', 'w'] }}
-            onDragStop={(items) => dashboard.setPositions(breakpoint, items)}
-            onResizeStart={trackResize}
+            onDragStart={autoScroll.start}
+            onDragStop={(items) => {
+              autoScroll.stop();
+              dashboard.setPositions(breakpoint, items);
+            }}
+            onResizeStart={(items, old, item, placeholder, event) => {
+              autoScroll.start();
+              trackResize(items, old, item, placeholder, event);
+            }}
             onResize={trackResize}
             onResizeStop={(items) => {
+              autoScroll.stop();
               setResized(null);
               dashboard.setPositions(breakpoint, items);
             }}

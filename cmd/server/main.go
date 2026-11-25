@@ -80,6 +80,7 @@ func (s *server) routes() http.Handler {
 	// public market data (any signed-in account)
 	mux.HandleFunc("GET /api/crypto/tickers", authed(getCryptoTickers))
 	mux.HandleFunc("GET /api/economy/indicators", authed(economy.GetIndicators))
+	mux.HandleFunc("GET /api/economy/usdkrw", authed(economy.GetUsdKrwHistory))
 	mux.HandleFunc("GET /api/search/suggest", authed(getSearchSuggestions))
 	s.hackathons.Register(mux, authed)
 	mux.HandleFunc("GET /api/meals", mealsLimit.Wrap(listMeals))

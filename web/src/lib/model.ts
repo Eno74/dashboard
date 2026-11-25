@@ -200,3 +200,9 @@ export interface EconomyIndicator {
   /** ECOS period as given: YYYY, YYYYQn, YYYYMM or YYYYMMDD. */
   period: string;
 }
+
+/** One daily won-dollar closing rate from ECOS (GET /api/economy/usdkrw). `date` is YYYY-MM-DD. */
+export interface RatePoint {
+  date: string;
+  value: number;
+}

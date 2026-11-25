@@ -114,7 +114,7 @@ flowchart LR
   - 하이일드 스프레드 `BAMLH0A0HYM2`(ICE BofA 미국 하이일드 OAS, %): 5 초과. 평온한 시장은 3~4%대이고 2008·2011·2016·2020·2022년 신용 경색 때 5%를 넘었다.
   - VIX `VIXCLS`(CBOE 종가): 25 초과. 장기 평균은 19~20 근처이고 25를 넘으면 공포가 높은 구간으로 본다.
   - 미국 10년물 `DGS10`: 마지막 값이 30일 이상 전 마지막 관측값보다 0.5%p 이상 오름(한 달 안의 금리 급등). 금리 수준 자체는 신호로 쓰지 않는다.
-  - 네 지표가 모두 있어야 날씨를 낸다. 수집이 일부 실패하면 마지막으로 받은 값으로 계산하고 `status: 'failed'`를 함께 보낸다. 웹은 홈 '시장 날씨' 카드(금리차·하이일드·VIX, 최근 92일 추이), '미국 10년물' 지수 카드, 종목 탭 상단 띠에 보여 준다. FRED 시리즈 일부(ICE BofA, CBOE)는 원 저작권자가 있어 개인 조회 용도로만 쓴다.
+  - 네 지표가 모두 있어야 날씨를 낸다. 수집이 일부 실패하면 마지막으로 받은 값으로 계산하고 `status: 'failed'`를 함께 보낸다. 웹은 홈 '시장 날씨' 카드(네 지표 하나씩, 최근 92일 추이), '미국 10년물' 지수 카드, 종목 탭 상단 띠에 보여 준다. FRED 시리즈 일부(ICE BofA, CBOE)는 원 저작권자가 있어 개인 조회 용도로만 쓴다.
 - 뉴스 헤드라인(`stock_news.go`, #22)은 주식 계정 전체의 추적 종목 뉴스 제목·언론사·시각을 한투에서 받아 `stock_news`에 저장하고, 응답에는 세션 계정의 추적 종목 것만 넣는다. 한투는 기사 주소를 주지 않으므로 링크는 없다. 국내는 종합 시황/공시(제목)(`/uapi/domestic-stock/v1/quotations/news-title`, `FHKST01011800`)가 종목 근처 최신 40건을 주는데 관련 종목(`iscd1`~`iscd10`)에 그 종목이 없는 기사가 섞여 있어 그런 기사는 뺀다. 미국은 해외뉴스종합(제목)(`/uapi/overseas-price/v1/quotations/news-title`, `HHPSTH60100C1`)이 종목의 거래소를 맞혀야 최신 10건을 주므로 NAS·NYS·AMS 순으로 물어 답한 거래소를 메모리에 기억한다. 요청이 들어왔을 때 마지막 수집이 30분보다 오래된 종목만 백그라운드로 받고(5분 간격), 수집마다 14일보다 오래된 기사와 아무도 추적하지 않는 종목의 기사를 지운다. 웹은 홈 '내 종목 뉴스'(추적 종목 전체 최신 30건)와 종목 탭 '뉴스'(그 종목 최신 20건)에 보여 준다. 시세처럼 한투 약관 제5조③(제3자 제공 금지)의 적용을 받으며, 가족 계정에 보여 주는 것은 소유자 결정이다.
 - 보조 심리 지표(`market_sentiment.go`, #24)는 등급에 쓰지 않는 참고 지표다. 수집기는 주식 기능이 켜져 있으면 서버 시작 시 한 번, 이후 매일 서울 16:30(국내 파생상품 장 마감 뒤)에 돌고, 실패한 출처가 있으면 1시간 뒤 다시 돈다. 출처마다 따로 실패하며 키가 없거나(`unconfigured`) 공공데이터포털 활용신청이 아직 승인되지 않으면(`SERVICE_KEY_IS_NOT_REGISTERED_ERROR` → `unregistered`, 화면은 '신청 대기') 그 출처만 비고 나머지는 그대로다. 값은 `market_sentiment`에 날짜별로 저장하고 450일보다 오래된 행은 지운다. API는 저장된 행만 읽는다.
   - 코스피200 풋/콜 비율: 금융위원회_파생상품시세정보(`getOptionsPriceInfo_V2`, `DATA_GO_KR_API_KEY`, 15094802 활용신청)의 종목별 거래량(`trqu`)·미결제약정(`opnint`)을 정규 월물(`prdCtg` `파생 옵션 코스피200`, 위클리·미니 제외)만 콜·풋으로 합친다. 영업일 다음 날 13시 이후에 나오므로 최근 7일 중 합계가 없는 영업일만 다시 묻는다. 한투 옵션전광판(`display-board-callput`)은 월물마다 가장 높은 행사가 100개만 답해(2026-11-23: 코스피200 730.83인데 1347.5~1595) 합계(콜 167·풋 5계약)가 시장 전체가 아니므로 쓰지 않는다. 비교값: 한투 시장별 투자자매매동향(`FHPTJ04030000`, `K2I`·`OC01`/`OP01`)의 투자자별 매수 합계는 11-23 콜 66,055·풋 65,084계약(매도 합계와 같음)이고, 공식 합계는 11-20 콜 75,471·풋 55,732계약이다.
@@ -147,7 +147,7 @@ flowchart LR
 | `internal/store` | SQLite 열기(`store.Open`), embed한 `schema.sql` 적용과 예전 스키마 이전 |
 | `internal/shared` | 모든 기능이 쓰는 작은 도우미: `WriteJSON`, `InternalError`, `EnvOr`(상위 주소 재정의), `Seoul`, `DateLayout`, `NowMillis` |
 | `internal/stocks` | `/api/stocks/*`(`Register`), 시장 자료 수집기(`Start`), `backtest` 하위 명령(`RunBacktestCommand`). 파일 이름은 옮기기 전(`stock_*.go`, `stocks_*.go`, `market_*.go`) 그대로다 |
-| `internal/economy` | ECOS 주요 통계(`GET /api/economy/indicators`) |
+| `internal/economy` | ECOS 주요 통계(`GET /api/economy/indicators`)와 원/달러 종가 추이(`GET /api/economy/usdkrw`) |
 | `internal/hackathons` | 공모전 목록(`GET /api/hackathons`), 계정별 표시(`/api/contest-marks`), 공모전 brief 요청·조회(`/api/contest-briefs*`, `contest_briefs.go`), 러너 상태(`/api/contest-runner`, `runner_status.go`)와 러너 API(`/api/runner/*`, `contest_runner.go`·`runner_status.go`, 계약 `docs/contest-runner-api.md`). 출처 파일(`hackathons_<출처>.go`)과 `testdata/`도 함께 옮겼고 파일 이름은 그대로다 |
 | `internal/testutil` | 기능 패키지 테스트가 같이 쓰는 요청 도우미(`Authed`·`SessionUser` 대역, `OAuth` 테스트 클라이언트, 쿠키 검사). 테스트만 import한다 |
 
@@ -173,7 +173,6 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | GET | `/api/auth/callback` | `code`, `state` 또는 `error` | OAuth 쿠키 삭제, 성공 시 세션 쿠키 설정. `/?login=ok#/dashboard`·`/?login=denied#/dashboard`·`/?login=failed#/dashboard`로 303 이동 |
 | GET | `/api/auth/me` | 세션 쿠키 | 200 `Account { id, email }`, 세션 없음·만료 시 401 |
 | POST | `/api/auth/logout` | 세션 쿠키(선택) | 세션 삭제·쿠키 만료 후 204. 세션이 없어도 204 |
-| POST | `/api/auth/logout-all` | 세션 쿠키 | 이 계정의 모든 세션 삭제·쿠키 만료 후 204, 세션 없음 401 |
 | GET | `/api/todos` | 없음 | 200 `Todo[]` |
 | POST | `/api/todos` | `{title, done?}` (`id`는 서버가 발급) | 201 `Todo` |
 | PATCH | `/api/todos/{id}` | `{title?, done?}` | 200 `Todo` |
@@ -212,6 +211,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | GET | `/api/stocks/news?symbol=` | `symbol` 생략 가능, 있으면 심볼 형식 | 200 `StockNewsList`. 저장된 한투 뉴스 제목만 읽는다. `symbol`이 없으면 세션 계정 추적 종목 전체의 최신 30건, 있으면 그 종목 최신 20건(추적하지 않으면 `tracked: false`와 빈 목록). 30분보다 오래된 종목이 있으면 백그라운드 수집을 시작한다. 한투 키가 없으면 `configured: false`. 형식 오류 400 |
 | GET | `/api/crypto/tickers?markets=KRW-BTC,KRW-ETH` | 1~20개, `^(KRW\|BTC\|USDT)-[A-Z0-9]{1,15}$`, 중복 없음 | 200 `CryptoTicker[]` 요청 순서대로. 서버가 목록별로 3초(실패 10초) 캐시한다. 형식 오류 400, 업비트에 없는 마켓이 하나라도 있으면 404, 상위 실패 502 |
 | GET | `/api/economy/indicators` | 없음 | 200 `EconomyIndicator[]` ECOS 100대 통계지표 순서대로. 서버가 1시간(실패 2분) 캐시한다. `ECOS_API_KEY` 미설정 503, 상위 실패(잘못된 키·한도 초과 포함) 502 |
+| GET | `/api/economy/usdkrw` | 없음 | 200 `RatePoint[]` ECOS 731Y001(주요국 통화의 대원화환율, 일별) 원/미국달러 매매기준율의 최근 92일, 오래된 것부터. 값이 빈 날은 뺀다. 서버가 1시간(실패 2분) 캐시한다. 주식 홈 '원/달러' 지수 카드의 추이 선. `ECOS_API_KEY` 미설정 503, 상위 실패(잘못된 키·한도 초과·형식 오류 포함) 502 |
 | GET | `/api/search/suggest?q=` | `q` 0~200자(앞뒤 공백 제거) | 200 `string[]` Google 자동완성 추천 검색어 최대 8개, 빈 `q`는 Google에 묻지 않고 `[]`. 캐시하지 않고(`Cache-Control: no-store`) 검색어를 저장·기록하지 않는다. 200자 초과 400, 세션 없음 401, 상위 실패 502 |
 | GET | `/api/hackathons` | 세션 쿠키 | 200 `HackathonList`, 모든 출처 항목을 합쳐 같은 공모전은 한 항목으로 묶고 `end`가 이른 순(끝난 항목 제외). 출처별로 1시간(실패 5분) 캐시하며 출처마다 8초 안에 받지 못하면 실패로 본다. 실패한 출처는 이전 목록을 쓰고 `failed`에 넣는다. 모든 출처가 실패했고 이전 목록도 없으면 502, 세션 없음 401 |
 | GET | `/api/contest-marks` | 세션 쿠키 | 200 `ContestMark[]`(`title`·`url`·`end` 포함), `updatedAt` 내림차순. 세션 없음 401 |
@@ -284,7 +284,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | `TOSS_BASE_URL`, `KIS_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://openapi.tossinvest.com`, `https://openapi.koreainvestment.com:9443` |
 | `DASHBOARD_WEB_DIR` | 정적 웹 빌드 경로. 비어 있으면 `web/dist` |
 | `DORM_MEAL_BASE_URL` | 생활관 사이트 주소 재정의(테스트용). 비어 있으면 `https://housing.seoultech.ac.kr` |
-| `ECOS_API_KEY` | 선택. 한국은행 ECOS Open API 인증키(ecos.bok.or.kr에서 무료 발급). 비우면 `/api/economy/indicators`는 503이고 보조 심리 지표의 반도체 물가는 `unconfigured`다. 키는 요청 경로에 들어가므로 URL과 요청 오류를 로그에 남기지 않고 ECOS `RESULT.CODE`만 남긴다. 바꾸면 다음 요청에서 새 키로 다시 받는다 |
+| `ECOS_API_KEY` | 선택. 한국은행 ECOS Open API 인증키(ecos.bok.or.kr에서 무료 발급). 비우면 `/api/economy/indicators`·`/api/economy/usdkrw`는 503이고 보조 심리 지표의 반도체 물가는 `unconfigured`다. 키는 요청 경로에 들어가므로 URL과 요청 오류를 로그에 남기지 않고 ECOS `RESULT.CODE`만 남긴다. 바꾸면 다음 요청에서 새 키로 다시 받는다 |
 | `UPBIT_BASE_URL`, `ECOS_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://api.upbit.com`, `https://ecos.bok.or.kr` |
 | `ALPHAVANTAGE_API_KEY`, `DART_API_KEY`, `DATA_GO_KR_API_KEY` | 선택. 종목 일정 출처 키(각각 alphavantage.co, opendart.fss.or.kr, data.go.kr에서 무료 발급). 비우면 그 출처만 '설정 필요'다. `DART_API_KEY`는 국내 재무 지표(사업보고서 EPS·BPS·배당금)에도 쓰며, 비우면 그 값은 `not-configured`다. `DATA_GO_KR_API_KEY`는 보조 심리 지표(파생상품시세정보·지수시세정보, 각각 활용신청)에도 쓴다. 공공데이터포털 키는 인코딩·디코딩 키 어느 쪽이든 받는다. 모두 요청 주소에 들어가므로 URL과 요청 오류를 로그에 남기지 않는다 |
 | `SEC_BASE_URL`, `SEC_DATA_BASE_URL`, `ALPHAVANTAGE_BASE_URL`, `DART_BASE_URL`, `DATA_GO_KR_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://www.sec.gov`, `https://data.sec.gov`, `https://www.alphavantage.co`, `https://opendart.fss.or.kr`, `https://apis.data.go.kr`. 종목 일정 요청은 리디렉션을 따르지 않는다(키가 다른 호스트로 가지 않게). SEC 요청의 `User-Agent`에는 `DASHBOARD_STOCKS_EMAIL`이 들어가 sec.gov에 전달된다 |
@@ -322,7 +322,7 @@ Google 인증 환경변수 4개가 없거나 형식이 잘못되면 DB를 열기
 ## 7. 새 위젯 추가 절차 — 현재 구현 계약
 
 1. `widgets/<type>`에 표시 컴포넌트를 둔다. 기존 캐시를 사용하면 source나 API를 추가하지 않는다. 제목·여백·스크롤은 대시보드의 `WidgetFrame`(공통 `Card` 뼈대)이 맡고, 위젯은 본문만 그린다. 미수집·빈 자료는 `CardState`로 표시한다.
-2. `widgets/registry.ts`에 `{ type, title, component, minSize }`를 등록하고, `lib/layoutConfig.ts`의 `DASHBOARD_LAYOUT.slots`에 `{ widget: '<type>', w, h }`로 기본 자리와 크기를 적는다. 시계처럼 데이터 수집이 없는 위젯은 표시 파일, 등록, 자리 한 줄씩으로 추가한다.
+2. `widgets/registry.ts`에 `{ type, title, component, minSize }`를 등록하고, `lib/layoutConfig.ts`의 `DASHBOARD_LAYOUT.slots`에 `{ widget: '<type>', w, h }`로 추가할 때의 크기를 적는다. 기본 배치에도 넣으려면 `at: { x, y, order }`(12열 위치와 8·4열에서 쌓는 순서)를 함께 적는다. 시계처럼 데이터 수집이 없는 위젯은 표시 파일, 등록, 자리 한 줄씩으로 추가한다.
 3. 새 인스턴스에 UUID를 발급하고 `WidgetInstance`·화면 구간별 `GridItem`을 이 계정·기기의 배치 문서(`dashboard:layout:<accountId>`)에 추가한다. 기기별 위젯 설정(달력 보기, 생활관)은 `instance.config`에 둔다. 시간표의 표시 학기·eclass 과목 연결은 계정별 `TimetableSettings`에 둔다. 위젯마다 자체 캐시 복사본을 만들지 않으며 데이터 대상(학기·생활관)이 다르면 캐시 키를 분리한다.
 4. 새 데이터 연동이 필요한 경우에만 독립 source와 모델·캐시 키를 정의한다.
 5. 권한·외부 조회 부작용·비밀값 경계와 미수집/오래된 캐시/연동 실패/렌더링 실패를 확인한다. README 밖 의존성이 필요하면 추가 전에 묻는다.
