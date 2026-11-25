@@ -41,8 +41,21 @@ export interface GridPage<K extends string> {
   columns: readonly Column<K>[];
 }
 
-/** Dashboard entry in grid units: `w` of 12 columns, `h` rows of GRID_ROW_HEIGHT. */
-export type BoardSlot = ({ widget: string } | PlannedSlot) & { w: number; h: number };
+/**
+ * Place of a widget in the default dashboard: `x`, `y` on the 12-column grid, and `order` in the
+ * stack narrower screens (8 and 4 columns) show, smallest first.
+ */
+export interface BoardPlace {
+  x: number;
+  y: number;
+  order: number;
+}
+
+/**
+ * Dashboard entry in grid units: `w` of 12 columns, `h` rows of GRID_ROW_HEIGHT. Entries with `at`
+ * make up the default dashboard; the others only give the size a widget starts at when added.
+ */
+export type BoardSlot = ({ widget: string } | PlannedSlot) & { w: number; h: number; at?: BoardPlace };
 
 export interface BoardPage {
   title: string;
@@ -66,28 +79,29 @@ export type GridPageId = keyof typeof PAGE_CARDS;
 export type CardKey<P extends GridPageId> = (typeof PAGE_CARDS)[P][number];
 
 /**
- * Default dashboard: widgets in reading order with their size. Widget types are
- * the keys in widgets/registry.ts. Each account and device keeps its own
- * arrangement once it is changed, so an edit here reaches devices that have not
- * saved one. Planned slots show only on #/layout: the live dashboard holds what
- * the user placed.
+ * Default dashboard: the widgets with `at`, placed there; the rest of the registry is in the add
+ * list at the size given here. Widget types are the keys in widgets/registry.ts. Each account and
+ * device keeps its own arrangement once it is changed, so an edit here reaches only devices that
+ * have not saved one. Planned slots show only on #/layout: the live dashboard holds what the user
+ * placed.
  */
 export const DASHBOARD_LAYOUT: BoardPage = {
   title: '대시보드',
   hash: DASHBOARD_HASH,
   slots: [
-    { widget: 'links', w: 4, h: 5 },
+    // Three columns: links over todos, the month calendar the height of both, mail over stocks.
+    { widget: 'links', w: 4, h: 6, at: { x: 0, y: 0, order: 3 } },
+    { widget: 'todos', w: 4, h: 7, at: { x: 0, y: 6, order: 2 } },
+    { widget: 'calendar-month', w: 4, h: 13, at: { x: 4, y: 0, order: 1 } },
+    { widget: 'mail', w: 4, h: 7, at: { x: 8, y: 0, order: 4 } },
+    { widget: 'stocks', w: 4, h: 6, at: { x: 8, y: 7, order: 5 } },
     { widget: 'memo', w: 4, h: 8 },
     { widget: 'timetable', w: 8, h: 12 },
     { widget: 'calendar', w: 4, h: 6 },
-    { widget: 'calendar-month', w: 5, h: 8 },
     { widget: 'meals', w: 4, h: 7 },
-    { widget: 'todos', w: 4, h: 6 },
-    { widget: 'stocks', w: 4, h: 7 },
     { widget: 'crypto', w: 4, h: 5 },
     { widget: 'economy', w: 4, h: 5 },
     { widget: 'hackathons', w: 4, h: 5 },
-    { widget: 'mail', w: 4, h: 5 },
   ],
 };
 

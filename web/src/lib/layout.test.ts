@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { addWidget, breakpointFor, normalizeLayout, removeWidget, removeWidgetTypes, setGrid } from './layout.ts';
+import {
+  addWidget,
+  breakpointFor,
+  normalizeLayout,
+  placedLayouts,
+  removeWidget,
+  removeWidgetTypes,
+  setGrid,
+} from './layout.ts';
 import type { DashboardLayout, WidgetInstance } from './model.ts';
 
 const sizeOf = () => ({ w: 4, h: 2 });
@@ -11,6 +19,24 @@ describe('breakpointFor', () => {
     expect(breakpointFor(999)).toBe('md');
     expect(breakpointFor(640)).toBe('md');
     expect(breakpointFor(639)).toBe('sm');
+  });
+});
+
+describe('placedLayouts', () => {
+  it('keeps the wide grid as placed and stacks narrower ones by order, not position', () => {
+    // A tall center column beside two stacked side columns, like the default dashboard.
+    const layouts = placedLayouts([
+      { i: 'left', x: 0, y: 0, w: 4, h: 6, order: 2 },
+      { i: 'center', x: 4, y: 0, w: 4, h: 12, order: 1 },
+      { i: 'right', x: 8, y: 0, w: 4, h: 6, order: 3 },
+    ]);
+    expect(layouts.lg).toEqual([
+      { i: 'left', x: 0, y: 0, w: 4, h: 6 },
+      { i: 'center', x: 4, y: 0, w: 4, h: 12 },
+      { i: 'right', x: 8, y: 0, w: 4, h: 6 },
+    ]);
+    expect(layouts.sm?.map((item) => [item.i, item.y])).toEqual([['center', 0], ['left', 12], ['right', 18]]);
+    expect(layouts.md?.map((item) => [item.i, item.x, item.y])).toEqual([['center', 0, 0], ['left', 4, 0], ['right', 0, 12]]);
   });
 });
 

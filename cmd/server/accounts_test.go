@@ -32,7 +32,6 @@ func TestAccountRoutesRequireSession(t *testing.T) {
 func TestPackageRoutesRequireSession(t *testing.T) {
 	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	for _, tc := range []struct{ method, path string }{
-		{"POST", "/api/auth/logout-all"},
 		{"POST", "/api/calendar/events"}, {"PATCH", "/api/calendar/events/abc"}, {"DELETE", "/api/calendar/events/abc"},
 		{"GET", "/api/mail/gmail"}, {"GET", "/api/mail/gmail/connect"}, {"GET", "/api/mail/gmail/1/inbox"},
 		{"GET", "/api/mail/gmail/1/messages/abc"}, {"DELETE", "/api/mail/gmail/1"},

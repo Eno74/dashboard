@@ -3,7 +3,16 @@ import { ResponsiveGridLayout, useContainerWidth } from 'react-grid-layout';
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
 import { WidgetFrame } from '../dashboard/WidgetFrame.tsx';
 import { HackathonsBoard } from '../hackathons/HackathonsPage.tsx';
-import { BREAKPOINTS, breakpointFor, COLS, GRID_GAP, GRID_ROW_HEIGHT, normalizeLayout, type Size } from '../lib/layout.ts';
+import {
+  BREAKPOINTS,
+  breakpointFor,
+  COLS,
+  GRID_GAP,
+  GRID_ROW_HEIGHT,
+  normalizeLayout,
+  placedLayouts,
+  type Size,
+} from '../lib/layout.ts';
 import { type CardKey, DASHBOARD_LAYOUT, GRID_PAGES, type GridPageId, PAGE_CARDS } from '../lib/layoutConfig.ts';
 import type { WidgetInstance } from '../lib/model.ts';
 import { DASHBOARD_HASH } from '../lib/route.ts';
@@ -36,18 +45,26 @@ function stubCards<P extends GridPageId>(page: P): Record<CardKey<P>, ReactNode>
   return Object.fromEntries(cards.map((name) => [name, <Stub key={name} name={name} />])) as Record<CardKey<P>, ReactNode>;
 }
 
+/** The slots of the default dashboard: those DASHBOARD_LAYOUT places (`at`), planned ones included. */
+const PLACED_SLOTS = DASHBOARD_LAYOUT.slots.filter((slot) => slot.at !== undefined);
+
 /** The default dashboard from DASHBOARD_LAYOUT on the dashboard's own grid, without saved changes. */
 function BoardPreview({ live }: { live: boolean }) {
   const { width, containerRef, mounted } = useContainerWidth();
   const { widgets, layouts } = useMemo(() => {
-    // Planned slots take part in the flow too, so the preview shows where they would go.
-    const instances: WidgetInstance[] = DASHBOARD_LAYOUT.slots.map((slot, index) => ({
+    const instances: WidgetInstance[] = PLACED_SLOTS.map((slot, index) => ({
       id: `layout-preview-${index}`,
       type: 'widget' in slot ? slot.widget : 'planned',
       config: {},
     }));
-    const sizes = new Map<string, Size>(DASHBOARD_LAYOUT.slots.map((slot, index) => [`layout-preview-${index}`, slot]));
-    return normalizeLayout({ version: 1, widgets: instances, layouts: {} }, (widget) => sizes.get(widget.id) ?? { w: 4, h: 4 });
+    const placements = PLACED_SLOTS.flatMap((slot, index) =>
+      slot.at === undefined ? [] : [{ i: `layout-preview-${index}`, ...slot.at, w: slot.w, h: slot.h }],
+    );
+    const sizes = new Map<string, Size>(PLACED_SLOTS.map((slot, index) => [`layout-preview-${index}`, slot]));
+    return normalizeLayout(
+      { version: 1, widgets: instances, layouts: placedLayouts(placements) },
+      (widget) => sizes.get(widget.id) ?? { w: 4, h: 4 },
+    );
   }, []);
 
   return (
@@ -66,7 +83,7 @@ function BoardPreview({ live }: { live: boolean }) {
           resizeConfig={{ enabled: false }}
         >
           {widgets.map((widget, index) => {
-            const slot = DASHBOARD_LAYOUT.slots[index];
+            const slot = PLACED_SLOTS[index];
             if (slot === undefined) return null;
             return (
               <div key={widget.id} className="widget" data-slot={'widget' in slot ? slot.widget : 'planned'}>

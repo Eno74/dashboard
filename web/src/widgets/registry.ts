@@ -2,7 +2,7 @@
 // widgets/, one entry here and its place in lib/layoutConfig.ts; docs/architecture.md
 // section 7 lists the rest (a new data source, server resource) for widgets that need them.
 import type { ComponentType } from 'react';
-import { normalizeLayout, type Size } from '../lib/layout.ts';
+import { normalizeLayout, type Placement, placedLayouts, type Size } from '../lib/layout.ts';
 import { DASHBOARD_LAYOUT } from '../lib/layoutConfig.ts';
 import type { DashboardLayout, WidgetInstance } from '../lib/model.ts';
 import { CalendarMonthWidget } from './CalendarMonthWidget.tsx';
@@ -77,13 +77,18 @@ export function createInstance(definition: WidgetDefinition): WidgetInstance {
 }
 
 /**
- * Layout used until one was saved: the registered widgets of DASHBOARD_LAYOUT,
- * placed left to right in its order and wrapped into rows like text.
+ * Layout used until one was saved: the registered widgets DASHBOARD_LAYOUT places (`at`), at their
+ * place on the widest grid and stacked in their `order` on narrower ones.
  */
 export function defaultLayout(): DashboardLayout {
-  const widgets = DASHBOARD_LAYOUT.slots.flatMap((slot) => {
+  const widgets: WidgetInstance[] = [];
+  const placements: Placement[] = [];
+  for (const slot of DASHBOARD_LAYOUT.slots) {
     const definition = 'widget' in slot ? findWidget(slot.widget) : undefined;
-    return definition === undefined ? [] : [createInstance(definition)];
-  });
-  return normalizeLayout({ version: 1, widgets, layouts: {} }, sizeOf);
+    if (definition === undefined || slot.at === undefined) continue;
+    const instance = createInstance(definition);
+    widgets.push(instance);
+    placements.push({ i: instance.id, x: slot.at.x, y: slot.at.y, w: slot.w, h: slot.h, order: slot.at.order });
+  }
+  return normalizeLayout({ version: 1, widgets, layouts: placedLayouts(placements) }, sizeOf);
 }

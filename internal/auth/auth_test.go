@@ -432,15 +432,3 @@ func TestSessionRenewalStopsAtMaxAge(t *testing.T) {
 	testutil.Expect(t, testutil.Do(b, "GET", "/api/auth/me", ""), 401)
 	testutil.Expect(t, testutil.Do(h, "GET", "/api/auth/me", ""), 200)
 }
-
-func TestLogoutAllEndsOnlyThisAccountsSessions(t *testing.T) {
-	s, a := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	a2 := withSession(s.routes(), signInForTest(t, s, "sub-a", "a@example.com"))
-	b := withSession(s.routes(), signInForTest(t, s, "sub-b", "b@example.com"))
-	rec := testutil.Do(a, "POST", "/api/auth/logout-all", "")
-	testutil.Expect(t, rec, 204)
-	testutil.AssertAuthCookie(t, testutil.ResponseCookie(t, rec, SessionCookie), -1)
-	testutil.Expect(t, testutil.Do(a, "GET", "/api/auth/me", ""), 401)
-	testutil.Expect(t, testutil.Do(a2, "GET", "/api/auth/me", ""), 401)
-	testutil.Expect(t, testutil.Do(b, "GET", "/api/auth/me", ""), 200)
-}

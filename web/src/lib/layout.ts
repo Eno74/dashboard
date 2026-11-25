@@ -92,6 +92,25 @@ function flow(items: readonly { i: string; w: number; h: number }[], cols: numbe
   return placed;
 }
 
+/** A fixed grid position on the widest grid plus the stacking position on narrower ones. */
+export interface Placement extends GridItem {
+  order: number;
+}
+
+/**
+ * Layouts for fixed placements: the widest breakpoint as given, every narrower one stacked in
+ * `order` (smallest first) and wrapped into rows like text.
+ */
+export function placedLayouts(items: readonly Placement[]): Record<string, GridItem[]> {
+  const stacked = [...items].sort((a, b) => a.order - b.order);
+  const layouts: Record<string, GridItem[]> = {};
+  BREAKPOINT_NAMES.forEach((name, index) => {
+    layouts[name] =
+      index === 0 ? items.map((item) => clamp(item, COLS[name])) : flow(stacked, COLS[name], 0);
+  });
+  return layouts;
+}
+
 /**
  * Returns a layout with a grid position in every known breakpoint for every
  * widget. A missing breakpoint is derived from the widest saved one in reading

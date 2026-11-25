@@ -65,7 +65,6 @@ func (s *Server) Register(mux *http.ServeMux, signInLimit *ratelimit.Limiter) {
 	mux.HandleFunc("GET /api/auth/callback", signInLimit.Wrap(s.callback))
 	mux.HandleFunc("GET /api/auth/me", s.Authed(s.me))
 	mux.HandleFunc("POST /api/auth/logout", s.logout)
-	mux.HandleFunc("POST /api/auth/logout-all", s.Authed(s.logoutAll))
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -295,16 +294,6 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 			shared.InternalError(w, "delete session", err)
 			return
 		}
-	}
-	oauth.SetCookie(w, SessionCookie, "", -1)
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// logoutAll ends every session of the account, on all devices.
-func (s *Server) logoutAll(w http.ResponseWriter, r *http.Request, uid int64) {
-	if _, err := s.db.ExecContext(r.Context(), `DELETE FROM sessions WHERE user_id = ?`, uid); err != nil {
-		shared.InternalError(w, "delete sessions", err)
-		return
 	}
 	oauth.SetCookie(w, SessionCookie, "", -1)
 	w.WriteHeader(http.StatusNoContent)
