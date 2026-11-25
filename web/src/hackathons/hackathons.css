@@ -53,6 +53,8 @@
 .hackathons-card { display: flex; flex-direction: column; gap: .6rem; overflow-wrap: anywhere; }
 .hackathons-card p, .hackathons-card h2 { margin: 0; }
 .hackathons-card h2 { font-size: 1.05rem; line-height: 1.5; }
+.hackathons-brief a { color: #c8d4ee; }
+.hackathons-brief a:hover { color: var(--widget-accent); }
 .hackathons-source a { color: #c8d4ee; }
 .hackathons-source a:hover { color: var(--widget-accent); }
 .hackathons-card h2 a { color: #e6ecf5; }
@@ -73,6 +75,38 @@
 .hackathons-view { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; }
 .hackathons-sort { display: flex; align-items: center; gap: .4rem; color: #a7b4cc; font-size: .8rem; }
 .hackathons-sort select { padding: 4px 8px; border: 1px solid #dbe8ff26; border-radius: 8px; background: #0a0f1c80; color: #e6ecf5; font: inherit; }
+/* Contest briefs: the request row, and the brief itself spanning the whole grid row when open. */
+.hackathons-brief-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px .6rem; }
+.hackathons-card[data-brief-open='true'] { grid-column: 1 / -1; }
+.hackathons-brief { display: flex; flex-direction: column; gap: .6rem; padding-top: .6rem; border-top: 1px solid #e4ecff14; font-size: .9rem; line-height: 1.6; color: #d5dcea; }
+.hackathons-brief h3, .hackathons-brief-text h3 { margin: .2rem 0 0; font-size: .95rem; color: #e6ecf5; }
+.hackathons-brief-text h4, .hackathons-brief-text h5 { margin: .2rem 0 0; font-size: .9rem; color: #e6ecf5; }
+.hackathons-brief-text p, .hackathons-brief ul, .hackathons-brief ol { margin: .2rem 0; }
+.hackathons-brief-text p { white-space: pre-line; }
+.hackathons-brief ul, .hackathons-brief ol { padding-inline-start: 1.3rem; }
+.hackathons-brief code { padding: 0 4px; border-radius: 4px; background: #ffffff12; font-size: .85em; }
+.hackathons-brief pre { margin: 0; padding: .6rem .8rem; border-radius: 8px; background: #0a0f1c80; overflow-x: auto; white-space: pre-wrap; }
+.hackathons-brief pre code { padding: 0; background: none; }
+.hackathons-brief-facts { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: 0; }
+.hackathons-brief-facts dt { color: #a7b4cc; font-size: .8rem; }
+.hackathons-brief-facts dd { margin: 0; white-space: pre-line; }
+.hackathons-brief-draft summary { cursor: pointer; color: var(--widget-accent); }
+.hackathons-brief-draft[open] summary { margin-bottom: .4rem; }
+.hackathons-brief-sources { font-size: .8rem; }
+/* Contest runner status in the status card. */
+.hackathons-runner { display: flex; flex-direction: column; gap: .3rem; padding-top: .6rem; border-top: 1px solid #e4ecff14; font-size: .85rem; }
+.hackathons-runner p { margin: 0; }
+.hackathons-runner-title { margin: 0; color: var(--card-title-color); font-size: .75rem; font-weight: normal; letter-spacing: .08em; }
+.hackathons-runner-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .6rem; color: #d5dcea; }
+.hackathons-runner-ai { color: #e6ecf5; font-weight: 600; }
+.hackathons-badge[data-state='running'] { background: #7ad2f224; color: #9fdcf5; }
+.hackathons-badge[data-state='idle'] { background: #ffffff12; color: #a7b4cc; }
+.hackathons-badge[data-state='error'] { background: #ff8a8a24; color: #ffb0b0; }
+.hackathons-runner-warning { padding: 4px 10px; border-radius: 8px; background: #ffd27a1f; color: #ffd27a; }
+.hackathons-runner-error { color: #ffb0b0; white-space: pre-line; }
+.hackathons-runner-runs { display: flex; flex-direction: column; gap: .15rem; margin: 0; padding: 0; list-style: none; color: #c8d4ee; font-size: .8rem; }
+.hackathons-runner-runs li[data-result='failed'] strong { color: #ffb0b0; }
+.hackathons-runner-runs li[data-result='ok'] strong { color: #9fe3b5; }
 /* Wide screens show every filter; the fold button is for phones. */
 .hackathons-filter-toggle { display: none; }
 @media (max-width: 640px) {

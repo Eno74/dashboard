@@ -2,8 +2,11 @@ import { Fragment, useEffect, useState } from 'react';
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
 import { DivePage } from '../layout/DivePage.tsx';
 import { PageLayout } from '../layout/PageLayout.tsx';
-import { CALENDAR_NOT_CONNECTED, createCalendarEvent, LOGIN_PATH } from '../lib/api.ts';
-import { type ContestMarkSnapshot, putContestMark } from './api.ts';
+import { CALENDAR_NOT_CONNECTED, createCalendarEvent, LOGIN_PATH, ServerError } from '../lib/api.ts';
+import { type ContestMarkSnapshot, getContestBriefs, putContestMark, requestContestBrief } from './api.ts';
+import { BriefPanel } from './BriefPanel.tsx';
+import { RunnerStatusPanel } from './RunnerStatusPanel.tsx';
+import { backendName } from './runnerStatus.ts';
 import { caches, contestsSeenAt, settings, updateSettings } from '../lib/cache.ts';
 import {
   CONTEST_FIELD_NAMES, CONTEST_FIELDS, CONTEST_TARGET_NAMES, CONTEST_TARGETS, contestCalendarInput, contestFieldCounts,
@@ -11,7 +14,7 @@ import {
   hackathonCountries, hackathonDateText, hackathonDeadlineLabel, hackathonEndMs, hackathonLocationText, hackathonPeriodText, isContestCalendarEvent,
   isNewContest, markOf, matchesFields, matchesSearch, sortHackathons, sourcesOf, targetsText,
 } from './hackathons.ts';
-import type { ContestMark, ContestMarkStatus, Hackathon, HackathonFilter } from './model.ts';
+import type { ContestBriefState, ContestMark, ContestMarkStatus, Hackathon, HackathonFilter } from './model.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useCached, useStore } from '../lib/useCached.ts';
@@ -23,6 +26,7 @@ import { errorMessage } from '../widgets/SaveStatus.tsx';
 const NO_ITEMS: Hackathon[] = [];
 const NO_MARKS: ContestMark[] = [];
 const CARDS_PER_PAGE = 48;
+const BRIEF_REFRESH_MS = 60_000;
 
 type ContestView = 'all' | 'new' | ContestMarkStatus;
 
@@ -68,6 +72,12 @@ export function HackathonsBoard() {
   const [loading, setLoading] = useState(true);
   // Phones fold the filter fieldsets away so the list starts on the first screen (CSS shows them on wide screens).
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // Brief states of every requested contest (shared by all accounts); null until the first load.
+  const [briefs, setBriefs] = useState<ContestBriefState[] | null>(null);
+  const [briefsError, setBriefsError] = useState<string | null>(null);
+  // 'asking' or an error message, per contest id.
+  const [briefAsking, setBriefAsking] = useState<Record<string, string>>({});
+  const [openBriefs, setOpenBriefs] = useState<ReadonlySet<string>>(() => new Set());
 
   useEffect(() => {
     const stop = trackRefreshTarget('hackathons', {});
@@ -86,6 +96,47 @@ export function HackathonsBoard() {
     void requestRefresh('contestMarks');
     return stop;
   }, []);
+
+  // A requested brief shows up within a minute of the runner storing it, without reloading.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: loadBriefs only calls state setters
+  useEffect(() => {
+    void loadBriefs();
+    const timer = setInterval(() => void loadBriefs(), BRIEF_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, []);
+
+  async function loadBriefs() {
+    try {
+      setBriefs(await getContestBriefs());
+      setBriefsError(null);
+    } catch (err) {
+      setBriefsError(errorMessage(err));
+    }
+  }
+
+  // Only the owner's click asks: nothing requests a brief on its own.
+  async function askBrief(id: string, contest: ContestMarkSnapshot) {
+    setBriefAsking((current) => ({ ...current, [id]: 'asking' }));
+    try {
+      await requestContestBrief(id, contest);
+    } catch (err) {
+      const message = err instanceof ServerError && err.status === 400
+        ? '요청하지 못했습니다. 기다리는 요청이 20개를 넘었거나 공모전 정보가 올바르지 않습니다.' : errorMessage(err);
+      setBriefAsking((current) => ({ ...current, [id]: message }));
+      return;
+    }
+    await loadBriefs();
+    setBriefAsking((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)));
+  }
+
+  function toggleBrief(id: string) {
+    setOpenBriefs((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
   function changeFilter(change: Partial<HackathonFilter>) {
     setSaveFailed(!updateSettings({ hackathonFilter: { ...filter, ...change } }));
   }
@@ -296,6 +347,8 @@ export function HackathonsBoard() {
               <RefreshButton onRefresh={() => requestRefresh('hackathons')} />
             </div>
             {markError !== null && <p className="cache-error" role="status">표시를 저장하지 못했습니다. {markError}</p>}
+            {briefsError !== null && <p className="cache-error" role="status">브리프 상태를 불러오지 못했습니다. {briefsError}</p>}
+            <RunnerStatusPanel />
             <CacheStatus cached={cached} label="공모전" />
             {(cached.data?.failed.length ?? 0) > 0 && (
               <p className="hackathons-notice" role="status">{cached.data?.failed.map((source) => HACKATHON_SOURCE_NAMES[source]).join(' · ')} 갱신 실패 — 이전에 가져온 자료가 있으면 표시합니다.</p>
@@ -318,8 +371,13 @@ export function HackathonsBoard() {
                 const inCalendar = calendar.data?.some((event) => isContestCalendarEvent(event, item)) ?? false;
                 const adding = calendarState[item.id];
                 const calendarError = adding !== undefined && adding !== 'adding' && adding !== 'added' ? adding : null;
+                const ids = [item.id, ...item.others.map((other) => other.id)];
+                const brief = briefs?.find((b) => ids.includes(b.id)) ?? null;
+                const briefId = brief?.id ?? item.id;
+                const asking = briefAsking[briefId];
+                const briefOpen = brief?.storedAt != null && openBriefs.has(briefId);
                 return (
-                  <article className="card hackathons-card" key={item.id}>
+                  <article className="card hackathons-card" key={item.id} data-brief-open={briefOpen}>
                     <div className="hackathons-card-top">
                       <span className="hackathons-source">{HACKATHON_SOURCE_NAMES[item.source]}
                         {item.others.map((other) => (
@@ -362,6 +420,24 @@ export function HackathonsBoard() {
                         {calendarError === CALENDAR_NOT_CONNECTED && <> <a href={LOGIN_PATH}>Google 캘린더 연결</a></>}
                       </p>
                     )}
+                    <div className="hackathons-brief-row">
+                      <button type="button" className="pill pill-quiet" disabled={briefs === null || brief?.status === 'requested' || asking === 'asking'}
+                        onClick={() => void askBrief(briefId, { title: item.title, url: item.url, end: item.end })}>
+                        {asking === 'asking' ? '요청하는 중…' : brief?.status === 'requested' ? '브리프 요청함'
+                          : brief !== null ? '브리프 다시 요청' : '브리프 요청'}
+                      </button>
+                      {brief?.status === 'requested' && <span className="hackathons-sub">{formatTime(brief.requestedAt)} 요청 · 아직 받지 못함</span>}
+                      {brief?.storedAt != null && (
+                        <>
+                          <span className="hackathons-sub">{formatTime(brief.storedAt)} 받음 · {backendName(brief.backend ?? '')} · {brief.model}</span>
+                          <button type="button" className="hackathons-chip" aria-expanded={briefOpen} onClick={() => toggleBrief(briefId)}>
+                            {briefOpen ? '브리프 접기' : '브리프 보기'}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    {asking !== undefined && asking !== 'asking' && <p className="cache-error" role="status">{asking}</p>}
+                    {briefOpen && brief?.storedAt != null && <BriefPanel id={briefId} storedAt={brief.storedAt} />}
                   </article>
                 );
               })}

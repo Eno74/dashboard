@@ -148,7 +148,7 @@ flowchart LR
 | `internal/shared` | 모든 기능이 쓰는 작은 도우미: `WriteJSON`, `InternalError`, `EnvOr`(상위 주소 재정의), `Seoul`, `DateLayout`, `NowMillis` |
 | `internal/stocks` | `/api/stocks/*`(`Register`), 시장 자료 수집기(`Start`), `backtest` 하위 명령(`RunBacktestCommand`). 파일 이름은 옮기기 전(`stock_*.go`, `stocks_*.go`, `market_*.go`) 그대로다 |
 | `internal/economy` | ECOS 주요 통계(`GET /api/economy/indicators`) |
-| `internal/hackathons` | 공모전 목록(`GET /api/hackathons`)과 계정별 표시(`/api/contest-marks`). 출처 파일(`hackathons_<출처>.go`)과 `testdata/`도 함께 옮겼고 파일 이름은 그대로다 |
+| `internal/hackathons` | 공모전 목록(`GET /api/hackathons`), 계정별 표시(`/api/contest-marks`), 공모전 brief 요청·조회(`/api/contest-briefs*`, `contest_briefs.go`), 러너 상태(`/api/contest-runner`, `runner_status.go`)와 러너 API(`/api/runner/*`, `contest_runner.go`·`runner_status.go`, 계약 `docs/contest-runner-api.md`). 출처 파일(`hackathons_<출처>.go`)과 `testdata/`도 함께 옮겼고 파일 이름은 그대로다 |
 | `internal/testutil` | 기능 패키지 테스트가 같이 쓰는 요청 도우미(`Authed`·`SessionUser` 대역, `OAuth` 테스트 클라이언트, 쿠키 검사). 테스트만 import한다 |
 
 의존 방향은 `cmd/server` → `internal/<기능>` → `internal/store`·`internal/shared`다. 기능 패키지는 다른 기능 패키지를 import하지 않는다. 예외는 `stocks` → `economy`(보조 심리 지표가 ECOS 주소와 오류를 같이 쓴다) 하나다. `auth`·`calendar`·`mail`은 `oauth`를 같이 쓰고 서로 import하지 않는다: `main.go`가 `auth.New`에 `calendar.Forget`을, `mail.New`에 `auth.SessionUser`를 넘긴다. 세션 확인은 `auth`에 있으므로 기능 패키지는 `Register(mux, authed)`로 `auth.Authed`를 받아 자기 라우트를 등록한다. 메일 OAuth 콜백은 `mail.Register`가 받는 로그인 요청 제한(`*ratelimit.Limiter`)을 같이 쓴다. 핸들러 모양은 `func(w http.ResponseWriter, r *http.Request, uid int64)`다. 주식처럼 계정 확인이 더 있으면 패키지가 `authed` 안쪽에 덧씌운다.
@@ -229,6 +229,13 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | GET | `/api/hackathons` | 세션 쿠키 | 200 `HackathonList`, 모든 출처 항목을 합쳐 같은 공모전은 한 항목으로 묶고 `end`가 이른 순(끝난 항목 제외). 출처별로 1시간(실패 5분) 캐시하며 출처마다 8초 안에 받지 못하면 실패로 본다. 실패한 출처는 이전 목록을 쓰고 `failed`에 넣는다. 모든 출처가 실패했고 이전 목록도 없으면 502, 세션 없음 401 |
 | GET | `/api/contest-marks` | 세션 쿠키 | 200 `ContestMark[]`(`title`·`url`·`end` 포함), `updatedAt` 내림차순. 세션 없음 401 |
 | PUT | `/api/contest-marks` | `{ "id": string, "status": "interested" \| "applied" \| "hidden" \| null, "title"?: string, "url"?: string, "end"?: string \| null }`, 본문 8KiB | 204. `status`가 `null`이거나 없으면 삭제이며 없는 표시를 지워도 204. `title`·`url`·`end`는 표시할 때의 공모전이며 비었거나 없으면 전에 저장한 값을 그대로 둔다. JSON 아님·뒤에 남는 데이터, 본문 8KiB 초과, `id`가 `^[a-z]{2,20}:.+$`에 안 맞거나 600바이트 초과, 알 수 없는 `status`, `title` 500자 초과, `url`이 https가 아니거나 1000바이트 초과, `end`가 날짜(`YYYY-MM-DD`)·RFC 3339가 아님, 계정당 2000개 초과(`too many marks`)는 400. 저장할 때 1년 지난 이 계정의 표시를 지운다. 세션 없음 401 |
+| GET | `/api/contest-briefs` | 세션 쿠키 | 200 `ContestBriefState[]`, 요청이 최근인 순. 모든 계정이 같은 목록을 본다(공모전 brief는 계정별이 아니다). 세션 없음 401 |
+| POST | `/api/contest-briefs/requests` | `{ "id": string, "title": string, "url": string, "end"?: string \| null }`, 본문 8KiB | 204. 공모전 러너가 brief를 만들 공모전으로 올린다(소유자가 누를 때만, 자동 요청 없음). 이미 기다리는 공모전은 순서를 그대로 두고 `title`·`url`·`end`만 갱신하며, brief가 있는 공모전은 다시 기다림이 된다(이전 brief는 새것이 올 때까지 보인다). JSON 아님·뒤에 남는 데이터, `id` 형식(`contest-marks`와 같음), 빈 `title`·500자 초과, `url`이 https가 아니거나 1000바이트 초과, `end` 형식 오류, 기다리는 요청 20개 초과(`too many pending requests`)는 400. 요청할 때 1년 지난 요청은 지운다 |
+| GET | `/api/contest-briefs/brief?id=` | 세션 쿠키 | 200 `ContestBrief`. 저장된 brief가 없으면 404 `no brief`, `id` 형식 오류 400 |
+| GET | `/api/contest-runner` | 세션 쿠키 | 200 `RunnerStatus`(마지막 보고와 받은 시각 `receivedAt`, 30분 넘게 지났으면 `stale: true`, 처리 중·최근 실행 공모전의 요청 제목, 최근 실행 10개) 또는 한 번도 보고가 없으면 `null`. 세션 없음 401 |
+| GET | `/api/runner/contests?status=pending` | `Authorization: Bearer <DASHBOARD_RUNNER_TOKEN>`, 세션 쿠키 무시 | 200 `RunnerContest[]` 기다리는 공모전, 요청이 오래된 순 최대 50개. 토큰 미설정·32자 미만 404, 토큰 없음·틀림 401, `status`가 `pending`이 아님 400. 계약 전체는 `docs/contest-runner-api.md` |
+| PUT | `/api/runner/briefs` | 같은 토큰, brief 본문 256KiB | 204 저장(같은 본문이면 아무것도 바꾸지 않음), 요청한 적 없는 `id` 404, 형식·크기 오류 400 |
+| PUT | `/api/runner/status` | 같은 토큰, 상태 본문 16KiB | 204. 마지막 보고를 바꾸고 `lastRun`을 `at`으로 중복 없이 실행 기록에 더한다(최근 20개). 형식·크기 오류 400 |
 | GET | `/api/meals?dorm=kb` | `dorm`은 `kb`·`sunglim`·`surim`(기본 `kb`) | 200 `DormMenu`, 생활관 사이트(`/livng/dining/?foodtype=`)의 이번 주 식단. 서버가 학사별로 30분 캐시한다. `dorm` 오류 400, 상위 실패·구조 변경(식단 행 없음) 502 |
 | GET | `/api/mail/gmail` | 세션 쿠키 | 200 `GmailAccount[] { id, email }`, 이 계정이 연결한 Gmail(연결 순). `id`는 Google 계정 id(`sub`, 숫자) |
 | GET | `/api/mail/gmail/connect` | 세션 쿠키 | state·PKCE를 `__Host-dashboard_gmail_oauth`(10분)에 두고 Google 동의 화면(`openid email https://www.googleapis.com/auth/gmail.readonly`, `access_type=offline`, `prompt=select_account consent`)으로 303. redirect URI는 `GOOGLE_REDIRECT_URL`과 같은 출처의 `/api/mail/gmail/callback` |
@@ -282,6 +289,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | `GOOGLE_REDIRECT_URL` | 필수. HTTPS·호스트·`/api/auth/callback` 경로가 필요. 예: `https://dash.eno74.party/api/auth/callback` |
 | `DASHBOARD_TOKEN_KEY` | 필수. `openssl rand -base64 32`로 생성한 32바이트 키의 base64 값. 계정별 refresh token을 AES-256-GCM으로 암호화 |
 | `DASHBOARD_DB` | SQLite 파일 경로. 비어 있으면 작업 디렉터리의 `dashboard.db` |
+| `DASHBOARD_RUNNER_TOKEN` | 선택. 공모전 러너가 `/api/runner/*`에 `Authorization: Bearer`로 보내는 공유 토큰(`openssl rand -base64 32`). 서버 시작 때 한 번 읽고 SHA-256만 메모리에 두며 상수 시간으로 비교한다. 비었거나 32자보다 짧으면 러너 API는 404로 꺼진다(짧으면 변수 이름만 로그). 이 토큰은 러너 경로 세 개에서만 통하고 세션을 대신하지 않는다. 러너는 별도 OS 사용자로 돌며 이 값 말고 `server.env`의 다른 값을 받지 않는다 |
 | `DASHBOARD_STOCKS_EMAIL` | 선택. 주식 기능 소유자 계정 이메일. 앞뒤 공백·대소문자를 무시하며 비우면 모든 주식 API는 403. SEC EDGAR 연락처로도 쓴다 |
 | `DASHBOARD_STOCKS_MEMBERS` | 선택. 소유자 외에 주식 기능을 쓸 계정 이메일(쉼표 구분, 대소문자 무시). 시장 자료는 함께 쓰고 계좌·관심 종목은 각자 것만 본다 |
 | `TOSS_CLIENT_ID`, `TOSS_CLIENT_SECRET` | 선택. 토스증권 Open API 자격 증명. 둘 다 있어야 토스 연동 사용. 시세·차트·국내 지수·환율·종목 목록만 조회한다 |

@@ -105,6 +105,36 @@ func TestSignInLimitIsSharedWithMailCallbacks(t *testing.T) {
 	}
 }
 
+// The contest runner token and the session cookie each open only their own routes, through the
+// real session check and origin guard.
+func TestRunnerTokenAndSessionStayApart(t *testing.T) {
+	const token = "test-runner-token-0123456789abcdef"
+	t.Setenv("DASHBOARD_RUNNER_TOKEN", token)
+	s, signedIn := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	runner := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, req)
+		return rec
+	}
+	// A session without the token is refused on the runner routes.
+	testutil.Expect(t, testutil.Do(signedIn, "GET", "/api/runner/contests?status=pending", ""), http.StatusUnauthorized)
+	testutil.Expect(t, testutil.Do(signedIn, "PUT", "/api/runner/briefs", `{}`), http.StatusUnauthorized)
+	testutil.Expect(t, testutil.Do(signedIn, "PUT", "/api/runner/status", `{}`), http.StatusUnauthorized)
+	// The token is refused everywhere else.
+	for _, tc := range []struct{ method, path string }{
+		{"GET", "/api/contest-marks"}, {"GET", "/api/contest-briefs"}, {"POST", "/api/contest-briefs/requests"}, {"GET", "/api/contest-runner"},
+		{"GET", "/api/hackathons"}, {"GET", "/api/todos"}, {"GET", "/api/auth/me"}, {"GET", "/api/stocks/watchlist"},
+	} {
+		testutil.Expect(t, runner(tc.method, tc.path, `{}`), http.StatusUnauthorized)
+	}
+	// The runner's own write passes the origin guard without Origin or cookie.
+	testutil.Expect(t, runner("GET", "/api/runner/contests?status=pending", ""), http.StatusOK)
+	testutil.Expect(t, runner("PUT", "/api/runner/briefs", `{}`), http.StatusBadRequest)
+	testutil.Expect(t, runner("PUT", "/api/runner/status", `{}`), http.StatusBadRequest)
+}
+
 func TestAccountResourceIsolation(t *testing.T) {
 	s, a := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	testutil.Expect(t, testutil.Do(a, "POST", "/api/todos", `{"title":"a todo"}`), 201)
