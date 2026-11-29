@@ -35,6 +35,7 @@
 - 컴파일 확인은 `go build` 대신 `go vet ./...`로 한다 (산출물 없음).
 - 핸들러 테스트는 코드 옆 `*_test.go`(`cmd/server/`, `internal/<기능>/`)에서 `httptest.NewRecorder()`로 핸들러를 직접 호출하고, 경로 값은 `req.SetPathValue`로 넣는다. 기능 패키지는 `testutil.Authed`로 등록한 라우트에 `testutil.AsUser`로 요청한다. 상위 API는 `httptest.NewServer`를 띄우고 각 연동의 base-URL 환경변수 재정의(예: `GOOGLE_TOKEN_URL`, `DORM_MEAL_BASE_URL`)로 연결한다.
 - 웹: `npm --prefix web run compile`, `npm --prefix web test`, `npm --prefix web run lint`, `npm --prefix web run build` (결과물 `web/dist/`). 테스트는 코드 옆 `*.test.ts`에 둔다.
+- 의존성(`go.mod`, `web/package-lock.json`)을 바꾸면 `node scripts/third-party-notices.mjs`로 루트 `THIRD_PARTY_NOTICES.txt`를 다시 만든다. CI가 `--check`로 확인한다. `web/dist/THIRD_PARTY_NOTICES.txt`는 빌드 때 `web/notices.mjs` 플러그인이 만든다.
 
 ## 작업 분담 (서브에이전트)
 부모 에이전트가 계획·분할·통합·최종 검증을 맡는다. 작은 작업은 나누지 않고 `task` 하나에 맡긴다. 서브에이전트는 대화 내용을 모르므로 지시에 목표, 수정할 파일, 확정된 계약(타입·API 경로·응답), 완료 조건을 적는다.

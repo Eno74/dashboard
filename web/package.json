@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "compile": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "biome lint src vite.config.ts",
+    "lint": "biome lint src vite.config.ts notices.mjs",
     "format": "biome format --write ."
   },
   "dependencies": {
