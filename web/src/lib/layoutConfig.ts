@@ -69,7 +69,7 @@ export interface BoardPage {
  */
 export const PAGE_CARDS = {
   stocksHome: ['weather', 'indices', 'ranking', 'returns', 'backtest', 'economy', 'upcoming', 'news', 'sentiment'],
-  stocksDetail: ['weather', 'quote', 'chart', 'flow', 'reports', 'grade', 'range', 'events', 'news'],
+  stocksDetail: ['weather', 'quote', 'chart', 'disclosures', 'flow', 'reports', 'grade', 'range', 'events', 'news'],
   stocksSchedule: ['schedule'],
   hackathons: ['filters', 'status', 'contests'],
   hackathonsRunner: ['status', 'runs'],
@@ -143,6 +143,8 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
         slots: [
           { card: 'quote', order: 1 },
           { card: 'chart', order: 3 },
+          // Under the chart it marks; last on one column, after the news.
+          { card: 'disclosures', order: 10 },
           {
             row: [
               { card: 'flow', order: 6 },
