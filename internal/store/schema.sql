@@ -181,6 +181,17 @@ CREATE TABLE IF NOT EXISTS stock_event_fetches (
   PRIMARY KEY (source, key)
 ) STRICT, WITHOUT ROWID;
 
+-- Last successful fetch of one symbol's disclosure timeline (stock_disclosures.go): DART for domestic
+-- symbols, EDGAR for US ones, asked by any session that opens the symbol. items: JSON StockDisclosure[]
+-- (filings of the last three years and projected releases). filer: 0 when the source lists no company
+-- under the symbol. fetched_at: Unix seconds; rows not fetched for 60 days are pruned.
+CREATE TABLE IF NOT EXISTS stock_disclosure_fetches (
+  symbol     TEXT    NOT NULL PRIMARY KEY,
+  fetched_at INTEGER NOT NULL,
+  filer      INTEGER NOT NULL,
+  items      TEXT    NOT NULL
+) STRICT, WITHOUT ROWID;
+
 -- Last successful fetch of one FRED series for the market weather (market_weather.go), shared by every
 -- account. series: 'T10Y2Y', 'BAMLH0A0HYM2', 'VIXCLS' or 'DGS10'. observations: JSON MarketPoint[] of the
 -- fetched window (about 400 days), oldest first. fetched_at: Unix seconds.
