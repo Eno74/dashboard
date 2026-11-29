@@ -146,3 +146,7 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 - 웹 빌드 결과는 `web/dist`다. 서버의 `DASHBOARD_WEB_DIR`로 위치를 변경할 수 있다. SQLite 경로는 `DASHBOARD_DB`로 설정하며 비우면 작업 디렉터리의 `dashboard.db`를 사용한다.
 - 서버는 시작할 때와 이후 24시간마다 DB를 `DASHBOARD_BACKUP_DIR`(기본: DB 옆 `backups/`)에 `dashboard-YYYYMMDD.db`로 복사하고 최근 5개만 남긴다. 복원은 서버를 멈추고 백업 파일을 `dashboard.db`로 바꾼다(`-wal`·`-shm` 파일은 지운다).
 - 앱 인증은 Google 로그인과 세션 쿠키를 사용한다. 로그인 없이 제공하는 식단도 있으므로 배포 전 tailnet ACL의 허용 기기를 확인한다.
+
+## 라이선스
+
+MIT(`LICENSE`). 가져다 쓴 Go 모듈·npm 패키지의 고지는 `THIRD_PARTY_NOTICES.txt`(배포 웹에는 `web/dist/THIRD_PARTY_NOTICES.txt`)에 있고, 의존성을 바꾸면 `node scripts/third-party-notices.mjs`로 다시 만든다.
