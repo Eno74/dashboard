@@ -68,7 +68,7 @@ export interface BoardPage {
  * (TypeScript checks it); the layouts below decide where they go.
  */
 export const PAGE_CARDS = {
-  stocksHome: ['weather', 'indices', 'ranking', 'backtest', 'economy', 'upcoming', 'news', 'sentiment'],
+  stocksHome: ['weather', 'indices', 'ranking', 'returns', 'backtest', 'economy', 'upcoming', 'news', 'sentiment'],
   stocksDetail: ['weather', 'quote', 'chart', 'flow', 'reports', 'grade', 'range', 'events', 'news'],
   stocksSchedule: ['schedule'],
   hackathons: ['filters', 'status', 'contests'],
@@ -118,6 +118,7 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
         span: 9,
         slots: [
           'ranking',
+          'returns',
           'backtest',
         ],
       },
