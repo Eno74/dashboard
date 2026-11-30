@@ -15,6 +15,7 @@ import {
   refreshMemo,
   refreshServer,
   refreshStocksMarket,
+  refreshStocksWidget,
   refreshTimetable,
   refreshTimetableSettings,
 } from './index.ts';
@@ -271,6 +272,35 @@ describe('refreshStocksMarket', () => {
     const urls = fetchMock.mock.calls.map(([input]) => String(input));
     expect(urls.some((url) => url.startsWith('/api/stocks/quotes'))).toBe(false);
     expect(caches.stocksQuotes.get().data).toEqual([]);
+  });
+});
+
+describe('refreshStocksWidget', () => {
+  const summary = { asOf: '2026-11-27T06:30:00Z', weather: null, items: [] };
+
+  function serve(url: string | null) {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/api/stocks-link') return Response.json({ url });
+      if (path === '/api/stocks-summary') return Response.json(summary);
+      return Response.json([]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return () => fetchMock.mock.calls.map(([input]) => String(input));
+  }
+
+  it('reads the summary through this server, and nothing of its own stocks, once the service took over', async () => {
+    const urls = serve('https://stocks.example.com');
+    expect(await refreshStocksWidget()).toBe(true);
+    expect(urls()).toEqual(['/api/stocks-link', '/api/stocks-summary']);
+    expect(caches.stocksSummary.get().data).toEqual(summary);
+  });
+
+  it('keeps its own watchlist and quotes while the switch is off', async () => {
+    const urls = serve(null);
+    expect(await refreshStocksWidget()).toBe(true);
+    expect(urls()).toContain('/api/stocks/watchlist');
+    expect(urls()).not.toContain('/api/stocks-summary');
   });
 });
 

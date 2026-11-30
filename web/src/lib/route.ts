@@ -123,6 +123,17 @@ export function stocksHash(tab: StocksTab, symbol: string | null = null): string
   return `${STOCKS_HASH}/${tab}`;
 }
 
+/**
+ * The stocks service's page for a dashboard stocks hash, on the service's own hashes ('#/',
+ * '#/stock/<symbol>', '#/schedule'): '#/stocks/stock/005930' → `${origin}/#/stock/005930`.
+ */
+export function stocksServiceHref(origin: string, hash: string): string {
+  const { tab, symbol } = stocksViewOf(hash);
+  if (tab === 'home') return `${origin}/#/`;
+  if (tab === 'stock' && symbol !== null) return `${origin}/#/stock/${encodeURIComponent(symbol)}`;
+  return `${origin}/#/${tab}`;
+}
+
 export type HackathonsTab = 'apply' | 'runner' | 'briefs';
 
 const HACKATHONS_TABS: readonly HackathonsTab[] = ['runner', 'briefs'];

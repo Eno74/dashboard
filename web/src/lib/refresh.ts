@@ -7,7 +7,7 @@ import type { Dorm } from './model.ts';
 export const REFRESH_TARGETS = [
   'links', 'memo', 'timetable', 'timetableSettings', 'calendar', 'meals', 'todos',
   'stocksMarket', 'stocksEvents', 'crypto', 'economy', 'hackathons', 'contestMarks', 'mail',
-  'stocksWeather', 'stocksGrades',
+  'stocksWeather', 'stocksGrades', 'stocksLink', 'stocksSummary',
 ] as const;
 
 export type RefreshTarget = (typeof REFRESH_TARGETS)[number];
