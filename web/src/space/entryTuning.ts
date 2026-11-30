@@ -18,17 +18,20 @@ export const DASHBOARD_DEPTH = 1.24;
 /** The nebula's depth on the dashboard; below DASHBOARD_DEPTH, so it lags behind the stars (parallax). */
 export const NEBULA_DASHBOARD_DEPTH = 1.1;
 
-/** Bright stars (peak light at least this) that get a streak: higher means fewer streaks. */
+/** Bright stars (peak light at least this) that get a trail: higher means fewer trails. */
 export const STREAK_MIN_LIGHT = 0.55;
-/** Streak length as a share of the star's distance from the vanishing point. */
-export const STREAK_LENGTH = 0.24;
-/** Peak opacity of the streak layer. */
-export const STREAK_OPACITY = 0.5;
-/** Streak line width multiplier (1 = 1.1 / 1.6 / 2.4 CSS px by brightness). */
+/**
+ * Each trail runs from where its star was this long ago to where it is now, so trails grow with the camera's
+ * speed and fade out as it lands.
+ */
+export const STREAK_TRAIL_MS = 200;
+/** Trail opacity at the head (it fades toward the tail). The dimming darkens trails with their stars. */
+export const STREAK_OPACITY = 0.8;
+/** Trail line width multiplier (1 = 1.6 / 2.4 CSS px by brightness). */
 export const STREAK_WIDTH = 0.6;
-/** How long the streaks are on screen, centred on the camera's fastest moment. */
-export const STREAK_MS = 560;
-/** How far the star dots fade while the streaks show (1 = not at all). */
+/** How long the star dots dim, centred on the camera's fastest moment. */
+export const DOTS_DIM_MS = 560;
+/** How far the star dots fade while the trails show (1 = not at all). */
 export const STAR_DOTS_DIM = 0.8;
 
 /** Peak opacity of the galactic core's bloom at landing. */
@@ -62,8 +65,8 @@ export const SEARCH_ARRIVE_MS = 560;
 export const SEARCH_SETTLE_MS = 950;
 /** Share of SEARCH_ARRIVE_MS after which the cards start: the search is nearly in its final place by then. */
 export const CARDS_AT_SEARCH_ARRIVAL = 0.85;
-/** Peak opacity of the return's reversed streaks. */
-export const RETURN_STREAK_OPACITY = 0.3;
+/** Opacity of the return's trails at the head. */
+export const RETURN_STREAK_OPACITY = 0.5;
 
 /** Hands the CSS its values; called once before the first render. */
 export function applyEntryTuning(root: HTMLElement): void {

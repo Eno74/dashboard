@@ -7,7 +7,7 @@
   /* Shown until the sky is drawn, and where WebGL is unavailable. */
   background: #03050b;
   /* The sky is drawn once (space/spaceSky.ts); camera movement only transforms its layer. It only scales, a
-     straight push toward the vanishing point that the radial warp streaks (space/skyWarp.ts) match. Every
+     straight push toward the vanishing point that the star trails (space/skyWarp.ts) follow. Every
      depth is at least 1, so the layers cover the screen around any vanishing point. */
   will-change: transform;
   transform-origin: var(--portal-x, 50%) var(--portal-y, 50%);
@@ -88,6 +88,14 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { t
   opacity: 0;
   will-change: transform, opacity;
   transform-origin: var(--portal-x, 50%) var(--portal-y, 50%);
+}
+/* Star trails: redrawn every frame inside the camera, right above the stars and below the dimming (::before),
+   so they zoom and dim with the stars they come from. */
+.app-space-trail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 /* Light from the galactic core as the camera lands; on the nebula's layer, so it moves with the core. Above
    the nebula's canvas, below the stars and the dimming. */
