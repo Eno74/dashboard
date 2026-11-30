@@ -11,13 +11,34 @@ import { useCached } from '../lib/useCached.ts';
 import { CacheStatus } from './CacheStatus.tsx';
 import { CardState } from './Card.tsx';
 import { FlashPrice, LiveLabel, StockChange } from './StockChange.tsx';
+import { StocksSummaryCard } from './StocksSummaryCard.tsx';
 import type { WidgetProps } from './types.ts';
 
 const WIDGET_INDICES: readonly MarketIndexCode[] = ['KOSPI', 'KOSDAQ', 'SPX', 'COMP'];
 const INTERACTIVE = 'button, a, input, select, textarea, label';
 
+/**
+ * The stocks widget: the stocks service's summary card once the service took over, else this
+ * dashboard's own watchlist. Until the hand-off is known it shows neither, so neither calls the other's API.
+ */
+export function StocksWidget(props: WidgetProps) {
+  const link = useCached(caches.stocksLink);
+
+  useEffect(() => {
+    const stop = trackRefreshTarget('stocksLink', {});
+    void requestRefresh('stocksLink');
+    return stop;
+  }, []);
+
+  const url = link.data?.url ?? null;
+  if (url !== null) return <StocksSummaryCard url={url} headerActionsTarget={props.headerActionsTarget} />;
+  // An unreachable server on the first load keeps this dashboard's own widget and its cached data.
+  if (link.data === null && link.error === null) return <CardState kind="loading">불러오는 중입니다.</CardState>;
+  return <OwnStocksWidget {...props} />;
+}
+
 /** Watchlist and indices; double-click opens the stocks page. */
-export function StocksWidget({ headerActionsTarget }: WidgetProps) {
+function OwnStocksWidget({ headerActionsTarget }: WidgetProps) {
   const watchlist = useCached(caches.stocksWatchlist);
   const quotes = useCached(caches.stocksQuotes);
   const indices = useCached(caches.stocksIndices);

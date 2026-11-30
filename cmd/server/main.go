@@ -17,6 +17,7 @@ import (
 	"dashboard/internal/oauth"
 	"dashboard/internal/ratelimit"
 	"dashboard/internal/stocks"
+	"dashboard/internal/stockslink"
 	"dashboard/internal/store"
 )
 
@@ -29,7 +30,9 @@ type server struct {
 	calendar *calendar.Server // /api/calendar/events
 	mail     *mail.Server     // /api/mail/*
 
+	// stocks is nil once the stocks service took over (stocksLink.Enabled): no collectors, no /api/stocks/*.
 	stocks     *stocks.Server     // /api/stocks/* and the market data collectors
+	stocksLink *stockslink.Server // /api/stocks-link and /api/stocks-summary (DASHBOARD_STOCKS_URL)
 	hackathons *hackathons.Server // /api/hackathons and /api/contest-marks
 }
 
@@ -76,7 +79,11 @@ func (s *server) routes() http.Handler {
 	// Gmail, Microsoft and IMAP inboxes and opened message bodies (read-only), and the remote images of an opened mail
 	s.mail.Register(mux, authed, authLimit)
 	// stocks (DASHBOARD_STOCKS_EMAIL and DASHBOARD_STOCKS_MEMBERS accounts); market data is shared, accounts are per user
-	s.stocks.Register(mux, authed)
+	if s.stocks != nil {
+		s.stocks.Register(mux, authed)
+	}
+	// the separate stocks service: where it lives (any account) and its summary (stocks owner only)
+	s.stocksLink.Register(mux, authed)
 	// public market data (any signed-in account)
 	mux.HandleFunc("GET /api/crypto/tickers", authed(getCryptoTickers))
 	mux.HandleFunc("GET /api/economy/indicators", authed(economy.GetIndicators))
@@ -126,8 +133,13 @@ func main() {
 	s := &server{db: db, webDir: webDir, hackathons: hackathons.New(db)}
 	s.calendar = calendar.New(db, google, tokens)
 	s.auth = auth.New(db, google, tokens, s.calendar.Forget)
-	s.stocks = stocks.New(db)
-	s.stocks.Start(context.Background())
+	s.stocks, s.stocksLink, err = loadStocks(db)
+	if err != nil {
+		log.Fatalf("stocks link config: %v", err)
+	}
+	if s.stocks != nil {
+		s.stocks.Start(context.Background())
+	}
 	s.mail = mail.New(db, google, tokens, s.auth.SessionUser)
 	backupDir := os.Getenv("DASHBOARD_BACKUP_DIR")
 	if backupDir == "" {
@@ -146,4 +158,20 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 	log.Fatal(srv.ListenAndServe())
+}
+
+// loadStocks builds the stocks feature: the hand-off to the stocks service, and the dashboard's own
+// stocks server unless DASHBOARD_STOCKS_URL handed the feature over. With the service in charge the
+// dashboard builds no broker client at all, so it starts no collector or live connection: those
+// would revoke the service's Toss token (same keys, one valid token each) and nothing serves them.
+func loadStocks(db *sql.DB) (*stocks.Server, *stockslink.Server, error) {
+	link, err := stockslink.Load(db)
+	if err != nil {
+		return nil, nil, err
+	}
+	if link.Enabled() {
+		log.Print("stocks: handed off to DASHBOARD_STOCKS_URL; own collectors and /api/stocks are off")
+		return nil, link, nil
+	}
+	return stocks.New(db), link, nil
 }

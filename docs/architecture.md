@@ -155,6 +155,7 @@ flowchart LR
 | `internal/store` | SQLite 열기(`store.Open`), embed한 `schema.sql` 적용과 예전 스키마 이전 |
 | `internal/shared` | 모든 기능이 쓰는 작은 도우미: `WriteJSON`, `InternalError`, `EnvOr`(상위 주소 재정의), `Seoul`, `DateLayout`, `NowMillis` |
 | `internal/stocks` | `/api/stocks/*`(`Register`), 시장 자료 수집기(`Start`), `backtest` 하위 명령(`RunBacktestCommand`). 파일 이름은 옮기기 전(`stock_*.go`, `stocks_*.go`, `market_*.go`) 그대로다 |
+| `internal/stockslink` | 따로 도는 주식 서비스로 넘기는 전환 스위치: 서비스 위치(`GET /api/stocks-link`)와 소유자용 요약 전달(`GET /api/stocks-summary`, `Register`). `Load`가 `DASHBOARD_STOCKS_URL`을 읽고, 켜져 있으면 `main.go`가 `internal/stocks`를 만들지 않는다('주식 서비스 전환') |
 | `internal/economy` | ECOS 주요 통계(`GET /api/economy/indicators`)와 원/달러 종가 추이(`GET /api/economy/usdkrw`) |
 | `internal/hackathons` | 공모전 목록(`GET /api/hackathons`), 계정별 표시(`/api/contest-marks`), 공모전 brief 요청·조회(`/api/contest-briefs*`, `contest_briefs.go`), 러너 상태(`/api/contest-runner`, `runner_status.go`)와 러너 API(`/api/runner/*`, `contest_runner.go`·`runner_status.go`, 계약 `docs/contest-runner-api.md`). 출처 파일(`hackathons_<출처>.go`)과 `testdata/`도 함께 옮겼고 파일 이름은 그대로다 |
 | `internal/testutil` | 기능 패키지 테스트가 같이 쓰는 요청 도우미(`Authed`·`SessionUser` 대역, `OAuth` 테스트 클라이언트, 쿠키 검사). 테스트만 import한다 |
@@ -221,6 +222,8 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | GET | `/api/stocks/sentiment` | 없음 | 200 `MarketSentiment { sources, indicators }`. `sources`는 다섯 출처(`datagokr-options`·`datagokr-index`·`kis`·`fred`·`ecos`)의 상태, `indicators`는 고정 7개(`putCallVolume`·`putCallOpenInterest`·`vkospi`·`atmIv`·`vxn`·`dram`·`flash`) 뒤에 세션 계정이 추적하는 미국 종목 중 Cboe 종목 VIX가 있는 것의 `stockIv`. 항목마다 저장된 점(일별 92일, 월별 450일). 저장된 행만 읽는다 |
 | GET | `/api/stocks/news?symbol=` | `symbol` 생략 가능, 있으면 심볼 형식 | 200 `StockNewsList`. 저장된 한투 뉴스 제목만 읽는다. `symbol`이 없으면 세션 계정 추적 종목 전체의 최신 30건, 있으면 그 종목 최신 20건(추적하지 않으면 `tracked: false`와 빈 목록). 30분보다 오래된 종목이 있으면 백그라운드 수집을 시작한다. 한투 키가 없으면 `configured: false`. 형식 오류 400 |
 | GET | `/api/stocks/disclosures?symbol=` | 심볼 형식 | 200 `StockDisclosureList`. 추적 여부와 관계없이 그 종목의 최근 3년 공시와 지난·앞으로의 실적 발표(국내 DART, 미국 EDGAR). 저장본이 없으면 받아서 답하고, 1시간보다 오래됐으면 저장본으로 답하며 백그라운드로 다시 받는다. DART 키가 없으면 `status: unconfigured`. 저장본 없이 출처가 실패하면 502, 저장본이 있으면 `status: failed`. 형식 오류 400 |
+| GET | `/api/stocks-link` | 세션 쿠키(모든 계정) | 200 `StocksLink { url: string \| null }`. `DASHBOARD_STOCKS_URL`이 있으면 그 origin(끝 `/` 없음), 없으면 `null`. 웹은 `url`이 있으면 주식 위젯을 요약 카드로 바꾸고 `#/stocks…` 주소를 서비스의 같은 화면으로 옮긴다 |
+| GET | `/api/stocks-summary` | 세션 쿠키(`DASHBOARD_STOCKS_EMAIL` 소유자만) | 200 `StocksSummary`: 서버가 주식 서비스의 `GET /api/summary`를 `Authorization: Bearer <DASHBOARD_STOCKS_SUMMARY_TOKEN>`으로 불러 계약의 필드만 넘긴다(관심 종목 최대 20개, 모르는 값은 `null`, 계약 밖 `weather`·`grade`는 `null`, 기호·통화가 없는 행은 뺌). 성공 1분·실패 15초 서버 캐시, 한 번에 한 요청, 시간 초과 5초, 리디렉트를 따르지 않는다. 스위치 꺼짐 404, 소유자가 아닌 계정(구성원 포함) 403(서비스를 부르지 않는다), 토큰 미설정·32자 미만 503, 서비스 실패(401·429·503·5xx·시간 초과·형식 오류) 502. 토큰과 서비스 응답 본문은 응답·로그에 남기지 않고 실패 단계와 상태 코드만 로그에 적는다 |
 | GET | `/api/crypto/tickers?markets=KRW-BTC,KRW-ETH` | 1~20개, `^(KRW\|BTC\|USDT)-[A-Z0-9]{1,15}$`, 중복 없음 | 200 `CryptoTicker[]` 요청 순서대로. 서버가 목록별로 3초(실패 10초) 캐시한다. 형식 오류 400, 업비트에 없는 마켓이 하나라도 있으면 404, 상위 실패 502 |
 | GET | `/api/economy/indicators` | 없음 | 200 `EconomyIndicator[]` ECOS 100대 통계지표 순서대로. 서버가 1시간(실패 2분) 캐시한다. `ECOS_API_KEY` 미설정 503, 상위 실패(잘못된 키·한도 초과 포함) 502 |
 | GET | `/api/economy/usdkrw` | 없음 | 200 `RatePoint[]` ECOS 731Y001(주요국 통화의 대원화환율, 일별) 원/미국달러 매매기준율의 최근 92일, 오래된 것부터. 값이 빈 날은 뺀다. 서버가 1시간(실패 2분) 캐시한다. 주식 홈 '원/달러' 지수 카드의 추이 선. `ECOS_API_KEY` 미설정 503, 상위 실패(잘못된 키·한도 초과·형식 오류 포함) 502 |
@@ -289,8 +292,10 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | `DASHBOARD_TOKEN_KEY` | 필수. `openssl rand -base64 32`로 생성한 32바이트 키의 base64 값. 계정별 refresh token을 AES-256-GCM으로 암호화 |
 | `DASHBOARD_DB` | SQLite 파일 경로. 비어 있으면 작업 디렉터리의 `dashboard.db` |
 | `DASHBOARD_RUNNER_TOKEN` | 선택. 공모전 러너가 `/api/runner/*`에 `Authorization: Bearer`로 보내는 공유 토큰(`openssl rand -base64 32`). 서버 시작 때 한 번 읽고 SHA-256만 메모리에 두며 상수 시간으로 비교한다. 비었거나 32자보다 짧으면 러너 API는 404로 꺼진다(짧으면 변수 이름만 로그). 이 토큰은 러너 경로 세 개에서만 통하고 세션을 대신하지 않는다. 러너는 별도 OS 사용자로 돌며 이 값 말고 `server.env`의 다른 값을 받지 않는다 |
-| `DASHBOARD_STOCKS_EMAIL` | 선택. 주식 기능 소유자 계정 이메일. 앞뒤 공백·대소문자를 무시하며 비우면 모든 주식 API는 403. SEC EDGAR 연락처로도 쓴다 |
+| `DASHBOARD_STOCKS_EMAIL` | 선택. 주식 기능 소유자 계정 이메일. 앞뒤 공백·대소문자를 무시하며 비우면 모든 주식 API는 403이고 주식 수집기(시장 날씨 포함)는 돌지 않는다. SEC EDGAR 연락처로도 쓴다. `DASHBOARD_STOCKS_URL`이 켜진 뒤에는 요약 카드(`/api/stocks-summary`)를 볼 단 하나의 계정이다 |
 | `DASHBOARD_STOCKS_MEMBERS` | 선택. 소유자 외에 주식 기능을 쓸 계정 이메일(쉼표 구분, 대소문자 무시). 시장 자료는 함께 쓰고 관심 종목은 각자 것만 본다 |
+| `DASHBOARD_STOCKS_URL` | 선택. 주식 서비스로 넘기는 전환 스위치, 서비스의 https origin(예: `https://stocks.eno74.party`, 경로·쿼리 없이. 토큰이 가므로 `http`는 루프백 주소에만 허용). 비우면 지금처럼 대시보드가 주식을 직접 맡는다. 넣으면 `internal/stocks`를 만들지 않아 주식 수집기·실시간 연결·`/api/stocks/*`가 모두 꺼지고(404) 증권사 키는 읽지 않는다. 형식이 틀리면 서버가 시작하지 않는다 |
+| `DASHBOARD_STOCKS_SUMMARY_TOKEN` | 선택. 주식 서비스의 `STOCKS_SUMMARY_TOKEN`과 같은 값(`openssl rand -base64 48`). 앞뒤 공백을 빼고 32자 이상이어야 요약 카드가 켜지고, 아니면 `/api/stocks-summary`는 503(변수 이름만 로그). 서버만 읽고 서비스로만 보낸다 |
 | `TOSS_CLIENT_ID`, `TOSS_CLIENT_SECRET` | 선택. 토스증권 Open API 자격 증명. 둘 다 있어야 토스 연동 사용. 시세·차트·국내 지수·종목 목록과 실시간 체결(웹소켓 공개 체결 채널)만 조회한다 |
 | `KIS_APP_KEY`, `KIS_APP_SECRET` | 선택. 한국투자증권 Open API 앱 키·시크릿. 둘 다 있어야 미국 지수(현재 값·일봉), 국내 종목 증권사 컨센서스(투자의견·목표주가·추정실적), 재무 지표(국내·미국 종목 시세, 미국 배당 권리) 사용. 계좌번호는 받지 않으며(시세 API에 필요 없음) 계좌 API는 부르지 않는다. 예전 `KIS_ACCOUNT`·`DASHBOARD_BROKER_KEY`는 읽지 않으므로 `server.env`에서 지워도 된다 |
 | `TOSS_BASE_URL`, `TOSS_WS_URL`, `KIS_BASE_URL` | 테스트용 상위 주소 재정의(HTTPS 또는 루프백 HTTP만, 웹소켓은 같은 주소를 `wss`·`ws`로 연다). 기본값은 `https://openapi.tossinvest.com`, `wss://openapi-ws.tossinvest.com/ws/v1`, `https://openapi.koreainvestment.com:9443` |
@@ -375,6 +380,18 @@ OAuth 앱은 Google 심사 없이 '프로덕션'으로 게시한다. 민감한 �
 
 1. 가족 계정이 Google 로그인으로 계정을 만들 수 있도록 `DASHBOARD_ALLOWED_EMAILS`에 넣고, 주식 기능을 쓸 계정을 `DASHBOARD_STOCKS_MEMBERS`에 쉼표로 넣은 뒤 서비스를 재시작한다. 두 변수가 없으면 새 계정은 만들어지지 않고(이미 있는 계정만 로그인) 주식은 `DASHBOARD_STOCKS_EMAIL` 소유자만 쓴다.
 2. 지금 주식 기능은 분석 전용이다. 증권사 계좌 연결과 직접 입력 보유·매매 기록·내 규칙은 없다(위 '외부 연동' 절). 계좌 연결을 거둬들일 때 `stock_broker_links`는 지우지 않았다(남은 위험 ② 참고).
+
+## 주식 서비스 전환
+
+주식 기능은 따로 도는 서비스(`Eno74/stocks`, `https://stocks.eno74.party`)로 옮겨 간다. `DASHBOARD_STOCKS_URL`이 그 스위치다. 켜면 대시보드는 주식을 직접 다루지 않는다: 수집기·실시간 연결·`/api/stocks/*`가 꺼지고, 주식 위젯은 서비스의 요약 카드가 되며, `#/stocks`, `#/stocks/stock/<종목>`, `#/stocks/schedule`(옛 북마크 포함)은 같은 탭에서 서비스의 `#/`, `#/stock/<종목>`, `#/schedule`로 넘어간다. 요약 카드의 종목을 누르면 그 종목 화면으로 간다. 서비스는 따로 로그인하며 링크로 여는 최상위 이동이라 서비스의 세션 쿠키가 실린다.
+
+요약은 대시보드 **서버**가 받아 넘기고 브라우저는 서비스의 API를 부르지 않는다. 요약 카드는 `DASHBOARD_STOCKS_EMAIL` 계정에만 시세를 보여 주고(구성원·다른 계정은 링크만), 서비스가 답하지 못하면 "주식 요약을 가져오지 못했습니다"와 링크만 남는다.
+
+1. **서비스 쪽 준비.** 서비스에 소유자 계정·증권사 키·`STOCKS_SUMMARY_TOKEN`(`openssl rand -base64 48`)이 들어가 있고 서비스에서 로그인해 관심 종목이 보이는지 본다. 서비스 문서의 순서를 따른다.
+2. **환경변수 넣기.** ser8의 대시보드 `server.env`에 `DASHBOARD_STOCKS_URL=https://stocks.eno74.party`와 `DASHBOARD_STOCKS_SUMMARY_TOKEN=<서비스의 STOCKS_SUMMARY_TOKEN과 같은 값>`을 넣는다. **`DASHBOARD_STOCKS_EMAIL`은 비우지 않는다**: 스위치가 켜진 뒤에는 요약 카드를 볼 계정을 정하는 값으로만 쓰이고, 비우면 요약은 누구에게도 보이지 않는다(링크만 남음). 증권사 키(`TOSS_*`, `KIS_*` 등)는 스위치가 켜지면 읽지 않으므로 남겨 둬도 대시보드가 토큰을 발급하지 않는다. 되돌리기를 위해 확인이 끝날 때까지 그대로 두고, 지우는 것은 대시보드 정리(주식 코드 제거) 때 한다.
+3. **재시작.** `sudo systemctl restart dashboard` 후 `systemctl is-active dashboard`가 `active`이고, `journalctl -u dashboard`에 `stocks: handed off to DASHBOARD_STOCKS_URL`가 한 번 찍히는지 본다. 토큰이 빠졌거나 짧으면 `DASHBOARD_STOCKS_SUMMARY_TOKEN is unset or shorter…`가 찍힌다.
+4. **확인.** 소유자 계정으로 대시보드를 열어 주식 위젯 자리에 요약 카드(시장 날씨, 종목·가격·등락률·등급, 출처와 기준 시각)가 보이고 종목·등락률이 서비스 화면과 같은지, 종목을 누르면 서비스의 그 종목 화면으로 가는지 본다. 옛 주소 `https://dash.eno74.party/#/stocks/stock/<종목>`이 서비스의 같은 종목으로 넘어가는지, 다른 계정에는 시세 없이 링크만 보이는지, 대시보드의 `/api/stocks/watchlist`가 404인지 본다. 한 번 연 탭은 다음 요약 갱신(1분 안팎) 때 바뀌고, 이미 열려 있던 `#/stocks` 탭은 다시 열 때 넘어간다.
+5. **되돌리기.** `server.env`에서 `DASHBOARD_STOCKS_URL`을 지우고(또는 비우고) 재시작하면 그 전과 똑같이 대시보드가 주식을 직접 맡는다. 다만 서비스가 같은 토스 키로 계속 돌면 두 쪽이 서로의 토스 토큰을 폐기하므로, 되돌릴 때는 서비스의 토스 키를 먼저 빼거나 서비스를 멈춘다.
 
 ## Gmail·Microsoft 메일 설정
 

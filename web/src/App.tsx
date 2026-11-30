@@ -7,6 +7,7 @@ import { useSpaceSky } from './space/useSpaceSky.ts';
 import { MailPage } from './mail/MailPage.tsx';
 import { StartScreen } from './start/StartScreen.tsx';
 import { StocksPage } from './stocks/StocksPage.tsx';
+import { useStocksHandoff } from './stockslink/useStocksHandoff.ts';
 
 const TITLES = {
   start: '시작화면',
@@ -17,10 +18,15 @@ const TITLES = {
   layout: '배치 미리보기',
 } as const;
 
+/** This dashboard's own stocks page, unless the stocks service took over and the address moves there. */
+function StocksView() {
+  return useStocksHandoff() ? null : <StocksPage />;
+}
+
 function view(route: Route) {
   switch (route) {
     case 'dashboard': return <Dashboard />;
-    case 'stocks': return <StocksPage />;
+    case 'stocks': return <StocksView />;
     case 'hackathons': return <HackathonsPage />;
     case 'mail': return <MailPage />;
     case 'layout': return <LayoutPage />;

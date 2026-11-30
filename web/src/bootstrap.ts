@@ -26,7 +26,9 @@ import {
   refreshServer,
   refreshStocksEvents,
   refreshStocksGrades,
+  refreshStocksLink,
   refreshStocksMarket,
+  refreshStocksSummary,
   refreshStocksWeather,
   refreshTimetableFor,
   refreshTimetableSettings,
@@ -67,6 +69,8 @@ export function startApp(): () => void {
     stocksEvents: () => canRefresh() ? refreshStocksEvents() : Promise.resolve(false),
     stocksWeather: () => canRefresh() ? refreshStocksWeather() : Promise.resolve(false),
     stocksGrades: () => canRefresh() ? refreshStocksGrades() : Promise.resolve(false),
+    stocksLink: () => canRefresh() ? refreshStocksLink() : Promise.resolve(false),
+    stocksSummary: () => canRefresh() ? refreshStocksSummary() : Promise.resolve(false),
     crypto: () => canRefresh() ? refreshCrypto() : Promise.resolve(false),
     economy: () => canRefresh() ? refreshEconomy() : Promise.resolve(false),
     hackathons: () => canRefresh() ? refreshHackathons() : Promise.resolve(false),
@@ -77,6 +81,7 @@ export function startApp(): () => void {
   let serverAt = 0;
   let weatherAt = 0;
   let stocksMarketAt = 0;
+  let stocksSummaryAt = 0;
   let mailAt = 0;
   let checkedAt = Date.now();
   let refreshedFor: string | null = null;
@@ -108,6 +113,11 @@ export function startApp(): () => void {
     if (canRefresh() && isRefreshTargetActive('stocksMarket') && now - stocksMarketAt >= STOCKS_MARKET_PERIOD_MS) {
       stocksMarketAt = now;
       void refreshStocksMarket();
+    }
+    // The server caches the summary for a minute, so the card asks as often as the own quotes did.
+    if (canRefresh() && isRefreshTargetActive('stocksSummary') && now - stocksSummaryAt >= STOCKS_MARKET_PERIOD_MS) {
+      stocksSummaryAt = now;
+      void refreshStocksSummary();
     }
     if (canRefresh() && isRefreshTargetActive('mail') && now - mailAt >= MAIL_PERIOD_MS) {
       mailAt = now;

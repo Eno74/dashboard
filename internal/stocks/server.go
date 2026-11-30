@@ -91,7 +91,8 @@ func (s *Server) Start(ctx context.Context) {
 	if s.sentiment != nil {
 		go s.sentiment.run(ctx)
 	}
-	if s.weather.configured() {
+	// Only the stocks routes serve the weather, so it is not collected while they answer 403.
+	if s.stocks != nil && s.weather.configured() {
 		go s.weather.run(ctx)
 	}
 }
