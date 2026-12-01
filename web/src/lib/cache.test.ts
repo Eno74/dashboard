@@ -528,31 +528,22 @@ describe('contest marks cache', () => {
   });
 });
 
-describe('stocks indices cache', () => {
+describe('retired stocks caches', () => {
   beforeEach(() => vi.stubGlobal('localStorage', memoryStorage()));
   afterEach(() => vi.unstubAllGlobals());
 
-  const kospi = { code: 'KOSPI', name: '코스피', value: 2600, change: 10, changeRate: 0.4, at: null, error: null };
-
-  it('keeps stored indices with sparkline history and drops the shape from before it', () => {
-    const data = [{ ...kospi, history: [{ date: '2026-11-19', close: 2590 }, { date: '2026-11-20', close: 2600 }] }];
-    localStorage.setItem(caches.stocksIndices.key, JSON.stringify({ data, fetchedAt: 1, error: null }));
-    expect(caches.stocksIndices.get()).toEqual({ data, fetchedAt: 1, error: null });
-
-    localStorage.setItem(caches.stocksIndices.key, JSON.stringify({ data: [kospi], fetchedAt: 2, error: null }));
-    expect(caches.stocksIndices.get()).toEqual({ data: null, fetchedAt: null, error: null });
-  });
-});
-
-describe('withdrawn stocks caches', () => {
-  beforeEach(() => vi.stubGlobal('localStorage', memoryStorage()));
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('still clears holdings, trades, accounts and rules stored before they were withdrawn', () => {
-    const keys = ['stocksPortfolio', 'stocksTrades', 'stocksAccounts', 'stocksRules'].map((name) => `dashboard:cache:${name}`);
+  it('still clears the stocks pages\' and withdrawn features\' data stored before they left', () => {
+    const names = ['stocksWatchlist', 'stocksQuotes', 'stocksIndices', 'stocksEvents', 'stocksWeather', 'stocksGrades',
+      'stocksPortfolio', 'stocksTrades', 'stocksAccounts', 'stocksRules'];
+    const keys = names.map((name) => `dashboard:cache:${name}`);
     for (const key of keys) localStorage.setItem(key, JSON.stringify({ data: [], fetchedAt: 1, error: null }));
     clearAccountCaches();
-    expect(keys.map((key) => localStorage.getItem(key))).toEqual([null, null, null, null]);
+    expect(keys.map((key) => localStorage.getItem(key))).toEqual(names.map(() => null));
+  });
+
+  it('drops a stored stocks link without a URL', () => {
+    localStorage.setItem(caches.stocksLink.key, JSON.stringify({ data: { url: null }, fetchedAt: 1, error: null }));
+    expect(caches.stocksLink.get()).toEqual({ data: null, fetchedAt: null, error: null });
   });
 });
 

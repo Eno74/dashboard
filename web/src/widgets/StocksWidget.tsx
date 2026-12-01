@@ -1,144 +1,108 @@
-import { type MouseEvent, useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { caches } from '../lib/cache.ts';
-import type { MarketIndexCode } from '../stocks/model.ts';
-import { diveIntoWidget } from '../space/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
-import { STOCKS_HASH } from '../lib/route.ts';
-import { formatIndex, formatPrice, formatRate } from '../stocks/stocks.ts';
-import { liveLabelOf, useLive, useLiveSymbols, withLiveTick } from '../stocks/live.ts';
+import { formatPrice, toneOf } from '../lib/markets.ts';
+import { stocksServicePage } from '../lib/route.ts';
+import { SUMMARY_NOT_OWNER } from '../stockslink/api.ts';
+import type { SummaryWeather } from '../stockslink/model.ts';
 import { useCached } from '../lib/useCached.ts';
-import { CacheStatus } from './CacheStatus.tsx';
+import { CacheStatus, formatTime } from './CacheStatus.tsx';
 import { CardState } from './Card.tsx';
-import { FlashPrice, LiveLabel, StockChange } from './StockChange.tsx';
-import { StocksSummaryCard } from './StocksSummaryCard.tsx';
+import { StockChange } from './StockChange.tsx';
 import type { WidgetProps } from './types.ts';
 
-const WIDGET_INDICES: readonly MarketIndexCode[] = ['KOSPI', 'KOSDAQ', 'SPX', 'COMP'];
-const INTERACTIVE = 'button, a, input, select, textarea, label';
+const WEATHER: Readonly<Record<SummaryWeather, { label: string; icon: string }>> = {
+  clear: { label: '맑음', icon: '☀️' },
+  partly: { label: '구름 조금', icon: '⛅' },
+  rain: { label: '비', icon: '🌧️' },
+};
+
+/** +2, 0, −1 as the stocks pages write the five-step grade. */
+function gradeText(grade: number): string {
+  return grade > 0 ? `+${grade}` : grade < 0 ? `−${-grade}` : '0';
+}
 
 /**
- * The stocks widget: the stocks service's summary card once the service took over, else this
- * dashboard's own watchlist. Until the hand-off is known it shows neither, so neither calls the other's API.
+ * The stocks widget: the owner's watchlist summary that this page's server fetched from the stocks
+ * service, and links into the service in the same tab. The links stay when the summary cannot be
+ * shown (another account, the service down).
  */
-export function StocksWidget(props: WidgetProps) {
+export function StocksWidget({ headerActionsTarget }: WidgetProps) {
   const link = useCached(caches.stocksLink);
 
   useEffect(() => {
-    const stop = trackRefreshTarget('stocksLink', {});
+    const stops = [trackRefreshTarget('stocksLink', {}), trackRefreshTarget('stocksSummary', {})];
     void requestRefresh('stocksLink');
-    return stop;
+    void requestRefresh('stocksSummary');
+    return () => {
+      for (const stop of stops) stop();
+    };
   }, []);
 
   const url = link.data?.url ?? null;
-  if (url !== null) return <StocksSummaryCard url={url} headerActionsTarget={props.headerActionsTarget} />;
-  // An unreachable server on the first load keeps this dashboard's own widget and its cached data.
-  if (link.data === null && link.error === null) return <CardState kind="loading">불러오는 중입니다.</CardState>;
-  return <OwnStocksWidget {...props} />;
+  if (url !== null) return <StocksSummary url={url} headerActionsTarget={headerActionsTarget} />;
+  if (link.error !== null) return <CardState kind="error">{link.error.message}</CardState>;
+  return <CardState kind="loading">불러오는 중입니다.</CardState>;
 }
 
-/** Watchlist and indices; double-click opens the stocks page. */
-function OwnStocksWidget({ headerActionsTarget }: WidgetProps) {
-  const watchlist = useCached(caches.stocksWatchlist);
-  const quotes = useCached(caches.stocksQuotes);
-  const indices = useCached(caches.stocksIndices);
-
-  useEffect(() => {
-    const stop = trackRefreshTarget('stocksMarket', {});
-    void requestRefresh('stocksMarket');
-    return stop;
-  }, []);
-
-  const diving = useRef<AbortController | null>(null);
-  useEffect(() => () => diving.current?.abort(), []);
-
-  function open(event: MouseEvent<HTMLElement>, fromButton = false) {
-    if (!fromButton && event.target instanceof Element && event.target.closest(INTERACTIVE)) return;
-    const frame = event.currentTarget.closest<HTMLElement>('.widget-frame');
-    if (!frame || diving.current) return;
-    const controller = new AbortController();
-    diving.current = controller;
-    void diveIntoWidget(frame, STOCKS_HASH, controller.signal).finally(() => {
-      if (diving.current === controller) diving.current = null;
-    });
-  }
-
-  const openButton = (
-    <button
-      type="button"
-      className="stocks-widget-open"
-      aria-label="주식 화면 열기"
-      title="주식 화면 열기 (위젯 더블클릭)"
-      onClick={(event) => open(event, true)}
-    >
+function StocksSummary({ url, headerActionsTarget }: { url: string; headerActionsTarget?: HTMLElement | null }) {
+  const summary = useCached(caches.stocksSummary);
+  const home = stocksServicePage(url);
+  const openLink = (
+    <a className="stocks-widget-open" href={home} title="주식 서비스 열기">
+      <span className="sr-only">주식 서비스 열기</span>
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
         <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
       </svg>
-    </button>
+    </a>
   );
-
-  const quoteOf = new Map((quotes.data ?? []).map((q) => [q.symbol, q]));
-  const symbols = watchlist.data;
-  useLiveSymbols(symbols ?? []);
-  const live = useLive();
-  const now = Date.now();
+  const notOwner = summary.error?.message === SUMMARY_NOT_OWNER;
+  // A refused account shows no figures, not even ones cached before the refusal.
+  const data = notOwner ? null : summary.data;
+  const weather = data?.weather ? WEATHER[data.weather] : null;
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: double-click is a mouse shortcut for the header open button
-    <div className="stocks-widget" onDoubleClick={(event) => open(event)}>
-      {headerActionsTarget ? createPortal(openButton, headerActionsTarget) : openButton}
-      {indices.data !== null && (
-        <ul className="stocks-widget-indices">
-          {WIDGET_INDICES.map((code) => {
-            const index = indices.data?.find((i) => i.code === code);
-            if (index === undefined) return null;
-            const ok = index.error === null && index.value !== null;
-            return (
-              <li key={code} className="stocks-widget-index">
-                <span className="stocks-widget-index-name">{index.name}</span>
-                {ok && index.value !== null ? (
-                  <>
-                    <span>{formatIndex(index.value)}</span>
-                    <StockChange change={index.change} rate={index.changeRate} />
-                  </>
-                ) : (
-                  <span className="stock-flat">—</span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+    <div className="stocks-widget">
+      {headerActionsTarget ? createPortal(openLink, headerActionsTarget) : openLink}
+      {weather !== null && (
+        <p className="stocks-widget-weather">
+          시장 날씨 <span aria-hidden="true">{weather.icon}</span> {weather.label}
+        </p>
       )}
-      {watchlist.error !== null && quotes.data === null && <CacheStatus cached={watchlist} label="관심 종목" />}
-      <CacheStatus cached={quotes} label="주식 시세" />
-      {symbols === null && quotes.data === null && quotes.error === null && watchlist.error === null && (
-        <CardState kind="empty">아직 자료를 가져오지 않았습니다.</CardState>
+      {notOwner && <CardState kind="empty">{SUMMARY_NOT_OWNER}</CardState>}
+      {!notOwner && data === null && summary.error !== null && <CardState kind="error">{summary.error.message}</CardState>}
+      {data !== null && <CacheStatus cached={summary} label="요약 자료" />}
+      {data === null && summary.error === null && <CardState kind="loading">요약을 불러오는 중입니다.</CardState>}
+      {data !== null && data.items.length === 0 && (
+        <CardState kind="empty">관심 종목이 없습니다. 주식 서비스에서 추가하세요.</CardState>
       )}
-      {symbols !== null && symbols.length === 0 && (
-        <CardState kind="empty">관심 종목이 없습니다. 위젯을 더블클릭해 주식 화면에서 추가하세요.</CardState>
-      )}
-      {symbols !== null && symbols.length > 0 && (
+      {data !== null && data.items.length > 0 && (
         <ul className="stocks-widget-list">
-          {symbols.map((symbol) => {
-            const cached = quoteOf.get(symbol);
-            const quote = cached && withLiveTick(cached, live.ticks.get(symbol));
-            // Only a late feed is labeled here; the stocks page shows every mode.
-            const delayed = live.status?.symbols[symbol] === 'delayed';
-            return (
-              <li key={symbol} className="stocks-widget-row">
-                <span className="stocks-widget-name" title={quote?.name ?? symbol}>
-                  {quote?.name ?? symbol} {delayed && <LiveLabel label={liveLabelOf(live, symbol, now)} />}
+          {data.items.map((item) => (
+            <li key={item.symbol}>
+              <a className="stocks-widget-link" href={stocksServicePage(url, item.symbol)}>
+                <span className="stocks-widget-name" title={item.name || item.symbol}>{item.name || item.symbol}</span>
+                <span className="stocks-widget-price">{item.price === null ? '—' : formatPrice(item.price, item.currency)}</span>
+                <span className="stocks-widget-rate"><StockChange change={null} rate={item.changeRate} /></span>
+                <span
+                  className={`stocks-widget-grade stock-${toneOf(item.grade)}`}
+                  title={item.grade === null ? '등급 없음' : `등급 ${gradeText(item.grade)} (−2…+2)`}
+                >
+                  {item.grade === null ? '—' : gradeText(item.grade)}
                 </span>
-                <span className="stocks-widget-price">
-                  <FlashPrice value={quote?.price ?? null}>{quote ? formatPrice(quote.price, quote.currency) : '—'}</FlashPrice>
-                </span>
-                <span className="stocks-widget-rate">
-                  {quote ? <StockChange change={quote.change} rate={quote.changeRate} /> : <span className="stock-flat">{formatRate(null)}</span>}
-                </span>
-              </li>
-            );
-          })}
+              </a>
+            </li>
+          ))}
         </ul>
+      )}
+      {data !== null && (
+        <p className="stocks-widget-source">
+          출처 {new URL(url).host}{data.asOf !== null && ` · ${formatTime(Date.parse(data.asOf))} 기준`}
+        </p>
+      )}
+      {data === null && summary.error !== null && (
+        <a className="pill pill-quiet stocks-widget-service" href={home}>주식 서비스 열기</a>
       )}
     </div>
   );

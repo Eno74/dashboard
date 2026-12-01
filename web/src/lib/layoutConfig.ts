@@ -2,7 +2,7 @@
 // Moving, resizing, removing a card or adding a planned placeholder is an edit
 // to this file only. README '배치와 위젯 자리' explains each step, and #/layout
 // previews every page from this file.
-import { DASHBOARD_HASH, HACKATHONS_HASH, hackathonsHash, MAIL_HASH, STOCKS_HASH, stocksHash } from './route.ts';
+import { DASHBOARD_HASH, HACKATHONS_HASH, hackathonsHash, MAIL_HASH } from './route.ts';
 
 /** A feature that is not built yet: a dashed card with its name, a short note and its issue. */
 export interface PlannedSlot {
@@ -68,9 +68,6 @@ export interface BoardPage {
  * (TypeScript checks it); the layouts below decide where they go.
  */
 export const PAGE_CARDS = {
-  stocksHome: ['weather', 'indices', 'ranking', 'returns', 'backtest', 'economy', 'upcoming', 'news', 'sentiment'],
-  stocksDetail: ['weather', 'quote', 'chart', 'disclosures', 'flow', 'reports', 'grade', 'range', 'events', 'news'],
-  stocksSchedule: ['schedule'],
   hackathons: ['filters', 'status', 'contests'],
   hackathonsRunner: ['status', 'runs'],
   hackathonsBriefs: ['summary', 'briefs'],
@@ -109,62 +106,6 @@ export const DASHBOARD_LAYOUT: BoardPage = {
 
 /** Pages built from cards on the 12-column page grid, in the order #/layout shows them. */
 export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = {
-  stocksHome: {
-    title: '주식 · 홈',
-    hash: STOCKS_HASH,
-    columns: [
-      { span: 12, slots: ['weather', 'indices'] },
-      {
-        span: 9,
-        slots: [
-          'ranking',
-          'returns',
-          'backtest',
-        ],
-      },
-      {
-        span: 3,
-        slots: [
-          'economy',
-          'upcoming',
-          'news',
-          'sentiment',
-        ],
-      },
-    ],
-  },
-  stocksDetail: {
-    title: '주식 · 종목',
-    hash: stocksHash('stock'),
-    columns: [
-      { span: 12, slots: [{ card: 'weather', order: 2 }] },
-      {
-        span: 9,
-        slots: [
-          { card: 'quote', order: 1 },
-          { card: 'chart', order: 3 },
-          // Under the chart it marks; last on one column, after the news.
-          { card: 'disclosures', order: 10 },
-          {
-            row: [
-              { card: 'flow', order: 6 },
-              { card: 'reports', order: 7 },
-            ],
-          },
-          { card: 'news', order: 9 },
-        ],
-      },
-      {
-        span: 3,
-        slots: [
-          { card: 'grade', order: 4 },
-          { card: 'range', order: 5 },
-          { card: 'events', order: 8 },
-        ],
-      },
-    ],
-  },
-  stocksSchedule: { title: '주식 · 일정', hash: stocksHash('schedule'), columns: [{ span: 12, slots: ['schedule'] }] },
   hackathons: {
     title: '공모전 · 신청',
     hash: HACKATHONS_HASH,

@@ -3,7 +3,6 @@ module dashboard
 go 1.27.3
 
 require (
-	github.com/coder/websocket v1.8.15
 	github.com/emersion/go-imap/v2 v2.0.0-beta.9
 	github.com/emersion/go-message v0.18.2
 	modernc.org/sqlite v1.62.0

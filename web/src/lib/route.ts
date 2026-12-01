@@ -2,18 +2,19 @@ import { useSyncExternalStore } from 'react';
 
 // One HTML page, six views. The hash picks the view, so the server needs no
 // route table and the browser's back button returns to the previous view. A view
-// may have sub-pages under its hash ('#/stocks/schedule'); those stay on the view.
+// may have sub-pages under its hash ('#/hackathons/runner'); those stay on the view.
 export type Route = 'start' | 'dashboard' | 'stocks' | 'hackathons' | 'mail' | 'layout';
 
 export const DASHBOARD_HASH = '#/dashboard';
 export const START_HASH = '#/';
-export const STOCKS_HASH = '#/stocks';
+/** Old address of the stocks pages, kept so bookmarks move to the stocks service. */
+const STOCKS_HASH = '#/stocks';
 export const HACKATHONS_HASH = '#/hackathons';
 export const MAIL_HASH = '#/mail';
 /** Preview of every page's layout from lib/layoutConfig.ts. */
 export const LAYOUT_HASH = '#/layout';
 
-/** Hash of the view a hash belongs to: '#/stocks/schedule' → '#/stocks'. */
+/** Hash of the view a hash belongs to: '#/hackathons/runner' → '#/hackathons'. */
 export function pageHash(hash: string): string {
   const sub = hash.indexOf('/', 2);
   return sub === -1 ? hash : hash.slice(0, sub);
@@ -95,42 +96,26 @@ export function pushHash(hash: string): void {
   if (location.hash !== hash) location.hash = hash;
 }
 
-export type StocksTab = 'home' | 'stock' | 'schedule';
-
-/** A stocks sub-page; `symbol` is the stock tab's symbol, null for its default. */
-export type StocksView = { tab: StocksTab; symbol: string | null };
-
-const STOCKS_TABS: readonly StocksTab[] = ['stock', 'schedule'];
-
-/**
- * '#/stocks' is home, '#/stocks/schedule' a tab, '#/stocks/stock/005930' one symbol.
- * Anything else under '#/stocks' falls back to home.
- */
-export function stocksViewOf(hash: string): StocksView {
-  const [tab, symbol] = hash.slice(STOCKS_HASH.length + 1).split('/');
-  if (pageHash(hash) !== STOCKS_HASH || !STOCKS_TABS.includes(tab as StocksTab)) return { tab: 'home', symbol: null };
-  if (tab !== 'stock' || !symbol) return { tab: tab as StocksTab, symbol: null };
-  try {
-    return { tab, symbol: decodeURIComponent(symbol) };
-  } catch {
-    return { tab, symbol: null };
-  }
-}
-
-export function stocksHash(tab: StocksTab, symbol: string | null = null): string {
-  if (tab === 'home') return STOCKS_HASH;
-  if (tab === 'stock' && symbol) return `${STOCKS_HASH}/stock/${encodeURIComponent(symbol)}`;
-  return `${STOCKS_HASH}/${tab}`;
+/** The stocks service's home ('#/') or one symbol's page ('#/stock/<symbol>'). */
+export function stocksServicePage(origin: string, symbol: string | null = null): string {
+  return symbol === null ? `${origin}/#/` : `${origin}/#/stock/${encodeURIComponent(symbol)}`;
 }
 
 /**
- * The stocks service's page for a dashboard stocks hash, on the service's own hashes ('#/',
- * '#/stock/<symbol>', '#/schedule'): '#/stocks/stock/005930' → `${origin}/#/stock/005930`.
+ * The stocks service's page for a dashboard stocks address, old bookmarks included ('#/stocks',
+ * '#/stocks/stock/<symbol>', '#/stocks/schedule'), on the service's own hashes: '#/stocks/stock/005930'
+ * → `${origin}/#/stock/005930`. Anything else under '#/stocks' is the service's home.
  */
 export function stocksServiceHref(origin: string, hash: string): string {
-  const { tab, symbol } = stocksViewOf(hash);
-  if (tab === 'home') return `${origin}/#/`;
-  if (tab === 'stock' && symbol !== null) return `${origin}/#/stock/${encodeURIComponent(symbol)}`;
+  const [tab, symbol] = hash.slice(STOCKS_HASH.length + 1).split('/');
+  if (pageHash(hash) !== STOCKS_HASH || (tab !== 'stock' && tab !== 'schedule')) return stocksServicePage(origin);
+  if (tab === 'stock' && symbol) {
+    try {
+      return stocksServicePage(origin, decodeURIComponent(symbol));
+    } catch {
+      // a malformed symbol opens the stock tab's default
+    }
+  }
   return `${origin}/#/${tab}`;
 }
 

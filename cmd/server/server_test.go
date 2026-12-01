@@ -15,6 +15,7 @@ import (
 	"dashboard/internal/mail"
 	"dashboard/internal/oauth"
 	"dashboard/internal/shared"
+	"dashboard/internal/stockslink"
 	"dashboard/internal/store"
 	"dashboard/internal/testutil"
 )
@@ -28,7 +29,7 @@ func newTestServer(t *testing.T, path string) (*server, http.Handler) {
 	t.Cleanup(func() { _ = db.Close() })
 	google, tokens := testutil.OAuth(t)
 	s := &server{db: db, hackathons: hackathons.New(db)}
-	if s.stocks, s.stocksLink, err = loadStocks(db); err != nil {
+	if s.stocksLink, err = stockslink.Load(db); err != nil {
 		t.Fatal(err)
 	}
 	s.calendar = calendar.New(db, google, tokens)
@@ -37,19 +38,9 @@ func newTestServer(t *testing.T, path string) (*server, http.Handler) {
 	return s, withSession(s.routes(), signInForTest(t, s, "sub-a", "a@example.com"))
 }
 
-// The stocks routes sit behind the session check, then the stocks account check.
-func TestStocksRoutesNeedSessionAndAccount(t *testing.T) {
-	t.Setenv("DASHBOARD_STOCKS_EMAIL", "owner@example.com")
-	s, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	testutil.Expect(t, testutil.Do(s.routes(), http.MethodGet, "/api/stocks/watchlist", ""), http.StatusUnauthorized)
-	testutil.Expect(t, testutil.Do(h, http.MethodGet, "/api/stocks/watchlist", ""), http.StatusForbidden)
-	owner := withSession(s.routes(), signInForTest(t, s, "sub-o", "owner@example.com"))
-	testutil.Expect(t, testutil.Do(owner, http.MethodGet, "/api/stocks/watchlist", ""), http.StatusOK)
-}
-
-// With DASHBOARD_STOCKS_URL set the dashboard's own stocks are not built: the owner's old stocks
-// routes are gone, the page learns the service's origin and the owner gets the service's summary.
-func TestStocksHandOffReplacesOwnStocks(t *testing.T) {
+// Stocks live in the separate service: the old stocks routes are gone, the page learns the service's
+// origin and only the stocks owner gets the service's summary.
+func TestStocksLiveInTheService(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"asOf":"2026-11-27T06:30:00Z","weather":"clear","items":[]}`))
 	}))
@@ -58,9 +49,6 @@ func TestStocksHandOffReplacesOwnStocks(t *testing.T) {
 	t.Setenv("DASHBOARD_STOCKS_URL", upstream.URL)
 	t.Setenv("DASHBOARD_STOCKS_SUMMARY_TOKEN", "test-summary-token-0123456789abcdef")
 	s, other := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	if s.stocks != nil {
-		t.Fatal("own stocks server built with the hand-off on")
-	}
 	owner := withSession(s.routes(), signInForTest(t, s, "sub-o", "owner@example.com"))
 	testutil.Expect(t, testutil.Do(owner, http.MethodGet, "/api/stocks/watchlist", ""), http.StatusNotFound)
 	if got := testutil.Body(t, other, http.MethodGet, "/api/stocks-link", "", http.StatusOK); got != `{"url":"`+upstream.URL+`"}` {

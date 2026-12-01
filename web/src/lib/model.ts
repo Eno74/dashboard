@@ -1,5 +1,5 @@
 // Data model shared by the dashboard screens. Spec: docs/data-model.md.
-// The stocks, contests and mail features keep their own types in their folder's model.ts.
+// The stocks link, contests and mail features keep their own types in their folder's model.ts.
 // Timestamps are RFC 3339 strings unless noted.
 
 import type { HackathonFilter } from '../hackathons/model.ts';
@@ -199,10 +199,4 @@ export interface EconomyIndicator {
   unit: string;
   /** ECOS period as given: YYYY, YYYYQn, YYYYMM or YYYYMMDD. */
   period: string;
-}
-
-/** One daily won-dollar closing rate from ECOS (GET /api/economy/usdkrw). `date` is YYYY-MM-DD. */
-export interface RatePoint {
-  date: string;
-  value: number;
 }

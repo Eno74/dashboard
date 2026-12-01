@@ -89,15 +89,12 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
-func TestHandOffOff(t *testing.T) {
+// Without DASHBOARD_STOCKS_URL the page is sent to the stocks service's own address.
+func TestDefaultURL(t *testing.T) {
 	f := newFixture(t, map[string]string{urlEnv: "", tokenEnv: testToken, ownerEnv: "owner@example.com"})
-	if f.s.Enabled() {
-		t.Fatal("enabled without DASHBOARD_STOCKS_URL")
-	}
-	if got := testutil.Body(t, f.owner, "GET", "/api/stocks-link", "", http.StatusOK); got != `{"url":null}` {
+	if got := testutil.Body(t, f.owner, "GET", "/api/stocks-link", "", http.StatusOK); got != `{"url":"`+defaultURL+`"}` {
 		t.Fatalf("link = %s", got)
 	}
-	testutil.Expect(t, testutil.Do(f.owner, "GET", "/api/stocks-summary", ""), http.StatusNotFound)
 }
 
 func TestLoadAcceptsOnlyAnOrigin(t *testing.T) {

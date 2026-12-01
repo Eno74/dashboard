@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { hackathonsHash, hackathonsTabOf, routeOf, stocksHash, stocksServiceHref, stocksViewOf } from './route.ts';
+import { hackathonsHash, hackathonsTabOf, routeOf, stocksServiceHref, stocksServicePage } from './route.ts';
 
 type Store = { subscribe: (listener: () => void) => () => void; snapshot: () => string };
 let store: Store | null = null;
@@ -19,7 +19,7 @@ afterEach(() => {
 
 async function stage() {
   const events = new EventTarget();
-  vi.stubGlobal('location', { hash: '#/stocks' });
+  vi.stubGlobal('location', { hash: '#/mail' });
   vi.stubGlobal('history', { scrollRestoration: 'auto' });
   vi.stubGlobal('addEventListener', events.addEventListener.bind(events));
   // Fresh module per test: the shown hash is module state.
@@ -48,7 +48,7 @@ async function stage() {
 it('keeps the page on screen until its exit to the dashboard settles', async () => {
   const route = await stage();
   route.go('#/dashboard');
-  expect(route.shown()).toBe('stocks');
+  expect(route.shown()).toBe('mail');
   await route.finish();
   expect(route.shown()).toBe('dashboard');
 });
@@ -56,22 +56,13 @@ it('keeps the page on screen until its exit to the dashboard settles', async () 
 it('stays on the page when the browser goes forward again during the exit', async () => {
   const route = await stage();
   route.go('#/dashboard');
-  route.go('#/stocks');
+  route.go('#/mail');
   await route.finish();
-  expect(route.shown()).toBe('stocks');
+  expect(route.shown()).toBe('mail');
 });
 
-it('keeps the stocks sub-pages on the stocks view and reads each one back', () => {
-  for (const [tab, symbol] of [['home', null], ['stock', null], ['stock', 'BRK.B'], ['schedule', null]] as const) {
-    const hash = stocksHash(tab, symbol);
-    expect(routeOf(hash)).toBe('stocks');
-    expect(stocksViewOf(hash)).toEqual({ tab, symbol });
-  }
-  expect(stocksHash('home')).toBe('#/stocks');
-  expect(stocksViewOf('#/stocks/unknown')).toEqual({ tab: 'home', symbol: null });
-  // The withdrawn holdings and trades tabs open home.
-  expect(stocksViewOf('#/stocks/holdings')).toEqual({ tab: 'home', symbol: null });
-  expect(stocksViewOf('#/stocks/trades')).toEqual({ tab: 'home', symbol: null });
+it('keeps the old stocks addresses on the stocks view', () => {
+  for (const hash of ['#/stocks', '#/stocks/stock', '#/stocks/stock/BRK.B', '#/stocks/schedule']) expect(routeOf(hash)).toBe('stocks');
   expect(routeOf('#/stocksx')).toBe('start');
 });
 
@@ -81,7 +72,7 @@ it('maps every dashboard stocks address, old bookmarks included, to the same sto
     ['#/stocks', '#/'],
     ['#/stocks/stock/005930', '#/stock/005930'],
     ['#/stocks/stock/BRK.B', '#/stock/BRK.B'],
-    [stocksHash('stock', 'A/B'), '#/stock/A%2FB'],
+    ['#/stocks/stock/A%2FB', '#/stock/A%2FB'],
     ['#/stocks/stock', '#/stock'],
     ['#/stocks/schedule', '#/schedule'],
     ['#/stocks/holdings', '#/'],
@@ -89,6 +80,7 @@ it('maps every dashboard stocks address, old bookmarks included, to the same sto
   ] as const) {
     expect(stocksServiceHref(origin, hash)).toBe(`${origin}/${href}`);
   }
+  expect(stocksServicePage(origin, 'A/B')).toBe(`${origin}/#/stock/A%2FB`);
 });
 
 it('keeps the contest tabs on the contests view and reads each one back', () => {

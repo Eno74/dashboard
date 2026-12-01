@@ -14,7 +14,6 @@ import {
   refreshMeals,
   refreshMemo,
   refreshServer,
-  refreshStocksMarket,
   refreshStocksWidget,
   refreshTimetable,
   refreshTimetableSettings,
@@ -248,59 +247,21 @@ describe('refreshCalendar', () => {
   });
 });
 
-describe('refreshStocksMarket', () => {
-  it('requests quotes for the watchlist symbols', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/stocks/watchlist') return Response.json(['005930']);
-      return Response.json([]);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    await refreshStocksMarket();
-
-    const urls = fetchMock.mock.calls.map(([input]) => String(input));
-    expect(urls.some((url) => url.startsWith('/api/stocks/quotes?') && url.includes('symbols=005930'))).toBe(true);
-  });
-
-  it('stores empty quotes without a request for an empty watchlist', async () => {
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => Response.json([]));
-    vi.stubGlobal('fetch', fetchMock);
-
-    await refreshStocksMarket();
-
-    const urls = fetchMock.mock.calls.map(([input]) => String(input));
-    expect(urls.some((url) => url.startsWith('/api/stocks/quotes'))).toBe(false);
-    expect(caches.stocksQuotes.get().data).toEqual([]);
-  });
-});
-
 describe('refreshStocksWidget', () => {
   const summary = { asOf: '2026-11-27T06:30:00Z', weather: null, items: [] };
 
-  function serve(url: string | null) {
+  it('reads where the service lives and its summary through this server', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
-      if (path === '/api/stocks-link') return Response.json({ url });
+      if (path === '/api/stocks-link') return Response.json({ url: 'https://stocks.example.com' });
       if (path === '/api/stocks-summary') return Response.json(summary);
       return Response.json([]);
     });
     vi.stubGlobal('fetch', fetchMock);
-    return () => fetchMock.mock.calls.map(([input]) => String(input));
-  }
-
-  it('reads the summary through this server, and nothing of its own stocks, once the service took over', async () => {
-    const urls = serve('https://stocks.example.com');
     expect(await refreshStocksWidget()).toBe(true);
-    expect(urls()).toEqual(['/api/stocks-link', '/api/stocks-summary']);
+    expect(fetchMock.mock.calls.map(([input]) => String(input)).sort()).toEqual(['/api/stocks-link', '/api/stocks-summary']);
+    expect(caches.stocksLink.get().data).toEqual({ url: 'https://stocks.example.com' });
     expect(caches.stocksSummary.get().data).toEqual(summary);
-  });
-
-  it('keeps its own watchlist and quotes while the switch is off', async () => {
-    const urls = serve(null);
-    expect(await refreshStocksWidget()).toBe(true);
-    expect(urls()).toContain('/api/stocks/watchlist');
-    expect(urls()).not.toContain('/api/stocks-summary');
   });
 });
 

@@ -4,8 +4,6 @@ package store
 import (
 	"database/sql"
 	"embed"
-	"errors"
-	"strings"
 
 	"dashboard/internal/shared"
 
@@ -55,13 +53,7 @@ func applySchema(db *sql.DB, schema string) error {
 	if err = addSessionCreatedColumn(tx); err != nil {
 		return err
 	}
-	if err = addConsensusReportDateColumn(tx); err != nil {
-		return err
-	}
 	if err = addContestMarkSnapshotColumns(tx); err != nil {
-		return err
-	}
-	if err = widenGradeBasis(tx); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(schema); err != nil {
@@ -147,20 +139,6 @@ func addSessionCreatedColumn(tx *sql.Tx) error {
 	return err
 }
 
-// addConsensusReportDateColumn appends stock_consensus_brokers.report_date; rows stored before it
-// have no report date (NULL).
-func addConsensusReportDateColumn(tx *sql.Tx) error {
-	var exists, has bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'stock_consensus_brokers')`).Scan(&exists); err != nil || !exists {
-		return err
-	}
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('stock_consensus_brokers') WHERE name = 'report_date')`).Scan(&has); err != nil || has {
-		return err
-	}
-	_, err := tx.Exec(`ALTER TABLE stock_consensus_brokers ADD COLUMN report_date TEXT`)
-	return err
-}
-
 // addContestMarkSnapshotColumns appends contest_marks.title, url and end_at; marks stored
 // before them keep no snapshot (empty title and url, NULL end).
 func addContestMarkSnapshotColumns(tx *sql.Tx) error {
@@ -183,27 +161,4 @@ func addContestMarkSnapshotColumns(tx *sql.Tx) error {
 		}
 	}
 	return nil
-}
-
-// widenGradeBasis drops a stock_grades table whose basis check predates 'universe' (grade model 4). Its
-// rows are derived data; the schema recreates the table and the next grade run rebuilds every account
-// (its stock_grade_builds rows go with it).
-func widenGradeBasis(tx *sql.Tx) error {
-	var ddl string
-	err := tx.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'stock_grades'`).Scan(&ddl)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && strings.Contains(ddl, "'universe'") {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DROP TABLE stock_grades`); err != nil {
-		return err
-	}
-	var builds bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'stock_grade_builds')`).Scan(&builds); err != nil || !builds {
-		return err
-	}
-	_, err = tx.Exec(`DELETE FROM stock_grade_builds`)
-	return err
 }
