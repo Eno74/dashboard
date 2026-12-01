@@ -117,11 +117,11 @@ function diveStage() {
 it('surfaces back into the widget the camera dived into', async () => {
   const stage = diveStage();
   const { diveIntoWidget, surfaceToDashboard, useDashboardSurface } = await import('./portalTransition.ts');
-  await diveIntoWidget(stage.a, '#/stocks', new AbortController().signal);
-  expect(location.hash).toBe('#/stocks');
+  await diveIntoWidget(stage.a, '#/mail', new AbortController().signal);
+  expect(location.hash).toBe('#/mail');
   // The route has already moved to the dashboard; DivePage keeps the page until the exit ends.
   location.hash = '#/dashboard';
-  await surfaceToDashboard(stage.page, '.card', new AbortController().signal, '#/stocks');
+  await surfaceToDashboard(stage.page, '.card', new AbortController().signal, '#/mail');
   stage.keyframes.clear();
   useDashboardSurface(stage.container as never, true);
   expect(stage.scrollTo).toHaveBeenCalledWith(0, 120);
@@ -132,19 +132,19 @@ it('surfaces back into the widget the camera dived into', async () => {
 it('keeps the dive origin while moving between the page sub-pages', async () => {
   const stage = diveStage();
   const { diveIntoWidget, surfaceToDashboard, useDashboardSurface } = await import('./portalTransition.ts');
-  await diveIntoWidget(stage.a, '#/stocks', new AbortController().signal);
-  for (const [from, to] of [['#/stocks', '#/stocks/stock'], ['#/stocks/stock', '#/stocks/schedule']] as const) {
+  await diveIntoWidget(stage.a, '#/hackathons', new AbortController().signal);
+  for (const [from, to] of [['#/hackathons', '#/hackathons/runner'], ['#/hackathons/runner', '#/hackathons/briefs']] as const) {
     location.hash = to;
     stage.navigation.dispatchEvent(Object.assign(new Event('hashchange'), { oldURL: `https://example.test/${from}` }));
   }
   location.hash = '#/dashboard';
-  await surfaceToDashboard(stage.page, '.card', new AbortController().signal, '#/stocks');
+  await surfaceToDashboard(stage.page, '.card', new AbortController().signal, '#/hackathons');
   useDashboardSurface(stage.container as never, true);
   expect(stage.scrollTo).toHaveBeenCalledWith(0, 120);
 });
 
 it.each([
-  ['a different destination', '#/stocks'],
+  ['a different destination', '#/mail'],
   ['the same destination reopened after leaving', '#/hackathons'],
 ])('ignores a dive origin kept for another visit: %s', async (_, hash) => {
   const stage = diveStage();
@@ -184,7 +184,7 @@ it('surfaces into the viewport centre without a dive after a reload', async () =
   const querySelectorAll = vi.fn(() => [panel]);
   const page = { classList: classes(), querySelectorAll } as unknown as HTMLElement;
   const { surfaceToDashboard } = await import('./portalTransition.ts');
-  await surfaceToDashboard(page, '.card', new AbortController().signal, '#/stocks');
+  await surfaceToDashboard(page, '.card', new AbortController().signal, '#/mail');
   expect(querySelectorAll).toHaveBeenCalledWith('.card');
   // Panel centre (200, 150) shrinks to 0.75 toward (500, 400) as the page leaves.
   expect(stage.keyframes.get('panel')?.[0]?.at(-1)?.transform).toBe('translate(75px, 62.5px) scale(0.75)');

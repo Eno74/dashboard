@@ -13,7 +13,6 @@ import type {
   EconomyIndicator,
   Link,
   MemoSection,
-  RatePoint,
   TimetableEntry,
   TimetableSettings,
   Todo,
@@ -474,22 +473,4 @@ export async function getEconomyIndicators(): Promise<EconomyIndicator[]> {
   const body = await readJson(response);
   if (!Array.isArray(body) || !body.every(isEconomyIndicator)) throw new Error(BAD_SHAPE);
   return body.map(({ category, name, value, unit, period }) => ({ category, name, value, unit, period }));
-}
-
-function isRatePoint(v: unknown): v is RatePoint {
-  return isRecord(v) && typeof v.date === 'string' && isNum(v.value);
-}
-
-/** GET /api/economy/usdkrw: ECOS daily won-dollar closing rates of about three months, oldest first. */
-export async function getUsdKrwHistory(): Promise<RatePoint[]> {
-  let response: Response;
-  try {
-    response = await request('/api/economy/usdkrw', { headers: JSON_HEADERS });
-  } catch (error) {
-    if (error instanceof ServerError && error.status === 503) throw new Error(ECONOMY_NOT_CONFIGURED);
-    throw error;
-  }
-  const body = await readJson(response);
-  if (!Array.isArray(body) || !body.every(isRatePoint)) throw new Error(BAD_SHAPE);
-  return body.map(({ date, value }) => ({ date, value }));
 }

@@ -7,7 +7,6 @@ import {
   isHackathonSource,
 } from '../hackathons/api.ts';
 import { isMailBox } from '../mail/api.ts';
-import { isMarketIndexList, isMarketWeather, isStockEventList, isStockGradeList } from '../stocks/api.ts';
 import { isStocksLink, isStocksSummary } from '../stockslink/api.ts';
 import { KOREAN_REGIONS } from '../hackathons/hackathons.ts';
 import { isRecord } from './guards.ts';
@@ -36,7 +35,6 @@ import type {
   HackathonSource,
 } from '../hackathons/model.ts';
 import type { MailBox } from '../mail/model.ts';
-import type { MarketIndex, MarketWeather, StockEventList, StockGradeList, StockQuote } from '../stocks/model.ts';
 import type { StocksLink, StocksSummary } from '../stockslink/model.ts';
 import { defineStore, removeStoredValues, type Store } from './store.ts';
 import { isDashboardLayout } from './layout.ts';
@@ -85,17 +83,7 @@ export const caches = {
   calendar: defineCache<CalendarEvent[]>('calendar'),
   todos: defineCache<Todo[]>('todos'),
   timetableSettings: defineCache<TimetableSettings>('timetableSettings'),
-  stocksWatchlist: defineCache<string[]>('stocksWatchlist'),
-  stocksQuotes: defineCache<StockQuote[]>('stocksQuotes'),
-  /** Older stored shapes without `history` are dropped. */
-  stocksIndices: defineCache<MarketIndex[]>('stocksIndices', isMarketIndexList),
-  /** Earnings, dividend and lock-up dates of the watchlist; malformed stored shapes are dropped. */
-  stocksEvents: defineCache<StockEventList>('stocksEvents', isStockEventList),
-  /** FRED market weather signals (stocks accounts only); malformed stored shapes are dropped. */
-  stocksWeather: defineCache<MarketWeather>('stocksWeather', isMarketWeather),
-  /** Newest grade of each tracked symbol (stocks accounts only); malformed stored shapes are dropped. */
-  stocksGrades: defineCache<StockGradeList>('stocksGrades', isStockGradeList),
-  /** Where the stocks service lives once it took over (server setting, not account data). */
+  /** Where the stocks service lives (server setting, not account data); a stored shape without a URL is dropped. */
   stocksLink: defineCache<StocksLink>('stocksLink', isStocksLink),
   /** The stocks service's summary for the stocks owner's summary card; malformed stored shapes are dropped. */
   stocksSummary: defineCache<StocksSummary>('stocksSummary', isStocksSummary),
@@ -117,8 +105,9 @@ const mealsCaches = new Map<Dorm, CacheItem<DormMenu>>();
 const mailCaches = new Map<string, CacheItem<MailBox>>();
 const MAIL_CACHE_PREFIX = 'dashboard:cache:mail:';
 
-// stocksPortfolio, stocksTrades, stocksAccounts and stocksRules belong to the withdrawn holdings, trade
-// records and rules; values stored before then are still cleared with the account's caches.
+// The stocks* names other than stocksSummary belong to the stocks pages that moved to the stocks service
+// (and the holdings, trade records and rules withdrawn before); values stored before then are still
+// cleared with the account's caches.
 function isAccountCacheKey(key: string): boolean {
   return /^dashboard:cache:(links|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|stocksEvents|stocksWeather|stocksGrades|stocksRules|stocksSummary|contestMarks)$/.test(key) ||
     key.startsWith('dashboard:cache:timetable:') || key.startsWith(MAIL_CACHE_PREFIX);

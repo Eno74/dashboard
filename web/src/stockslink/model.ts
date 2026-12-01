@@ -1,8 +1,8 @@
-// The separate stocks service the dashboard hands the stocks feature to (internal/stockslink).
+// The separate stocks service that owns the stocks feature (internal/stockslink).
 
-/** GET /api/stocks-link. `url` is the service's origin; null keeps this dashboard's own stocks pages. */
+/** GET /api/stocks-link. `url` is the service's origin. */
 export interface StocksLink {
-  url: string | null;
+  url: string;
 }
 
 /** Market weather of the summary; null when the service has none. */

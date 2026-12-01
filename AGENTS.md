@@ -6,15 +6,15 @@
 - `cmd/server/`: 조립을 맡는 `package main` HTTP 서버 (ser8, Linux, systemd). 리소스 1개 = 파일 1개.
   - `main.go`: 설정·DB 열기·라우트 등록 (Go 1.22+ 패턴 `"PATCH /api/todos/{id}"`)·수집기 시작, `100.88.225.5:8090`(ser8 Tailscale IP)에서 대기
   - `static.go`, `origin.go`, `backup.go`와 아직 패키지로 옮기지 않은 리소스(`todo.go` 등).
-- `internal/`: 기능별 Go 패키지. 의존 방향은 `cmd/server` → `internal/<기능>` → `store`·`shared`이고, 기능 패키지끼리는 import하지 않는다(예외 `stocks` → `economy`). 기능 패키지는 `Register(mux, authed)`로 자기 라우트를 등록한다(`docs/architecture.md` '서버 경계').
+- `internal/`: 기능별 Go 패키지. 의존 방향은 `cmd/server` → `internal/<기능>` → `store`·`shared`이고, 기능 패키지끼리는 import하지 않는다. 기능 패키지는 `Register(mux, authed)`로 자기 라우트를 등록한다(`docs/architecture.md` '서버 경계').
   - `store/`: SQLite(`modernc.org/sqlite`) 열기와 embed해 적용하는 스키마 `schema.sql`.
   - `shared/`: 공용 도우미(`WriteJSON`, `InternalError`, `EnvOr`, `Seoul`, `DateLayout`, `NowMillis`). `ratelimit/`: 클라이언트별 요청 제한. `testutil/`: 기능 패키지 테스트의 요청 도우미(테스트만 import).
   - `oauth/`: 로그인·캘린더·메일이 같이 쓰는 Google OAuth 클라이언트, refresh token 봉인(AES-256-GCM), PKCE state 쿠키, access token 캐시. 비밀값·토큰 키는 이 패키지 밖으로 내보내지 않는다.
   - `auth/`(로그인·세션 `/api/auth/*`, 세션 확인 `Authed`), `calendar/`(Google Calendar), `mail/`(Gmail·Microsoft·IMAP·메일 이미지). 셋은 `oauth`만 같이 쓰고 서로 import하지 않으며 `main.go`가 함수(`calendar.Forget`, `auth.SessionUser`)로 잇는다.
-  - `stocks/`(주식 `/api/stocks/*`와 `backtest` 명령), `stockslink/`(주식 서비스 전환 스위치 `DASHBOARD_STOCKS_URL`: `/api/stocks-link`, 소유자용 `/api/stocks-summary`), `economy/`(ECOS), `hackathons/`(공모전 목록·표시).
+  - `stockslink/`(별도 주식 서비스로 가는 링크 `/api/stocks-link`와 소유자용 요약 `/api/stocks-summary`. 주식 기능 자체는 Eno74/stocks가 맡는다), `economy/`(ECOS), `hackathons/`(공모전 목록·표시).
 - `web/`: Vite + React + TypeScript 홈페이지 (npm, Node 22.12 이상).
   - `src/start/`: 시작화면, `src/dashboard/`: 대시보드, `src/widgets/`: 위젯과 공통 카드(`Card.tsx`), `src/layout/`: 설정대로 카드를 놓는 `PageLayout`, 위젯에서 들어가는 화면의 틀 `DivePage`, 배치 미리보기(`#/layout`), `src/space/`: 하늘 그림(`spaceSky.ts`와 워커, `useSpaceSky.ts`)과 화면 전환(`portalTransition.ts`, `skyWarp.ts`), `src/styles/shared.css`: 시작화면과 대시보드가 같이 쓰는 하늘·검색·전환 연출.
-  - 기능 폴더(`stocks`, `stockslink`, `mail`, `hackathons`)는 화면과 함께 그 기능의 서버 요청(`api.ts`), 데이터 모델 타입(`model.ts`), 계산·도우미와 테스트를 둔다(예: `stocks/grades.ts`, `mail/mailAccounts.ts`). 다른 화면 폴더(`start`, `dashboard`, `widgets`)도 그 화면만 쓰는 도우미를 옆에 둔다(예: `start/search.ts`, `widgets/eclassCourses.ts`). `src/lib/`에는 여러 화면이 같이 쓰는 것만 둔다: 요청 도우미와 대시보드 공용 리소스(`api.ts`·`model.ts`: 계정, 링크, 메모, 할 일, 시간표, 캘린더, 식단, 업비트·ECOS), 캐시·설정, 세션, 경로, 배치, 공용 훅.
+  - 기능 폴더(`stockslink`, `mail`, `hackathons`)는 화면과 함께 그 기능의 서버 요청(`api.ts`), 데이터 모델 타입(`model.ts`), 계산·도우미와 테스트를 둔다(예: `mail/mailAccounts.ts`). 다른 화면 폴더(`start`, `dashboard`, `widgets`)도 그 화면만 쓰는 도우미를 옆에 둔다(예: `start/search.ts`, `widgets/eclassCourses.ts`). `src/lib/`에는 여러 화면이 같이 쓰는 것만 둔다: 요청 도우미와 대시보드 공용 리소스(`api.ts`·`model.ts`: 계정, 링크, 메모, 할 일, 시간표, 캘린더, 식단, 업비트·ECOS), 시세 표시 도우미(`markets.ts`), 캐시·설정, 세션, 경로, 배치, 공용 훅.
   - `src/lib/layoutConfig.ts`: 화면마다 어떤 카드가 어디에 어떤 크기로 놓이는지 정하는 단일 설정. 배치만 바꿀 때는 이 파일만 고친다(README '배치와 위젯 자리').
   - CSS 소유권: `src/style.css` 전역 기본, `styles/layout.css` 간격 단계·카드 토큰·페이지 틀·페이지 격자·카드 뼈대(`.page`, `.page-bar`, `.layout-*`, `.card*`), `start/start.css` 시작화면, `dashboard/dashboard.css` 대시보드 막대·격자 항목·공통 알약(`.pill`, `.pill-primary`, `.pill-quiet`, `.pill-danger`), `widgets/widgets.css` 위젯 내부. 같은 선택자를 두 파일에서 덮어쓰지 않는다.
   - `src/lib/model.ts`: 공용 데이터 모델 타입(기능의 타입은 그 폴더의 `model.ts`), `src/lib/cache.ts`: 브라우저 캐시와 설정, `src/lib/usePointerDrag.ts`: 끌기 포인터 수명주기(재정렬·크기 조절 로직은 각 위젯에 둔다).
@@ -22,11 +22,11 @@
 - `.env.example`: 서버 환경변수 목록. 실제 값은 ser8에만 둔다.
 
 ## 코드 규칙
-- 표준 `net/http`만 쓴다. 경로 값은 `r.PathValue`로 읽는다. DB를 쓰는 핸들러는 그 패키지의 서버 구조체(`cmd/server`의 `*server`, `stocks.Server` 등)의 메서드로 만든다.
+- 표준 `net/http`만 쓴다. 경로 값은 `r.PathValue`로 읽는다. DB를 쓰는 핸들러는 그 패키지의 서버 구조체(`cmd/server`의 `*server`, `hackathons.Server` 등)의 메서드로 만든다.
 - 오류는 `http.Error`로 보낸다: 입력 오류 400, 없음 404, 상위 API 실패 502. 상위 응답 본문이나 비밀값·개인정보는 로그에 남기지 않는다.
 - JSON 응답은 `Content-Type: application/json`을 설정한 뒤 `json.NewEncoder(w).Encode`로 쓴다.
 - 데이터 모델을 바꾸면 `docs/data-model.md`, `internal/store/schema.sql`, 웹의 해당 `model.ts`(`web/src/lib/model.ts` 또는 `web/src/<기능>/model.ts`)를 같이 고친다.
-- 웹의 import 방향은 화면 → `widgets` → 기능 모듈 → `space`·`lib`, 조정자 → `sources` → 기능 모듈·`lib`다. 기능 모듈은 기능 폴더의 `api.ts`, `model.ts`와 다른 화면이 쓰는 계산 모듈(`stocks/stocks.ts`·`live.ts`(실시간 시세 EventSource와 겹쳐 그리기), `hackathons/hackathons.ts`·`useNow.ts`, `mail/mailAccounts.ts`)이고, `lib`과 같은 폴더의 다른 기능 모듈만 import한다. 기능 폴더의 그 밖의 파일(화면 컴포넌트, 화면 전용 계산, CSS)은 그 폴더 밖에서 `App.tsx`, `main.tsx`, `layout/LayoutPage.tsx`만 import한다. `space`는 `lib`만 import한다. `lib`은 기능 폴더를 import하지 않는다. 예외는 캐시 등록 지점 `lib/cache.ts`(캐시 형식 검사와 타입)와 `lib/model.ts`의 `Settings`(`HackathonFilter`)다. `widgets`는 `sources`를, `sources/<연동>`은 다른 연동을 import하지 않는다.
+- 웹의 import 방향은 화면 → `widgets` → 기능 모듈 → `space`·`lib`, 조정자 → `sources` → 기능 모듈·`lib`다. 기능 모듈은 기능 폴더의 `api.ts`, `model.ts`와 다른 화면이 쓰는 계산 모듈(`hackathons/hackathons.ts`·`useNow.ts`, `mail/mailAccounts.ts`)이고, `lib`과 같은 폴더의 다른 기능 모듈만 import한다. 기능 폴더의 그 밖의 파일(화면 컴포넌트, 화면 전용 계산, CSS)은 그 폴더 밖에서 `App.tsx`, `main.tsx`, `layout/LayoutPage.tsx`만 import한다. `space`는 `lib`만 import한다. `lib`은 기능 폴더를 import하지 않는다. 예외는 캐시 등록 지점 `lib/cache.ts`(캐시 형식 검사와 타입)와 `lib/model.ts`의 `Settings`(`HackathonFilter`)다. `widgets`는 `sources`를, `sources/<연동>`은 다른 연동을 import하지 않는다.
 - 식별자와 코드 주석은 영어, README와 문서는 한국어.
 - 커밋 메시지는 Conventional Commits 형식의 영어로 쓴다 (`feat: add deleteTodo`, `fix: ...`, `docs: ...`).
 - "출시"(예: "출시해줘")는 커밋·푸시·배포를 한 번에 요청한 것이다. 순서: ① 바뀐 범위의 검증 전부(Go: `gofmt -l .`·`go vet ./...`·`go test ./...`, 웹: '검증'의 네 명령), 하나라도 실패하면 멈추고 보고 ② 보안 검토 대상 파일('작업 분담' 표)이 바뀌었으면 `security-reviewer` ③ 이 작업의 변경만 커밋하고 남은 미커밋 변경은 보고에 적는다 ④ 푸시 ⑤ `deploy` skill로 배포, `systemctl is-active`와 바뀐 API 응답 확인. 그 밖에는 커밋·푸시·배포를 따로 요청받을 때만 한다.
@@ -56,7 +56,7 @@
 
 - 파일이 겹치는 작업은 동시에 돌리지 않는다. 등록 지점(`cmd/server/main.go` 라우트, 기능 패키지의 `Register`, `web/src/widgets/registry.ts`, `web/src/lib/layoutConfig.ts`, `web/src/lib/api.ts`·`cache.ts`와 기능 폴더의 `api.ts`, `web/src/sources/server/index.ts`, `web/src/bootstrap.ts`)에 각자 줄을 추가하는 것만 예외다. 그 밖의 범위 밖 파일이나 등록 지점의 기존 줄을 바꿔야 하면 멈추고 부모에게 보고한다.
 - 데이터 모델·API 계약 범위의 파일은 계약 작업만 고친다. 구현 중 계약이 바뀌어야 하면 멈추고 보고한다.
-- 기존 테스트 위치: `cmd/server/`의 `server_test.go`(할 일·링크, 공용 헬퍼), `accounts_test.go`(계정 격리·세션 필요 라우트·패키지 간 연결), `resources_test.go`(메모·시간표), `static_test.go`(정적 제공·origin), `meals_test.go`, 기능 패키지는 각 파일 옆(`internal/stocks/stock_*_test.go`, 공용 헬퍼 `helpers_test.go`, `internal/mail/mail_test.go`의 `newTestServer`). 새 리소스 테스트는 그 리소스 파일 옆 `<resource>_test.go`에 둔다.
+- 기존 테스트 위치: `cmd/server/`의 `server_test.go`(할 일·링크, 공용 헬퍼, 주식 서비스 경로), `accounts_test.go`(계정 격리·세션 필요 라우트·패키지 간 연결), `resources_test.go`(메모·시간표), `static_test.go`(정적 제공·origin), `meals_test.go`, 기능 패키지는 각 파일 옆(`internal/stockslink/stockslink_test.go`, `internal/mail/mail_test.go`의 `newTestServer`). 새 리소스 테스트는 그 리소스 파일 옆 `<resource>_test.go`에 둔다.
 - 의존성 추가(`go.mod`, `web/package.json`)나 README 범위 밖 기능이 필요하면 서브에이전트는 멈추고 보고한다. 사용자에게 묻는 것은 부모다.
 - 서브에이전트는 검증 명령을 실행하지 않는다. 같은 worktree에서 `go vet`·`go test`와 `tsc`는 다른 에이전트가 작성 중인 파일까지 컴파일한다. 부모가 통합 후 한 번 실행한다: Go(`cmd/server/`, `internal/`)를 바꿨으면 `gofmt -l .`(빈 출력), `go vet ./...`, `go test ./...`, `web`을 바꿨으면 '검증'의 웹 명령 네 개.
 - 지시와 결과 보고에 비밀값, 실제 계정 응답, 쿠키를 넣지 않는다.

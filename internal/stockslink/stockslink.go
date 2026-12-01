@@ -1,9 +1,10 @@
-// Package stockslink hands the stocks feature over to the separate stocks service. With
-// DASHBOARD_STOCKS_URL set, GET /api/stocks-link tells the page where the service lives, so the
-// stocks widget and the #/stocks pages move there, and GET /api/stocks-summary passes on the
-// service's GET /api/summary to the stocks owner (DASHBOARD_STOCKS_EMAIL) for the summary card. The
-// summary token (DASHBOARD_STOCKS_SUMMARY_TOKEN) is sent to the service only; no response or log
-// carries it, and the browser never calls the service's API.
+// Package stockslink points the dashboard at the separate stocks service that owns the stocks
+// feature. GET /api/stocks-link tells the page where the service lives (DASHBOARD_STOCKS_URL, else
+// defaultURL), so the stocks widget's links and the old #/stocks addresses move there, and GET
+// /api/stocks-summary passes on the service's GET /api/summary to the stocks owner
+// (DASHBOARD_STOCKS_EMAIL) for the summary card. The summary token (DASHBOARD_STOCKS_SUMMARY_TOKEN)
+// is sent to the service only; no response or log carries it, and the browser never calls the
+// service's API.
 package stockslink
 
 import (
@@ -28,6 +29,7 @@ const (
 	urlEnv      = "DASHBOARD_STOCKS_URL"
 	tokenEnv    = "DASHBOARD_STOCKS_SUMMARY_TOKEN"
 	ownerEnv    = "DASHBOARD_STOCKS_EMAIL"
+	defaultURL  = "https://stocks.eno74.party"
 	minTokenLen = 32
 
 	// The service limits the token to 60 requests a minute; one fetch a minute serves every tab.
@@ -42,10 +44,10 @@ const (
 // Weather values of the summary contract; anything else is passed on as null.
 var weathers = map[string]bool{"clear": true, "partly": true, "rain": true}
 
-// Server answers the hand-off routes.
+// Server answers the stocks service routes.
 type Server struct {
 	db     *sql.DB
-	url    string // service origin without a trailing slash; "": hand-off off
+	url    string // service origin without a trailing slash
 	owner  string // lowercase DASHBOARD_STOCKS_EMAIL; "": nobody sees the summary
 	token  string // "": summary unconfigured (503)
 	client *http.Client
@@ -81,8 +83,8 @@ type Item struct {
 	Grade      *int     `json:"grade"`
 }
 
-// Load reads the hand-off settings once. An unset DASHBOARD_STOCKS_URL turns the hand-off off; a
-// malformed one is an error, so a typo stops the server instead of silently keeping the old pages.
+// Load reads the settings once. An unset DASHBOARD_STOCKS_URL means defaultURL; a malformed one is
+// an error, so a typo stops the server instead of sending the page and the token somewhere else.
 func Load(db *sql.DB) (*Server, error) {
 	s := &Server{db: db, client: &http.Client{
 		Timeout: summaryTimeout,
@@ -91,7 +93,7 @@ func Load(db *sql.DB) (*Server, error) {
 	}, now: time.Now}
 	raw := strings.TrimSpace(os.Getenv(urlEnv))
 	if raw == "" {
-		return s, nil
+		raw = defaultURL
 	}
 	origin, err := parseOrigin(raw)
 	if err != nil {
@@ -127,33 +129,22 @@ func parseOrigin(raw string) (string, error) {
 	return u.Scheme + "://" + u.Host, nil
 }
 
-// Enabled reports whether the stocks service took over (DASHBOARD_STOCKS_URL set).
-func (s *Server) Enabled() bool { return s.url != "" }
-
-// Register adds the hand-off routes to mux behind authed, the caller's session check.
+// Register adds the stocks service routes to mux behind authed, the caller's session check.
 func (s *Server) Register(mux *http.ServeMux, authed func(func(http.ResponseWriter, *http.Request, int64)) http.HandlerFunc) {
 	mux.HandleFunc("GET /api/stocks-link", authed(s.getLink))
 	mux.HandleFunc("GET /api/stocks-summary", authed(s.getSummary))
 }
 
-// getLink answers {"url": origin} with the hand-off on and {"url": null} with it off, for every account.
+// getLink answers {"url": origin} for every account.
 func (s *Server) getLink(w http.ResponseWriter, _ *http.Request, _ int64) {
-	var link struct {
-		URL *string `json:"url"`
-	}
-	if s.url != "" {
-		link.URL = &s.url
-	}
-	shared.WriteJSON(w, http.StatusOK, link)
+	shared.WriteJSON(w, http.StatusOK, struct {
+		URL string `json:"url"`
+	}{s.url})
 }
 
 // getSummary passes on the service's summary to the stocks owner only: other accounts must not
-// receive quotes (docs/architecture.md section 5).
+// receive quotes (docs/architecture.md '주식 서비스').
 func (s *Server) getSummary(w http.ResponseWriter, r *http.Request, uid int64) {
-	if s.url == "" {
-		http.NotFound(w, r)
-		return
-	}
 	var email string
 	if err := s.db.QueryRowContext(r.Context(), `SELECT email FROM users WHERE id = ?`, uid).Scan(&email); err != nil {
 		shared.InternalError(w, "read stocks summary user", err)

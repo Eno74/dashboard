@@ -20,17 +20,12 @@ import type { WidgetInstance } from '../lib/model.ts';
 import { DASHBOARD_HASH } from '../lib/route.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { MailAccounts } from '../mail/MailPage.tsx';
-import { StockDetail } from '../stocks/StockDetail.tsx';
-import { StocksHome } from '../stocks/StocksHome.tsx';
-import { StocksScheduleLayout, useDefaultSymbol, useStocksRefresh } from '../stocks/StocksPage.tsx';
 import { Card, CardState, PlannedCard } from '../widgets/Card.tsx';
 import { findWidget } from '../widgets/registry.ts';
 import { PageLayout } from './PageLayout.tsx';
 
 const MARGIN = [GRID_GAP, GRID_GAP] as const;
 const NO_PADDING = [0, 0] as const;
-/** Symbol for the stock tab preview when the watchlist is empty. */
-const SAMPLE_SYMBOL = '005930';
 const ignore = () => {};
 
 /** A real card's place while signed out: its key, without the data it would load. */
@@ -105,17 +100,6 @@ function BoardPreview({ live }: { live: boolean }) {
   );
 }
 
-/** The stocks tabs need account data; their refresh runs only while signed in. */
-function StocksRefresh() {
-  useStocksRefresh();
-  return null;
-}
-
-function StockDetailPreview({ accountId }: { accountId: number }) {
-  const symbol = useDefaultSymbol() ?? SAMPLE_SYMBOL;
-  return <StockDetail accountId={accountId} symbol={symbol} />;
-}
-
 /** Each grid page from GRID_PAGES, built by its own page module. */
 function gridPreview(page: GridPageId, accountId: number | null): ReactNode {
   if (page === 'mail') {
@@ -125,12 +109,6 @@ function gridPreview(page: GridPageId, accountId: number | null): ReactNode {
   }
   if (accountId === null) return <PageLayout page={page} cards={stubCards(page)} />;
   switch (page) {
-    case 'stocksHome':
-      return <StocksHome selected={null} onOpen={ignore} />;
-    case 'stocksDetail':
-      return <StockDetailPreview accountId={accountId} />;
-    case 'stocksSchedule':
-      return <StocksScheduleLayout />;
     case 'hackathons':
       return <HackathonsBoard />;
     case 'hackathonsRunner':
@@ -142,9 +120,6 @@ function gridPreview(page: GridPageId, accountId: number | null): ReactNode {
 
 /** Page class each preview sits in, for that page's colour tokens and rules. */
 const PAGE_CLASS: Record<GridPageId, string> = {
-  stocksHome: 'stocks',
-  stocksDetail: 'stocks',
-  stocksSchedule: 'stocks',
   hackathons: 'hackathons',
   hackathonsRunner: 'hackathons',
   hackathonsBriefs: 'hackathons',
@@ -183,7 +158,6 @@ export function LayoutPage() {
         </a>
       </header>
       {account === null && <LoginPanel session={session} />}
-      {accountId !== null && <StocksRefresh />}
       <Section id="DASHBOARD_LAYOUT" title={`${DASHBOARD_LAYOUT.title} (기본 배치)`} hash={DASHBOARD_LAYOUT.hash}>
         {/* Outside `.dashboard`, so a widget double-click does not dive from the preview. */}
         <BoardPreview live={accountId !== null} />

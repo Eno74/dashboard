@@ -14,7 +14,7 @@ interface Props {
 }
 
 /**
- * Page opened by diving into a dashboard widget (stocks, contests, mail): the
+ * Page opened by diving into a dashboard widget (contests, mail): the
  * page shell, the top bar with the way back, and the dive transitions.
  */
 export function DivePage({ className, bar, children }: Props) {

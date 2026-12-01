@@ -1,6 +1,30 @@
 import { CRYPTO_MAX_MARKETS, isCryptoMarket } from './api.ts';
 import type { EconomyIndicator } from './model.ts';
 
+const KRW_FORMAT = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
+const USD_FORMAT = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** 71,200원 or $189.50. */
+export function formatPrice(value: number, currency: 'KRW' | 'USD'): string {
+  const abs = Math.abs(value);
+  const text = currency === 'KRW' ? `${KRW_FORMAT.format(abs)}원` : `$${USD_FORMAT.format(abs)}`;
+  return value < 0 ? `-${text}` : text;
+}
+
+/** +1.71%, -0.26%, 0.00%; null is a dash. */
+export function formatRate(rate: number | null): string {
+  if (rate === null) return '—';
+  const text = Math.abs(rate).toFixed(2);
+  if (text === '0.00') return '0.00%';
+  return `${rate > 0 ? '+' : '-'}${text}%`;
+}
+
+/** Up, down or flat; null and 0 are flat. */
+export function toneOf(value: number | null): 'up' | 'down' | 'flat' {
+  if (value === null || value === 0) return 'flat';
+  return value > 0 ? 'up' : 'down';
+}
+
 export const DEFAULT_CRYPTO_MARKETS: readonly string[] = ['KRW-BTC', 'KRW-ETH', 'KRW-XRP'];
 
 /** Markets from widget config; anything else (missing, malformed) falls back to the defaults. */

@@ -8,15 +8,13 @@ afterEach(() => {
 const item = { symbol: '000001', name: '예시전자', currency: 'KRW', price: 71200, changeRate: 1.71, grade: 2 } as const;
 const summary = { asOf: '2026-11-27T06:30:00Z', weather: 'partly', items: [item] } as const;
 
-describe('stocks hand-off API', () => {
-  it('reads the service origin, or null for the dashboard\'s own stocks', async () => {
+describe('stocks service API', () => {
+  it('reads the service origin', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ url: 'https://stocks.example.com' })));
     expect(await getStocksLink()).toEqual({ url: 'https://stocks.example.com' });
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ url: null })));
-    expect(await getStocksLink()).toEqual({ url: null });
   });
 
-  it.each(['javascript:alert(1)', 'https://stocks.example.com/path', '//stocks.example.com'])('refuses %s as the origin', async (url) => {
+  it.each([null, 'javascript:alert(1)', 'https://stocks.example.com/path', '//stocks.example.com'])('refuses %s as the origin', async (url) => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ url })));
     await expect(getStocksLink()).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');
   });

@@ -13,7 +13,7 @@ export const SUMMARY_UNAVAILABLE = '주식 요약을 가져오지 못했습니�
 const ORIGIN_RE = /^https?:\/\/[^/?#\s@]+$/;
 
 export function isStocksLink(v: unknown): v is StocksLink {
-  return isRecord(v) && (v.url === null || (typeof v.url === 'string' && ORIGIN_RE.test(v.url)));
+  return isRecord(v) && typeof v.url === 'string' && ORIGIN_RE.test(v.url);
 }
 
 function isWeather(v: unknown): v is SummaryWeather {

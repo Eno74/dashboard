@@ -24,12 +24,8 @@ import {
   refreshMealsFor,
   refreshMemo,
   refreshServer,
-  refreshStocksEvents,
-  refreshStocksGrades,
   refreshStocksLink,
-  refreshStocksMarket,
   refreshStocksSummary,
-  refreshStocksWeather,
   refreshTimetableFor,
   refreshTimetableSettings,
   refreshTodos,
@@ -39,7 +35,7 @@ import { refreshWeather, WEATHER_REFRESH_MINUTES } from './sources/weather/index
 const SERVER_PERIOD_MS = 15 * 60_000;
 const WEATHER_PERIOD_MS = WEATHER_REFRESH_MINUTES * 60_000;
 // The timer checks once a minute, so these leave 5 seconds of slack.
-const STOCKS_MARKET_PERIOD_MS = 55_000;
+const STOCKS_SUMMARY_PERIOD_MS = 55_000;
 /** Mail summaries; also covered by every server refresh, which restarts this period. */
 const MAIL_PERIOD_MS = 295_000;
 /** Crypto trades around the clock; its own timer polls while a crypto widget is on screen. */
@@ -65,10 +61,6 @@ export function startApp(): () => void {
     calendar: () => canRefresh() ? refreshCalendar() : Promise.resolve(false),
     meals: refreshMealsFor,
     todos: () => canRefresh() ? refreshTodos() : Promise.resolve(false),
-    stocksMarket: () => canRefresh() ? refreshStocksMarket() : Promise.resolve(false),
-    stocksEvents: () => canRefresh() ? refreshStocksEvents() : Promise.resolve(false),
-    stocksWeather: () => canRefresh() ? refreshStocksWeather() : Promise.resolve(false),
-    stocksGrades: () => canRefresh() ? refreshStocksGrades() : Promise.resolve(false),
     stocksLink: () => canRefresh() ? refreshStocksLink() : Promise.resolve(false),
     stocksSummary: () => canRefresh() ? refreshStocksSummary() : Promise.resolve(false),
     crypto: () => canRefresh() ? refreshCrypto() : Promise.resolve(false),
@@ -80,7 +72,6 @@ export function startApp(): () => void {
 
   let serverAt = 0;
   let weatherAt = 0;
-  let stocksMarketAt = 0;
   let stocksSummaryAt = 0;
   let mailAt = 0;
   let checkedAt = Date.now();
@@ -110,12 +101,8 @@ export function startApp(): () => void {
       mailAt = now;
       void refreshServer();
     }
-    if (canRefresh() && isRefreshTargetActive('stocksMarket') && now - stocksMarketAt >= STOCKS_MARKET_PERIOD_MS) {
-      stocksMarketAt = now;
-      void refreshStocksMarket();
-    }
-    // The server caches the summary for a minute, so the card asks as often as the own quotes did.
-    if (canRefresh() && isRefreshTargetActive('stocksSummary') && now - stocksSummaryAt >= STOCKS_MARKET_PERIOD_MS) {
+    // The server caches the summary for a minute, so the card asks about as often.
+    if (canRefresh() && isRefreshTargetActive('stocksSummary') && now - stocksSummaryAt >= STOCKS_SUMMARY_PERIOD_MS) {
       stocksSummaryAt = now;
       void refreshStocksSummary();
     }

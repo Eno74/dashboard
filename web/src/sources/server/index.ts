@@ -17,14 +17,6 @@ import {
 } from '../../lib/api.ts';
 import { getContestMarks, getHackathons } from '../../hackathons/api.ts';
 import { getGmailInbox, getMicrosoftMailBox, postImapMailBox } from '../../mail/api.ts';
-import {
-  getMarketIndices,
-  getMarketWeather,
-  getStockEvents,
-  getStockGrades,
-  getStockQuotes,
-  getStockWatchlist,
-} from '../../stocks/api.ts';
 import { getStocksLink, getStocksSummary } from '../../stockslink/api.ts';
 import { caches, getMailCache, getMealsCache, getTimetableCache, layoutStoreFor, refreshCache } from '../../lib/cache.ts';
 import { keepFailedSources } from '../../hackathons/hackathons.ts';
@@ -70,32 +62,6 @@ export function refreshMealsFor(options: RefreshOptions): Promise<boolean> {
   return options.dorm === undefined ? Promise.resolve(false) : refreshMeals(options.dorm);
 }
 
-/** Watchlist, then its quotes, together with the indices. An unknown watchlist leaves the quotes alone. */
-export async function refreshStocksMarket(): Promise<boolean> {
-  const [quotes, indices] = await Promise.all([
-    refreshCache(caches.stocksWatchlist, getStockWatchlist).then((watchlistOk) => {
-      const symbols = caches.stocksWatchlist.get().data;
-      if (symbols === null) return false;
-      return refreshCache(caches.stocksQuotes, async () => symbols.length === 0 ? [] : getStockQuotes(symbols))
-        .then((ok) => ok && watchlistOk);
-    }),
-    refreshCache(caches.stocksIndices, getMarketIndices),
-  ]);
-  return quotes && indices;
-}
-
-export function refreshStocksEvents(): Promise<boolean> {
-  return refreshCache(caches.stocksEvents, getStockEvents);
-}
-
-export function refreshStocksWeather(): Promise<boolean> {
-  return refreshCache(caches.stocksWeather, getMarketWeather);
-}
-
-export function refreshStocksGrades(): Promise<boolean> {
-  return refreshCache(caches.stocksGrades, getStockGrades);
-}
-
 export function refreshStocksLink(): Promise<boolean> {
   return refreshCache(caches.stocksLink, getStocksLink);
 }
@@ -104,15 +70,10 @@ export function refreshStocksSummary(): Promise<boolean> {
   return refreshCache(caches.stocksSummary, getStocksSummary);
 }
 
-/**
- * The stocks widget's data: the stocks service's summary once the service took over, else this
- * server's own watchlist and quotes. Until the hand-off is known (first load offline) it stays on
- * this server's own data.
- */
+/** The stocks widget's data: where the stocks service lives and its summary, both through this server. */
 export async function refreshStocksWidget(): Promise<boolean> {
-  const linked = await refreshStocksLink();
-  if (caches.stocksLink.get().data?.url) return refreshStocksSummary();
-  return (await refreshStocksMarket()) && linked;
+  const [linked, summarized] = await Promise.all([refreshStocksLink(), refreshStocksSummary()]);
+  return linked && summarized;
 }
 
 /** One ticker request per 20 markets for every market an active crypto widget shows. */
@@ -174,7 +135,7 @@ export async function refreshServer(): Promise<void> {
   const dorms = new Set<Dorm>();
   const account = activeAccount();
   const layout = account === null ? null : layoutStoreFor(account.id).get();
-  let stocks = isRefreshTargetActive('stocksMarket') || isRefreshTargetActive('stocksSummary') || isRefreshTargetActive('stocksLink');
+  let stocks = isRefreshTargetActive('stocksSummary') || isRefreshTargetActive('stocksLink');
   let economy = isRefreshTargetActive('economy');
   let hackathons = isRefreshTargetActive('hackathons');
   let mail = isRefreshTargetActive('mail');
@@ -203,9 +164,6 @@ export async function refreshServer(): Promise<void> {
     ...[...semesters].map(refreshTimetable),
     ...[...dorms].map(refreshMeals),
     ...(stocks ? [refreshStocksWidget()] : []),
-    ...(isRefreshTargetActive('stocksEvents') ? [refreshStocksEvents()] : []),
-    ...(isRefreshTargetActive('stocksWeather') ? [refreshStocksWeather()] : []),
-    ...(isRefreshTargetActive('stocksGrades') ? [refreshStocksGrades()] : []),
     ...(economy ? [refreshEconomy()] : []),
     ...(hackathons ? [refreshHackathons(), refreshContestMarks()] : []),
     ...(mail ? [refreshMail()] : []),
