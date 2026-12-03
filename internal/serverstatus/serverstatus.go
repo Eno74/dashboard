@@ -47,6 +47,8 @@ type Server struct {
 	limits Thresholds
 	src    source
 	now    func() time.Time
+	page   string   // the dashboard's #/server address for alert and /status links; set by SendAlerts
+	alerts *alerter // nil: no alerts
 
 	mu     sync.Mutex
 	latest *Status
@@ -177,6 +179,9 @@ func (s *Server) collect(ctx context.Context) *Status {
 		if err := s.storeSample(ctx, st); err != nil {
 			log.Printf("server status sample: %v", err)
 		}
+	}
+	if s.alerts != nil {
+		s.alerts.observe(ctx, st, now)
 	}
 	return st
 }

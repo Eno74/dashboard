@@ -1,15 +1,18 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
 
 	"dashboard/internal/auth"
 	"dashboard/internal/calendar"
+	"dashboard/internal/discord"
 	"dashboard/internal/economy"
 	"dashboard/internal/hackathons"
 	"dashboard/internal/mail"
@@ -32,6 +35,7 @@ type server struct {
 	stocksLink   *stockslink.Server   // /api/stocks-link and /api/stocks-summary
 	hackathons   *hackathons.Server   // /api/hackathons and /api/contest-marks
 	serverStatus *serverstatus.Server // /api/server-status* (status owner only)
+	discord      *discord.Bot         // /api/discord/interactions; nil when the bot is off
 }
 
 func (s *server) routes() http.Handler {
@@ -85,6 +89,10 @@ func (s *server) routes() http.Handler {
 	s.hackathons.Register(mux, authed)
 	// this machine's figures and watched services (status owner only)
 	s.serverStatus.Register(mux, authed)
+	// Discord's signed slash command requests (no session; the bot checks the signature)
+	if s.discord != nil {
+		s.discord.Register(mux, s.serverStatus.Summary)
+	}
 	mux.HandleFunc("GET /api/meals", mealsLimit.Wrap(listMeals))
 
 	// A removed resource is gone, not a successfully read empty layout.
@@ -130,6 +138,14 @@ func main() {
 		backupDir = filepath.Join(filepath.Dir(path), "backups")
 	}
 	go runDailyBackups(db, backupDir)
+	if s.discord = discord.Load(); s.discord != nil {
+		s.serverStatus.SendAlerts(statusPage(google.RedirectURL()), s.discord.Post)
+		go func() {
+			if err := s.discord.RegisterCommands(context.Background()); err != nil {
+				log.Printf("discord commands: %v", err)
+			}
+		}()
+	}
 	go s.serverStatus.Run()
 
 	// Timeouts stop slow clients from holding connections. WriteTimeout covers two chained 15 s
@@ -143,4 +159,14 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 	log.Fatal(srv.ListenAndServe())
+}
+
+// statusPage is the server status page on the dashboard's public address, the origin of the
+// sign-in redirect URL (oauth.Load accepted it as an HTTPS URL).
+func statusPage(redirectURL string) string {
+	u, err := url.Parse(redirectURL)
+	if err != nil {
+		return ""
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/", Fragment: "/server"}).String()
 }

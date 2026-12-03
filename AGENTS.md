@@ -11,7 +11,7 @@
   - `shared/`: 공용 도우미(`WriteJSON`, `InternalError`, `EnvOr`, `Seoul`, `DateLayout`, `NowMillis`). `ratelimit/`: 클라이언트별 요청 제한. `testutil/`: 기능 패키지 테스트의 요청 도우미(테스트만 import).
   - `oauth/`: 로그인·캘린더·메일이 같이 쓰는 Google OAuth 클라이언트, refresh token 봉인(AES-256-GCM), PKCE state 쿠키, access token 캐시. 비밀값·토큰 키는 이 패키지 밖으로 내보내지 않는다.
   - `auth/`(로그인·세션 `/api/auth/*`, 세션 확인 `Authed`), `calendar/`(Google Calendar), `mail/`(Gmail·Microsoft·IMAP·메일 이미지). 셋은 `oauth`만 같이 쓰고 서로 import하지 않으며 `main.go`가 함수(`calendar.Forget`, `auth.SessionUser`)로 잇는다.
-  - `stockslink/`(별도 주식 서비스로 가는 링크 `/api/stocks-link`와 소유자용 요약 `/api/stocks-summary`. 주식 기능 자체는 Eno74/stocks가 맡는다), `economy/`(ECOS), `hackathons/`(공모전 목록·표시), `serverstatus/`(서버 컴퓨터 상태 `/api/server-status*`, 1분 수집·판정 `Judge`·서비스 감시, 상태 소유자만).
+  - `stockslink/`(별도 주식 서비스로 가는 링크 `/api/stocks-link`와 소유자용 요약 `/api/stocks-summary`. 주식 기능 자체는 Eno74/stocks가 맡는다), `economy/`(ECOS), `hackathons/`(공모전 목록·표시), `serverstatus/`(서버 컴퓨터 상태 `/api/server-status*`, 1분 수집·판정 `Judge`·서비스 감시·알림 판단, 상태 소유자만), `discord/`(디스코드 봇: 채널 알림 `Post`, guild 명령 등록, 서명 검증하는 `/api/discord/interactions`. `main.go`가 `serverstatus`와 함수로 잇는다).
 - `web/`: Vite + React + TypeScript 홈페이지 (npm, Node 22.12 이상).
   - `src/start/`: 시작화면, `src/dashboard/`: 대시보드, `src/widgets/`: 위젯과 공통 카드(`Card.tsx`), `src/layout/`: 설정대로 카드를 놓는 `PageLayout`, 위젯에서 들어가는 화면의 틀 `DivePage`, 배치 미리보기(`#/layout`), `src/space/`: 하늘 그림(`spaceSky.ts`와 워커, `useSpaceSky.ts`)과 화면 전환(`portalTransition.ts`, `skyWarp.ts`), `src/styles/shared.css`: 시작화면과 대시보드가 같이 쓰는 하늘·검색·전환 연출.
   - 기능 폴더(`stockslink`, `mail`, `hackathons`, `serverstatus`)는 화면과 함께 그 기능의 서버 요청(`api.ts`), 데이터 모델 타입(`model.ts`), 계산·도우미와 테스트를 둔다(예: `mail/mailAccounts.ts`). 다른 화면 폴더(`start`, `dashboard`, `widgets`)도 그 화면만 쓰는 도우미를 옆에 둔다(예: `start/search.ts`, `widgets/eclassCourses.ts`). `src/lib/`에는 여러 화면이 같이 쓰는 것만 둔다: 요청 도우미와 대시보드 공용 리소스(`api.ts`·`model.ts`: 계정, 링크, 메모, 할 일, 시간표, 캘린더, 식단, 업비트·ECOS), 시세 표시 도우미(`markets.ts`), 캐시·설정, 세션, 경로, 배치, 공용 훅.
@@ -52,7 +52,7 @@
 | 갱신 조정·오프라인 캐시 | `task` | `web/src/bootstrap.ts`, `web/src/registerServiceWorker.ts`, `web/public/sw.js` |
 | 내용이 정해진 기계적 수정 (이름 변경, 문서 동기화) | `sonic` | 지시한 파일 |
 | 여러 작업을 통합한 뒤 검토 | `reviewer` | 바뀐 파일 |
-| 보안 검토 | `security-reviewer` | 비밀값·환경변수, `internal/oauth`·`internal/auth`(로그인·세션·캘린더 OAuth·토큰 봉인), 메일 연결(`internal/mail`의 OAuth 콜백·IMAP·이미지 프록시), `origin.go`, `static.go`, `web/public/sw.js`, 학교 세션, 바인드 주소를 바꾼 경우 |
+| 보안 검토 | `security-reviewer` | 비밀값·환경변수, `internal/oauth`·`internal/auth`(로그인·세션·캘린더 OAuth·토큰 봉인), 메일 연결(`internal/mail`의 OAuth 콜백·IMAP·이미지 프록시), 디스코드 봇(`internal/discord`의 봇 토큰·Interactions 서명 검증·소유자 확인), `origin.go`, `static.go`, `web/public/sw.js`, 학교 세션, 바인드 주소를 바꾼 경우 |
 
 - 파일이 겹치는 작업은 동시에 돌리지 않는다. 등록 지점(`cmd/server/main.go` 라우트, 기능 패키지의 `Register`, `web/src/widgets/registry.ts`, `web/src/lib/layoutConfig.ts`, `web/src/lib/api.ts`·`cache.ts`와 기능 폴더의 `api.ts`, `web/src/sources/server/index.ts`, `web/src/bootstrap.ts`)에 각자 줄을 추가하는 것만 예외다. 그 밖의 범위 밖 파일이나 등록 지점의 기존 줄을 바꿔야 하면 멈추고 부모에게 보고한다.
 - 데이터 모델·API 계약 범위의 파일은 계약 작업만 고친다. 구현 중 계약이 바뀌어야 하면 멈추고 보고한다.
