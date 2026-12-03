@@ -5,6 +5,7 @@ import { LayoutPage } from './layout/LayoutPage.tsx';
 import { type Route, useRoute } from './lib/route.ts';
 import { useSpaceSky } from './space/useSpaceSky.ts';
 import { MailPage } from './mail/MailPage.tsx';
+import { ServerStatusPage } from './serverstatus/ServerStatusPage.tsx';
 import { StartScreen } from './start/StartScreen.tsx';
 import { StocksRedirect } from './stockslink/StocksRedirect.tsx';
 
@@ -14,6 +15,7 @@ const TITLES = {
   stocks: '주식',
   hackathons: '공모전',
   mail: '메일',
+  server: '서버 상태',
   layout: '배치 미리보기',
 } as const;
 
@@ -23,12 +25,13 @@ function view(route: Route) {
     case 'stocks': return <StocksRedirect />;
     case 'hackathons': return <HackathonsPage />;
     case 'mail': return <MailPage />;
+    case 'server': return <ServerStatusPage />;
     case 'layout': return <LayoutPage />;
     default: return <StartScreen />;
   }
 }
 
-/** One page, six views; only the visible view is mounted, so hidden ones run no animation or timers. */
+/** One page, seven views; only the visible view is mounted, so hidden ones run no animation or timers. */
 export default function App() {
   const route = useRoute();
   const nebula = useRef<HTMLCanvasElement>(null);
@@ -39,7 +42,7 @@ export default function App() {
     document.title = TITLES[route];
   }, [route]);
 
-  const dived = route === 'stocks' || route === 'hackathons' || route === 'mail';
+  const dived = route === 'stocks' || route === 'hackathons' || route === 'mail' || route === 'server';
   return (
     <>
       {/* Pages opened from a widget lie below the dashboard: the same sky, pushed further in and darker.

@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import type { ServerSample } from './model.ts';
+import { chartPath, formatBytes, formatDuration, fullestDisk, reasonText } from './serverStatus.ts';
+
+describe('server status display', () => {
+  it.each([[0, '0 B'], [1023, '1023 B'], [1536, '1.5 KB'], [10 * 1024 ** 2, '10 MB'], [29158760448, '27 GB']])('formats %d bytes', (bytes, text) => {
+    expect(formatBytes(bytes)).toBe(text);
+  });
+
+  it.each([[59, '0분'], [3720, '1시간 2분'], [93784, '1일 2시간']])('formats %d seconds', (seconds, text) => {
+    expect(formatDuration(seconds)).toBe(text);
+  });
+
+  it('names the fullest disk', () => {
+    const disks = [{ mount: '/', total: 1, used: 1, percent: 40 }, { mount: '/boot', total: 1, used: 1, percent: 90 }];
+    expect(fullestDisk(disks)?.mount).toBe('/boot');
+    expect(fullestDisk([])).toBeNull();
+  });
+
+  it('writes each reason with its limit', () => {
+    expect(reasonText({ level: 'problem', metric: 'cpu', name: '', value: 97.4, limit: 95 })).toBe('CPU 97% (기준 95%)');
+    expect(reasonText({ level: 'warn', metric: 'disk', name: '/', value: 89.7, limit: 85 })).toBe('디스크 / 90% (기준 85%)');
+    expect(reasonText({ level: 'warn', metric: 'temperature', name: 'k10temp Tctl', value: 81.2, limit: 80 })).toBe('온도 k10temp Tctl 81℃ (기준 80℃)');
+    expect(reasonText({ level: 'problem', metric: 'unit', name: 'web', value: null, limit: null })).toBe('web 꺼짐');
+    expect(reasonText({ level: 'warn', metric: 'unit-run', name: 'runner', value: null, limit: null })).toBe('runner 마지막 실행 실패');
+  });
+
+  it('draws a line that breaks at gaps and missing figures', () => {
+    const minute = 60_000;
+    const samples: ServerSample[] = [
+      { at: -minute, cpu: 10, memory: null, disk: null }, // before the window
+      { at: 0, cpu: 0, memory: null, disk: null },
+      { at: minute, cpu: 50, memory: null, disk: null },
+      { at: 2 * minute, cpu: null, memory: null, disk: null },
+      { at: 3 * minute, cpu: 100, memory: null, disk: null },
+      { at: 10 * minute, cpu: 150, memory: null, disk: null }, // after a gap; clamped to 100
+    ];
+    expect(chartPath(samples, 'cpu', 0, 10 * minute, 100, 50)).toBe('M0.0 50.0 L10.0 25.0 M30.0 0.0 M100.0 0.0');
+    expect(chartPath(samples, 'memory', 0, 10 * minute, 100, 50)).toBe('');
+  });
+});

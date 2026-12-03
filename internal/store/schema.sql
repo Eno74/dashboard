@@ -186,3 +186,26 @@ CREATE TABLE IF NOT EXISTS gmail_tokens (
   updated_at    INTEGER NOT NULL,
   PRIMARY KEY (user_id, google_sub)
 ) STRICT;
+
+-- Server status (internal/serverstatus), not account data. One sample a minute of the machine the
+-- server runs on: CPU, memory and the fullest disk in percent (NULL when unreadable).
+-- Samples older than 7 days are deleted on each insert.
+CREATE TABLE IF NOT EXISTS server_samples (
+  at     INTEGER PRIMARY KEY,
+  cpu    REAL,
+  memory REAL,
+  disk   REAL
+) STRICT;
+
+-- Each watched service's first sighting and every change between up and down.
+-- unit: the DASHBOARD_STATUS_UNITS entry without its label. Rows older than 90 days are deleted,
+-- except each unit's latest.
+CREATE TABLE IF NOT EXISTS server_unit_changes (
+  id    INTEGER PRIMARY KEY,
+  unit  TEXT    NOT NULL,
+  at    INTEGER NOT NULL,
+  up    INTEGER NOT NULL CHECK (up IN (0, 1)),
+  state TEXT    NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS server_unit_changes_unit ON server_unit_changes (unit, id);

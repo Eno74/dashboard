@@ -69,6 +69,7 @@ flowchart LR
 | `internal/stockslink` | 별도 주식 서비스로 가는 링크(`GET /api/stocks-link`)와 소유자용 요약 전달(`GET /api/stocks-summary`, `Register`). `Load`가 `DASHBOARD_STOCKS_URL`(비우면 `https://stocks.eno74.party`)을 읽는다('주식 서비스') |
 | `internal/economy` | ECOS 주요 통계(`GET /api/economy/indicators`) |
 | `internal/hackathons` | 공모전 목록(`GET /api/hackathons`), 계정별 표시(`/api/contest-marks`), 공모전 brief 요청·조회(`/api/contest-briefs*`, `contest_briefs.go`), 러너 상태(`/api/contest-runner`, `runner_status.go`)와 러너 API(`/api/runner/*`, `contest_runner.go`·`runner_status.go`, 계약 `docs/contest-runner-api.md`). 출처 파일(`hackathons_<출처>.go`)과 `testdata/`도 함께 옮겼고 파일 이름은 그대로다 |
+| `internal/serverstatus` | 서버 컴퓨터(ser8) 상태(`/api/server-status*`, `Register`, '서버 상태' 절): `serverstatus.go`(설정·라우트·수집 주기·소유자 확인), `collect.go`(`/proc`·`/sys`·statfs 읽기), `units.go`(감시 서비스와 상태 변화 기록), `judge.go`(판정 `Judge`·기준값), `history.go`(1분 샘플), `processes.go`(메모리 상위 프로세스). `main.go`가 `go Run()`으로 수집을 시작한다 |
 | `internal/testutil` | 기능 패키지 테스트가 같이 쓰는 요청 도우미(`Authed`·`SessionUser` 대역, `OAuth` 테스트 클라이언트, 쿠키 검사). 테스트만 import한다 |
 
 의존 방향은 `cmd/server` → `internal/<기능>` → `internal/store`·`internal/shared`다. 기능 패키지는 다른 기능 패키지를 import하지 않는다. `auth`·`calendar`·`mail`은 `oauth`를 같이 쓰고 서로 import하지 않는다: `main.go`가 `auth.New`에 `calendar.Forget`을, `mail.New`에 `auth.SessionUser`를 넘긴다. 세션 확인은 `auth`에 있으므로 기능 패키지는 `Register(mux, authed)`로 `auth.Authed`를 받아 자기 라우트를 등록한다. 메일 OAuth 콜백은 `mail.Register`가 받는 로그인 요청 제한(`*ratelimit.Limiter`)을 같이 쓴다. 핸들러 모양은 `func(w http.ResponseWriter, r *http.Request, uid int64)`다. 요약 카드처럼 계정 확인이 더 있으면 패키지가 핸들러 안에서 한다.
@@ -123,6 +124,9 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | GET | `/api/runner/contests?status=pending` | `Authorization: Bearer <DASHBOARD_RUNNER_TOKEN>`, 세션 쿠키 무시 | 200 `RunnerContest[]` 기다리는 공모전, 요청이 오래된 순 최대 50개. 토큰 미설정·32자 미만 404, 토큰 없음·틀림 401, `status`가 `pending`이 아님 400. 계약 전체는 `docs/contest-runner-api.md` |
 | PUT | `/api/runner/briefs` | 같은 토큰, brief 본문 256KiB | 204 저장(같은 본문이면 아무것도 바꾸지 않음), 요청한 적 없는 `id` 404, 형식·크기 오류 400 |
 | PUT | `/api/runner/status` | 같은 토큰, 상태 본문 16KiB | 204. 마지막 보고를 바꾸고 `lastRun`을 `at`으로 중복 없이 실행 기록에 더한다(최근 20개). 형식·크기 오류 400 |
+| GET | `/api/server-status` | 세션 쿠키(`DASHBOARD_STATUS_EMAIL` 소유자만) | 200 `ServerStatus`: 서버가 1분마다 읽은 최신 상태(판정·이유·기준값, CPU·부하, 메모리·스왑, 디스크, 켜진 시간, 네트워크, 온도, 감시 서비스, 읽지 못한 부분). 요청이 읽기를 일으키지 않는다. 소유자가 아닌 계정 403, 서버 시작 직후 첫 읽기 전 503 |
+| GET | `/api/server-status/history` | 같음 | 200 `ServerSample[]`: 지난 24시간의 1분 샘플(CPU·메모리·가장 찬 디스크 퍼센트), 오래된 것부터. 소유자가 아닌 계정 403 |
+| GET | `/api/server-status/processes` | 같음 | 200 `ServerProcess[]`: 상주 메모리(`VmRSS`)가 큰 프로세스 10개(사용자 계정 이름·`comm` 이름·바이트), 요청할 때 `/proc`에서 읽는다. 명령줄 인자는 읽지 않는다. 소유자가 아닌 계정 403 |
 | GET | `/api/meals?dorm=kb` | `dorm`은 `kb`·`sunglim`·`surim`(기본 `kb`) | 200 `DormMenu`, 생활관 사이트(`/livng/dining/?foodtype=`)의 이번 주 식단. 서버가 학사별로 30분 캐시한다. `dorm` 오류 400, 상위 실패·구조 변경(식단 행 없음) 502 |
 | GET | `/api/mail/gmail` | 세션 쿠키 | 200 `GmailAccount[] { id, email }`, 이 계정이 연결한 Gmail(연결 순). `id`는 Google 계정 id(`sub`, 숫자) |
 | GET | `/api/mail/gmail/connect` | 세션 쿠키 | state·PKCE를 `__Host-dashboard_gmail_oauth`(10분)에 두고 Google 동의 화면(`openid email https://www.googleapis.com/auth/gmail.readonly`, `access_type=offline`, `prompt=select_account consent`)으로 303. redirect URI는 `GOOGLE_REDIRECT_URL`과 같은 출처의 `/api/mail/gmail/callback` |
@@ -141,7 +145,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 
 `/`은 홈페이지를 제공하며 미구현 `/api/*`는 404다. 제거된 `/api/layout`은 410 Gone으로 응답해 구버전 탭이 이를 정상 빈 배치로 해석하지 않게 한다. 배치 읽기·쓰기 기능은 제공하지 않는다. Todo 입력은 본문 1MiB 제한을 포함해 오류 시 400, 없음 404다.
 
-화면은 주소의 해시로 고른다(`web/src/lib/route.ts`). 공모전 화면의 탭은 각자 해시를 가진다: 신청 `#/hackathons`, 러너 `#/hackathons/runner`, 현황 `#/hackathons/briefs`(모르는 하위 주소는 신청). 탭 막대는 `layout/PageTabs.tsx`다. 탭을 바꾸면 기록이 하나 쌓여 브라우저 뒤로가기가 앞 탭으로 가고, 첫 탭에서 한 번 더 누르면 대시보드로 나간다. 옛 주식 주소(`#/stocks…`)는 주식 서비스로 넘긴다('주식 서비스'). 해시는 서버로 가지 않으므로 새로 고침·직접 링크도 `/` 하나로 열린다.
+화면은 주소의 해시로 고른다(`web/src/lib/route.ts`). 공모전 화면의 탭은 각자 해시를 가진다: 신청 `#/hackathons`, 러너 `#/hackathons/runner`, 현황 `#/hackathons/briefs`(모르는 하위 주소는 신청). 탭 막대는 `layout/PageTabs.tsx`다. 탭을 바꾸면 기록이 하나 쌓여 브라우저 뒤로가기가 앞 탭으로 가고, 첫 탭에서 한 번 더 누르면 대시보드로 나간다. 서버 상태 위젯에서 들어가는 자세히 보기는 `#/server`다. 옛 주식 주소(`#/stocks…`)는 주식 서비스로 넘긴다('주식 서비스'). 해시는 서버로 가지 않으므로 새로 고침·직접 링크도 `/` 하나로 열린다.
 
 
 - 수집 실패와 달리 검증된 빈 시간표 저장은 유효하다. 단순한 기본값으로 서버는 미저장 학기와 저장된 빈 학기를 구분하지 않고 `[]`를 반환한다. 별도 학기 상태 테이블은 만들지 않으며, 수집 실패는 배열이 아니라 오류로 전달한다.
@@ -180,6 +184,9 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | `DASHBOARD_STOCKS_EMAIL` | 선택. 요약 카드(`/api/stocks-summary`)를 볼 단 하나의 계정 이메일. 앞뒤 공백·대소문자를 무시하며 비우면 요약은 누구에게도 보이지 않는다(403, 링크만) |
 | `DASHBOARD_STOCKS_URL` | 선택. 주식 서비스의 https origin(경로·쿼리 없이, 토큰이 가므로 `http`는 루프백 주소에만 허용). 비우면 `https://stocks.eno74.party`. 형식이 틀리면 서버가 시작하지 않는다 |
 | `DASHBOARD_STOCKS_SUMMARY_TOKEN` | 선택. 주식 서비스의 `STOCKS_SUMMARY_TOKEN`과 같은 값(`openssl rand -base64 48`). 앞뒤 공백을 빼고 32자 이상이어야 요약 카드가 켜지고, 아니면 `/api/stocks-summary`는 503(변수 이름만 로그). 서버만 읽고 서비스로만 보낸다 |
+| `DASHBOARD_STATUS_EMAIL` | 선택. 서버 상태(`/api/server-status*`)를 볼 단 하나의 계정 이메일. 앞뒤 공백·대소문자를 무시하며 비우면 아무도 보지 못한다(403). 프로세스 사용자·서비스 이름이 서버 내부를 드러내므로 소유자에게만 보인다 |
+| `DASHBOARD_STATUS_UNITS` | 선택. 감시할 서비스, 쉼표 구분. 항목은 `[이름표=]유닛`(시스템 유닛, `systemctl show`), `[이름표=]user:유닛`(대시보드가 도는 계정의 사용자 유닛, `systemctl --user show`), `[이름표=]proc:이름`(그 `comm` 이름의 프로세스가 도는지. 다른 계정의 사용자 유닛·컨테이너처럼 sudo 없이 systemd로 못 읽는 것). 예: `web=web.service,user:tunnel,backup.timer,vault=proc:vault`. 형식이 틀린 항목은 몇 번째인지만 로그에 남기고 건너뛴다. 실제 목록은 저장소에 넣지 않고 ser8 `server.env`에만 둔다 |
+| `DASHBOARD_STATUS_CPU`, `DASHBOARD_STATUS_MEMORY`, `DASHBOARD_STATUS_DISK`, `DASHBOARD_STATUS_TEMPERATURE` | 선택. 판정 기준 `주의,문제`(퍼센트, 온도는 °C). 비우면 85,95(온도 80,90). `0 < 주의 ≤ 문제`가 아니면 변수 이름만 로그에 남기고 기본값을 쓴다 |
 | `DASHBOARD_WEB_DIR` | 정적 웹 빌드 경로. 비어 있으면 `web/dist` |
 | `DORM_MEAL_BASE_URL` | 생활관 사이트 주소 재정의(테스트용). 비어 있으면 `https://housing.seoultech.ac.kr` |
 | `ECOS_API_KEY` | 선택. 한국은행 ECOS Open API 인증키(ecos.bok.or.kr에서 무료 발급). 비우면 `/api/economy/indicators`는 503이다. 키는 요청 경로에 들어가므로 URL과 요청 오류를 로그에 남기지 않고 ECOS `RESULT.CODE`만 남긴다. 바꾸면 다음 요청에서 새 키로 다시 받는다 |
@@ -251,6 +258,17 @@ OAuth 앱은 Google 심사 없이 '프로덕션'으로 게시한다. 민감한 �
 - 요약 토큰 `DASHBOARD_STOCKS_SUMMARY_TOKEN`은 서비스의 `STOCKS_SUMMARY_TOKEN`과 같은 값이다. 빠졌거나 32자보다 짧으면 시작 때 `DASHBOARD_STOCKS_SUMMARY_TOKEN is unset or shorter…`가 찍히고 카드는 링크만 보인다.
 - 확인: 소유자 계정으로 대시보드를 열어 요약 카드(시장 날씨, 종목·가격·등락률·등급, 출처와 기준 시각)의 종목·등락률이 서비스 화면과 같은지, 종목을 누르면 서비스의 그 종목 화면으로 가는지, 다른 계정에는 링크만 보이는지, `/api/stocks/watchlist`가 404인지 본다.
 - 예전 운영 `server.env`에 남은 주식 키(`DASHBOARD_STOCKS_MEMBERS`, `TOSS_*`, `KIS_*`, `ALPHAVANTAGE_API_KEY`, `DART_API_KEY`, `DATA_GO_KR_API_KEY`, `FRED_API_KEY`)는 이제 읽지 않으므로 소유자가 지운다. `DASHBOARD_BROKER_KEY`는 `stock_broker_links` 표를 지운 뒤에 지운다(그 전에 지우면 남은 암호문은 열 수 없게 될 뿐 동작은 같다).
+
+## 서버 상태
+
+대시보드 서버가 자기가 도는 컴퓨터(ser8)를 직접 읽는다(`internal/serverstatus`). ssh·sudo를 쓰지 않고 `dashboard` 계정 권한으로 읽을 수 있는 것만 읽는다.
+
+- 수집: 시작할 때 기준값을 한 번 읽고 10초 뒤부터 1분마다 읽는다. CPU(`/proc/stat`, 직전 읽기와의 차이)·부하(`/proc/loadavg`)·메모리(`/proc/meminfo`)·켜진 시간(`/proc/uptime`)·디스크(`/proc/self/mounts`의 `/dev/` 실제 파일 시스템을 `statfs`)·네트워크(`/proc/net/dev`)·온도(`/sys/class/hwmon`)와 감시 서비스다. 감시 서비스는 시스템 유닛 전부를 `systemctl show --timestamp=unix` 한 번에, 사용자 유닛을 `systemctl --user show` 한 번에 읽고, 타이머가 있으면 타이머가 띄우는 서비스(`Triggers`)를 한 번 더 읽는다. `proc:` 항목이 있을 때만 `/proc/<pid>/status`의 이름을 훑는다. systemctl은 비밀값이 든 서버 환경을 물려받지 않게 최소 환경(`LC_ALL=C`, 사용자 유닛이면 `XDG_RUNTIME_DIR=/run/user/<uid>`)으로 5초 제한을 두고 실행한다. 프로세스 목록은 요청할 때만 읽는다.
+- 저장: 최신 읽기는 메모리에만 두고, 1분 샘플(CPU·메모리·가장 찬 디스크)은 `server_samples`에 7일, 감시 서비스의 켜짐↔꺼짐 변화는 `server_unit_changes`에 90일(서비스마다 마지막 변화는 계속) 둔다([데이터 모델](data-model.md) 3절).
+- 판정: `judge.go`의 `Judge`가 한 곳에서 정한다. 기준은 `Thresholds`(`DASHBOARD_STATUS_CPU` 등, 6절), 이유는 `Reason` 목록이고 전체 판정은 가장 나쁜 이유다. 감시 서비스 꺼짐은 문제, 타이머의 마지막 실행 실패와 읽지 못한 서비스는 주의다.
+- 읽을 수 없는 것: 다른 계정의 사용자 유닛은 그 계정의 사용자 버스가 막혀 있어 `proc:`로 프로세스가 도는지만 본다(마지막 변화 시각은 대시보드가 처음 본 때부터). 온도는 hwmon이 내주는 센서만 있다. 한 부분을 못 읽으면 그 부분만 비우고 `unavailable`에 적으며 나머지는 그대로 보인다.
+- 알림(다음 단계): 판정과 서비스 변화가 `collect` 한 곳에서 나오므로, 알림은 `collect`가 새 `Status`(이전 판정과 비교)와 `trackUnits`가 기록한 변화를 받아 보내면 된다.
+- 확인: 배포 뒤 `systemctl is-active dashboard`, 서버 로그에 `server status units:`가 없는지, 소유자 계정으로 `#/server`를 열어 감시 서비스가 모두 켜짐인지 본다. 로그인 없이 `/api/server-status`는 401이다.
 
 ## Gmail·Microsoft 메일 설정
 

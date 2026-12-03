@@ -124,7 +124,7 @@ func TestRunnerTokenAndSessionStayApart(t *testing.T) {
 	// The token is refused everywhere else.
 	for _, tc := range []struct{ method, path string }{
 		{"GET", "/api/contest-marks"}, {"GET", "/api/contest-briefs"}, {"POST", "/api/contest-briefs/requests"}, {"GET", "/api/contest-runner"},
-		{"GET", "/api/hackathons"}, {"GET", "/api/todos"}, {"GET", "/api/auth/me"}, {"GET", "/api/stocks-summary"},
+		{"GET", "/api/hackathons"}, {"GET", "/api/todos"}, {"GET", "/api/auth/me"}, {"GET", "/api/stocks-summary"}, {"GET", "/api/server-status"},
 	} {
 		testutil.Expect(t, runner(tc.method, tc.path, `{}`), http.StatusUnauthorized)
 	}

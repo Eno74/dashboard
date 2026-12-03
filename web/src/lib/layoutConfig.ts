@@ -2,7 +2,7 @@
 // Moving, resizing, removing a card or adding a planned placeholder is an edit
 // to this file only. README '배치와 위젯 자리' explains each step, and #/layout
 // previews every page from this file.
-import { DASHBOARD_HASH, HACKATHONS_HASH, hackathonsHash, MAIL_HASH } from './route.ts';
+import { DASHBOARD_HASH, HACKATHONS_HASH, hackathonsHash, MAIL_HASH, SERVER_STATUS_HASH } from './route.ts';
 
 /** A feature that is not built yet: a dashed card with its name, a short note and its issue. */
 export interface PlannedSlot {
@@ -72,6 +72,7 @@ export const PAGE_CARDS = {
   hackathonsRunner: ['status', 'runs'],
   hackathonsBriefs: ['summary', 'briefs'],
   mail: ['folders', 'messages', 'reader'],
+  serverStatus: ['summary', 'cpu', 'memory', 'disks', 'history', 'services', 'processes', 'network', 'temperatures'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type GridPageId = keyof typeof PAGE_CARDS;
@@ -100,6 +101,7 @@ export const DASHBOARD_LAYOUT: BoardPage = {
     { widget: 'meals', w: 4, h: 7 },
     { widget: 'crypto', w: 4, h: 5 },
     { widget: 'economy', w: 4, h: 5 },
+    { widget: 'server-status', w: 4, h: 5 },
     { widget: 'hackathons', w: 4, h: 5 },
   ],
 };
@@ -131,6 +133,15 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
       { span: 2, slots: ['folders'] },
       { span: 3, slots: ['messages'] },
       { span: 7, slots: ['reader'] },
+    ],
+  },
+  serverStatus: {
+    title: '서버 상태',
+    hash: SERVER_STATUS_HASH,
+    columns: [
+      { span: 12, slots: ['summary', { row: ['cpu', 'memory', 'disks'] }, 'history'] },
+      { span: 7, slots: ['services', 'processes'] },
+      { span: 5, slots: ['network', 'temperatures'] },
     ],
   },
 };

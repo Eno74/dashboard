@@ -14,6 +14,7 @@ import (
 	"dashboard/internal/hackathons"
 	"dashboard/internal/mail"
 	"dashboard/internal/oauth"
+	"dashboard/internal/serverstatus"
 	"dashboard/internal/shared"
 	"dashboard/internal/stockslink"
 	"dashboard/internal/store"
@@ -28,7 +29,7 @@ func newTestServer(t *testing.T, path string) (*server, http.Handler) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	google, tokens := testutil.OAuth(t)
-	s := &server{db: db, hackathons: hackathons.New(db)}
+	s := &server{db: db, hackathons: hackathons.New(db), serverStatus: serverstatus.Load(db)}
 	if s.stocksLink, err = stockslink.Load(db); err != nil {
 		t.Fatal(err)
 	}

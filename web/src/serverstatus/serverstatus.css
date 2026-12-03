@@ -1,0 +1,51 @@
+/* Server status page (#/server). The page shell and cards are in styles/layout.css; the verdict pill
+   and percentage bars (.status-level, .status-meter) in widgets/widgets.css. */
+.server-status {
+  --widget-accent: #8fd3a8;
+  font-variant-numeric: tabular-nums;
+}
+.server-status-muted { color: #a7b4cc; font-size: .8rem; }
+
+.server-status-summary { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .4rem .8rem; }
+.server-status-summary .status-level { font-size: .95rem; padding: 2px 12px; }
+.server-status-reasons { display: flex; flex-wrap: wrap; gap: .3rem .9rem; margin: 0; padding: 0; list-style: none; }
+.server-status-reasons li::before { content: '●'; margin-inline-end: .35em; color: #f6c177; }
+.server-status-reasons li[data-level='problem']::before { color: #ff7b7b; }
+
+/* Cores as small vertical bars, as many per row as fit. */
+.server-status-cores {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(1.1rem, 1fr));
+  gap: .35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.server-status-cores li { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.server-status-core-bar { position: relative; width: 100%; height: 3rem; border-radius: 4px; background: #ffffff14; overflow: hidden; }
+.server-status-core-bar > span { position: absolute; inset: auto 0 0 0; background: var(--widget-accent); }
+.server-status-core-label { color: #a7b4cc; font-size: .65rem; }
+
+.server-status-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-4); }
+.server-status-chart { margin: 0; min-width: 0; }
+.server-status-chart figcaption { display: flex; justify-content: space-between; margin-bottom: .3rem; color: #a7b4cc; font-size: .85rem; }
+.server-status-chart figcaption strong { color: #e6ecf5; }
+.server-status-chart svg { display: block; width: 100%; height: 7rem; border-radius: 8px; background: #ffffff08; }
+.server-status-chart-grid { stroke: #ffffff14; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.server-status-chart-limit { stroke: #f6c17788; stroke-width: 1; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
+.server-status-chart-line { fill: none; stroke: var(--widget-accent); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.server-status-chart-axis { display: flex; justify-content: space-between; margin-top: .2rem; color: #a7b4cc; font-size: .7rem; }
+
+.server-status-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.server-status-table th { padding: 0 .5rem .35rem 0; color: #a7b4cc; font-size: .75rem; font-weight: 500; text-align: start; }
+.server-status-table td { padding: .3rem .5rem .3rem 0; border-top: 1px solid #dbe8ff14; vertical-align: baseline; overflow-wrap: anywhere; }
+.server-status-unit-state { color: #8fe3b0; }
+.server-status-table tr[data-up='false'] .server-status-unit-state { color: #ff7b7b; }
+.server-status-table tr[data-up='unknown'] .server-status-unit-state { color: #f6c177; }
+.server-status-unit-failed { color: #f6c177; font-size: .8rem; }
+
+.server-status-sensors { display: flex; flex-direction: column; gap: .3rem; margin: 0; padding: 0; list-style: none; font-size: .85rem; }
+.server-status-sensors li { display: flex; justify-content: space-between; gap: .5rem; }
+.server-status-sensors li span { color: #a7b4cc; }
+.server-status-sensors li[data-level='warn'] strong { color: #f6c177; }
+.server-status-sensors li[data-level='problem'] strong { color: #ff7b7b; }

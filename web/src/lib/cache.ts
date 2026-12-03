@@ -8,6 +8,7 @@ import {
 } from '../hackathons/api.ts';
 import { isMailBox } from '../mail/api.ts';
 import { isStocksLink, isStocksSummary } from '../stockslink/api.ts';
+import { isServerStatus } from '../serverstatus/api.ts';
 import { KOREAN_REGIONS } from '../hackathons/hackathons.ts';
 import { isRecord } from './guards.ts';
 import type {
@@ -36,6 +37,7 @@ import type {
 } from '../hackathons/model.ts';
 import type { MailBox } from '../mail/model.ts';
 import type { StocksLink, StocksSummary } from '../stockslink/model.ts';
+import type { ServerStatus } from '../serverstatus/model.ts';
 import { defineStore, removeStoredValues, type Store } from './store.ts';
 import { isDashboardLayout } from './layout.ts';
 
@@ -94,6 +96,8 @@ export const caches = {
   hackathons: defineCache<HackathonList>('hackathons', isHackathonList),
   /** This account's interested / applied / hidden marks on contests; a list stored before marks kept their contest is dropped. */
   contestMarks: defineCache<ContestMark[]>('contestMarks', isContestMarkList),
+  /** The status owner's view of the server's machine; cleared with the account's caches. Malformed stored shapes are dropped. */
+  serverStatus: defineCache<ServerStatus>('serverStatus', isServerStatus),
 };
 
 /** When this device last opened the contests page; null before the first visit. */
@@ -109,7 +113,7 @@ const MAIL_CACHE_PREFIX = 'dashboard:cache:mail:';
 // (and the holdings, trade records and rules withdrawn before); values stored before then are still
 // cleared with the account's caches.
 function isAccountCacheKey(key: string): boolean {
-  return /^dashboard:cache:(links|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|stocksEvents|stocksWeather|stocksGrades|stocksRules|stocksSummary|contestMarks)$/.test(key) ||
+  return /^dashboard:cache:(links|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|stocksEvents|stocksWeather|stocksGrades|stocksRules|stocksSummary|contestMarks|serverStatus)$/.test(key) ||
     key.startsWith('dashboard:cache:timetable:') || key.startsWith(MAIL_CACHE_PREFIX);
 }
 

@@ -1,0 +1,118 @@
+// The machine the dashboard server runs on (internal/serverstatus). Sizes are bytes, rates bytes per
+// second, shares percent (0–100), times Unix milliseconds.
+
+/** Overall verdict: ok (정상), warn (주의), problem (문제). */
+export type StatusLevel = 'ok' | 'warn' | 'problem';
+
+/**
+ * What a reason is about: a figure over its limit, a watched service down (`unit`), a watched
+ * timer whose last run failed (`unit-run`) or a service that could not be read (`unit-unknown`).
+ */
+export type ReasonMetric = 'cpu' | 'memory' | 'disk' | 'temperature' | 'unit' | 'unit-run' | 'unit-unknown';
+
+/** One cause of a verdict worse than ok. `name` is the mount, sensor or service ('' for CPU and memory). */
+export interface StatusReason {
+  level: Exclude<StatusLevel, 'ok'>;
+  metric: ReasonMetric;
+  name: string;
+  /** The figure and the limit it reached (percent, or °C for temperatures); null for services. */
+  value: number | null;
+  limit: number | null;
+}
+
+/** At or above `warn` is warn, at or above `problem` is problem. */
+export interface StatusLimit {
+  warn: number;
+  problem: number;
+}
+
+export interface StatusThresholds {
+  cpu: StatusLimit;
+  memory: StatusLimit;
+  disk: StatusLimit;
+  temperature: StatusLimit;
+}
+
+export interface ServerCpu {
+  /** All cores over the last minute; null just after the server started. */
+  percent: number | null;
+  cores: number[];
+  /** 1, 5 and 15 minute load average; null when unreadable. */
+  load: [number, number, number] | null;
+}
+
+export interface ServerMemory {
+  total: number;
+  /** Memory programs hold (total − available). */
+  used: number;
+  percent: number;
+  swapTotal: number;
+  swapUsed: number;
+}
+
+export interface ServerDisk {
+  mount: string;
+  total: number;
+  used: number;
+  percent: number;
+}
+
+export interface ServerInterface {
+  name: string;
+  /** Null on the first reading after the server started. */
+  rxRate: number | null;
+  txRate: number | null;
+  rxTotal: number;
+  txTotal: number;
+}
+
+export interface ServerSensor {
+  name: string;
+  celsius: number;
+}
+
+/** A watched service (DASHBOARD_STATUS_UNITS). */
+export interface ServerUnit {
+  name: string;
+  /** Null when it could not be read this time. */
+  up: boolean | null;
+  /** systemd's "active (running)", or "running" / "not running" for a process check. */
+  state: string;
+  lastRunFailed: boolean;
+  /** When it last went up or down; null before the first sighting was stored. */
+  changedAt: number | null;
+}
+
+/** Sections the server could not read. */
+export type StatusSection = 'uptime' | 'cpu' | 'load' | 'memory' | 'disks' | 'network' | 'temperatures' | 'units';
+
+/** GET /api/server-status (status owner only): the latest reading, taken once a minute. */
+export interface ServerStatus {
+  at: number;
+  level: StatusLevel;
+  reasons: StatusReason[];
+  thresholds: StatusThresholds;
+  uptimeSeconds: number | null;
+  cpu: ServerCpu;
+  memory: ServerMemory | null;
+  disks: ServerDisk[];
+  network: ServerInterface[];
+  temperatures: ServerSensor[];
+  units: ServerUnit[];
+  unavailable: StatusSection[];
+}
+
+/** One minute of GET /api/server-status/history (the last 24 hours); `disk` is the fullest disk. */
+export interface ServerSample {
+  at: number;
+  cpu: number | null;
+  memory: number | null;
+  disk: number | null;
+}
+
+/** One of GET /api/server-status/processes: the biggest by resident memory. Never the command line. */
+export interface ServerProcess {
+  user: string;
+  command: string;
+  memoryBytes: number;
+}

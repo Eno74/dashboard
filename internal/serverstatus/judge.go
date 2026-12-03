@@ -1,0 +1,139 @@
+package serverstatus
+
+import (
+	"log"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// Level is the overall verdict the widget and the page show (and alerts will use).
+type Level string
+
+const (
+	LevelOK      Level = "ok"
+	LevelWarn    Level = "warn"
+	LevelProblem Level = "problem"
+)
+
+// Limit is one figure's two thresholds: at or above Warn is warn, at or above Problem is problem.
+type Limit struct {
+	Warn    float64 `json:"warn"`
+	Problem float64 `json:"problem"`
+}
+
+// Thresholds are the limits of the judged figures: percentages, and °C for temperatures.
+type Thresholds struct {
+	CPU         Limit `json:"cpu"`
+	Memory      Limit `json:"memory"`
+	Disk        Limit `json:"disk"`
+	Temperature Limit `json:"temperature"`
+}
+
+// defaultThresholds apply when the variable is unset or malformed.
+var defaultThresholds = Thresholds{
+	CPU:         Limit{Warn: 85, Problem: 95},
+	Memory:      Limit{Warn: 85, Problem: 95},
+	Disk:        Limit{Warn: 85, Problem: 95},
+	Temperature: Limit{Warn: 80, Problem: 90},
+}
+
+// Reason is one cause of a verdict worse than ok.
+type Reason struct {
+	Level Level `json:"level"`
+	// Metric is cpu, memory, disk, temperature, unit (a watched service is down), unit-run (a
+	// watched timer's last run failed) or unit-unknown (a watched service could not be read).
+	Metric string `json:"metric"`
+	// Name is the mount, sensor or service; "" for cpu and memory.
+	Name string `json:"name"`
+	// Value is the figure (percent or °C) and Limit the threshold it reached; null for services.
+	Value *float64 `json:"value"`
+	Limit *float64 `json:"limit"`
+}
+
+// Judge decides the verdict of a reading: a watched service down is a problem, a timer whose last
+// run failed a warning, and each figure is compared with its Limit. The verdict is the worst reason.
+func Judge(st *Status, t Thresholds) (Level, []Reason) {
+	reasons := []Reason{}
+	check := func(metric, name string, value float64, limit Limit) {
+		level := LevelOK
+		threshold := limit.Warn
+		if value >= limit.Problem {
+			level, threshold = LevelProblem, limit.Problem
+		} else if value >= limit.Warn {
+			level = LevelWarn
+		}
+		if level != LevelOK {
+			reasons = append(reasons, Reason{Level: level, Metric: metric, Name: name, Value: &value, Limit: &threshold})
+		}
+	}
+	for _, u := range st.Units {
+		if u.Up == nil {
+			reasons = append(reasons, Reason{Level: LevelWarn, Metric: "unit-unknown", Name: u.Name})
+		} else if !*u.Up {
+			reasons = append(reasons, Reason{Level: LevelProblem, Metric: "unit", Name: u.Name})
+		} else if u.LastRunFailed {
+			reasons = append(reasons, Reason{Level: LevelWarn, Metric: "unit-run", Name: u.Name})
+		}
+	}
+	if st.CPU.Percent != nil {
+		check("cpu", "", *st.CPU.Percent, t.CPU)
+	}
+	if st.Memory != nil {
+		check("memory", "", st.Memory.Percent, t.Memory)
+	}
+	for _, d := range st.Disks {
+		check("disk", d.Mount, d.Percent, t.Disk)
+	}
+	for _, temp := range st.Temperatures {
+		check("temperature", temp.Name, temp.Celsius, t.Temperature)
+	}
+	level := LevelOK
+	for _, r := range reasons {
+		if r.Level == LevelProblem {
+			level = LevelProblem
+			break
+		}
+		level = LevelWarn
+	}
+	return level, reasons
+}
+
+// loadThresholds reads DASHBOARD_STATUS_CPU, _MEMORY, _DISK and _TEMPERATURE, each "warn,problem".
+func loadThresholds() Thresholds {
+	t := defaultThresholds
+	for _, v := range []struct {
+		env   string
+		limit *Limit
+	}{
+		{"DASHBOARD_STATUS_CPU", &t.CPU},
+		{"DASHBOARD_STATUS_MEMORY", &t.Memory},
+		{"DASHBOARD_STATUS_DISK", &t.Disk},
+		{"DASHBOARD_STATUS_TEMPERATURE", &t.Temperature},
+	} {
+		raw := strings.TrimSpace(os.Getenv(v.env))
+		if raw == "" {
+			continue
+		}
+		limit, ok := parseLimit(raw)
+		if !ok {
+			log.Printf("%s ignored: want \"warn,problem\" with 0 < warn <= problem", v.env)
+			continue
+		}
+		*v.limit = limit
+	}
+	return t
+}
+
+func parseLimit(raw string) (Limit, bool) {
+	warnText, problemText, found := strings.Cut(raw, ",")
+	if !found {
+		return Limit{}, false
+	}
+	warn, err1 := strconv.ParseFloat(strings.TrimSpace(warnText), 64)
+	problem, err2 := strconv.ParseFloat(strings.TrimSpace(problemText), 64)
+	if err1 != nil || err2 != nil || !(warn > 0 && warn <= problem) {
+		return Limit{}, false
+	}
+	return Limit{Warn: warn, Problem: problem}, true
+}

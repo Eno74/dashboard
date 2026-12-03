@@ -12,6 +12,7 @@ import './start/start.css';
 import './dashboard/dashboard.css';
 import './hackathons/hackathons.css';
 import './mail/mail.css';
+import './serverstatus/serverstatus.css';
 import './widgets/widgets.css';
 
 startApp();
