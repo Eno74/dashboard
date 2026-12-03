@@ -10,7 +10,7 @@ afterEach(() => {
 const status: ServerStatus = {
   at: 1_796_294_517_000,
   level: 'warn',
-  reasons: [{ level: 'warn', metric: 'disk', name: '/', value: 89.7, limit: 85 }],
+  reasons: [{ level: 'warn', metric: 'disk', name: '/', value: 89.7, limit: 85 }, { level: 'problem', metric: 'report', name: 'apps', value: null, limit: null }],
   thresholds: { cpu: { warn: 85, problem: 95 }, memory: { warn: 85, problem: 95 }, disk: { warn: 85, problem: 95 }, temperature: { warn: 80, problem: 90 } },
   uptimeSeconds: 93784,
   cpu: { percent: 1.5, cores: [0, 3], load: [0.21, 0.18, 0.15] },
@@ -19,7 +19,9 @@ const status: ServerStatus = {
   network: [{ name: 'eth0', rxRate: 747, txRate: null, rxTotal: 1, txTotal: 2 }],
   temperatures: [{ name: 'k10temp Tctl', celsius: 30.9 }],
   units: [{ name: 'web', up: true, state: 'active (running)', lastRunFailed: false, changedAt: 1_796_094_495_000 },
-    { name: 'tunnel', up: null, state: 'unknown', lastRunFailed: false, changedAt: null }],
+    { name: 'tunnel', up: null, state: 'unknown', lastRunFailed: false, changedAt: null },
+    { name: 'study', up: true, state: 'running (healthy)', lastRunFailed: false, changedAt: 1_796_094_495_000 }],
+  reporters: [{ account: 'apps', answered: false }],
   unavailable: ['units'],
 };
 
@@ -34,6 +36,7 @@ describe('server status API', () => {
   it.each([
     ['an unknown level', { ...status, level: 'fine' }],
     ['a unit without a state', { ...status, units: [{ name: 'web', up: true }] }],
+    ['no reporters', { ...status, reporters: undefined }],
     ['a load of two figures', { ...status, cpu: { ...status.cpu, load: [1, 2] } }],
   ])('refuses %s', async (_name, body) => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(body)));

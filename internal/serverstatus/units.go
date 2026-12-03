@@ -16,8 +16,9 @@ import (
 )
 
 // Unit is one watched service in GET /api/server-status. Up is null when it could not be read
-// (systemctl failed). State is systemd's "active (running)", or "running" / "not running" for a
-// process check. ChangedAt is when it last went up or down (Unix ms): systemd's time for the
+// (systemctl failed, or the account's status reporter did not answer). State is systemd's
+// "active (running)", Podman's "running (healthy)" / "exited", "not-found", or "running" /
+// "not running" for a process check. ChangedAt is when it last went up or down (Unix ms): systemd's time for the
 // first sighting, then the reading that saw it change.
 type Unit struct {
 	Name          string `json:"name"`
@@ -33,18 +34,22 @@ const stateUnknown = "unknown"
 type unitKind int
 
 const (
-	systemUnit unitKind = iota // `systemctl show <unit>`
-	userUnit                   // `systemctl --user show <unit>` of the account the dashboard runs as
-	procUnit                   // a process with this name runs (another account's user unit, a container)
+	systemUnit    unitKind = iota // `systemctl show <unit>`
+	userUnit                      // `systemctl --user show <unit>` of the account the dashboard runs as
+	reportUnit                    // another account's user unit, from that account's status report
+	containerUnit                 // another account's rootless Podman container, from its status report
+	procUnit                      // a process with this name runs
 )
 
-// unitSpec is one entry of DASHBOARD_STATUS_UNITS: "[label=]unit", "[label=]user:unit" or
-// "[label=]proc:name", comma separated.
+// unitSpec is one entry of DASHBOARD_STATUS_UNITS, comma separated: "[label=]unit",
+// "[label=]user:unit", "[label=]user:account/unit", "[label=]podman:account/container" or
+// "[label=]proc:name".
 type unitSpec struct {
-	key    string // the entry without its label: the database key of its changes
-	name   string // label, else the unit or process name
-	kind   unitKind
-	target string
+	key     string // the entry without its label: the database key of its changes
+	name    string // label, else the unit, container or process name
+	kind    unitKind
+	account string // the reporting account of a reportUnit or containerUnit
+	target  string
 }
 
 // unitRecord is the last stored state of one watched service.
@@ -67,6 +72,10 @@ var (
 	unitNameRE = regexp.MustCompile(`^[A-Za-z0-9_.:@\\][A-Za-z0-9_.:@\\-]{0,254}$`)
 	// the kernel's process name (comm) is at most 15 bytes.
 	procNameRE = regexp.MustCompile(`^[^\s,=/]{1,15}$`)
+	// login names as useradd accepts them by default.
+	accountRE = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	// Podman container names.
+	containerNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 )
 
 func parseUnits(raw string) []unitSpec {
@@ -83,17 +92,25 @@ func parseUnits(raw string) []unitSpec {
 		}
 		label, spec = strings.TrimSpace(label), strings.TrimSpace(spec)
 		u := unitSpec{key: spec, kind: systemUnit, target: spec}
+		valid := false
 		if rest, ok := strings.CutPrefix(spec, "user:"); ok {
 			u.kind, u.target = userUnit, rest
+			if account, unit, other := strings.Cut(rest, "/"); other {
+				u.kind, u.account, u.target = reportUnit, account, unit
+			}
+			valid = unitNameRE.MatchString(u.target) && (u.kind == userUnit || accountRE.MatchString(u.account))
+		} else if rest, ok := strings.CutPrefix(spec, "podman:"); ok {
+			account, name, _ := strings.Cut(rest, "/")
+			u.kind, u.account, u.target = containerUnit, account, name
+			valid = accountRE.MatchString(account) && containerNameRE.MatchString(name)
 		} else if rest, ok := strings.CutPrefix(spec, "proc:"); ok {
 			u.kind, u.target = procUnit, rest
-		}
-		valid := unitNameRE.MatchString(u.target)
-		if u.kind == procUnit {
-			valid = procNameRE.MatchString(u.target)
+			valid = procNameRE.MatchString(rest)
+		} else {
+			valid = unitNameRE.MatchString(spec)
 		}
 		if !valid || (hasLabel && label == "") || seen[u.key] {
-			log.Printf("%s entry %d ignored: want [label=]unit, user:unit or proc:name, each once", unitsEnv, i+1)
+			log.Printf("%s entry %d ignored: want [label=]unit, user:unit, user:account/unit, podman:account/container or proc:name, each once", unitsEnv, i+1)
 			continue
 		}
 		seen[u.key] = true
@@ -107,11 +124,14 @@ func parseUnits(raw string) []unitSpec {
 }
 
 // readUnits reads every watched service: one `systemctl show` for the system units, one for the
-// user units, one more for the services the watched timers start, and one /proc scan for processes.
-func (s *Server) readUnits(ctx context.Context) ([]unitReading, error) {
+// user units, one more for the services the watched timers start, one status report per other
+// account (reports.go) and one /proc scan for processes.
+func (s *Server) readUnits(ctx context.Context) ([]unitReading, []Reporter, error) {
 	readings := make([]unitReading, len(s.units))
 	var system, user []int
 	var procs []int
+	var accounts []string
+	reported := map[string][]int{}
 	for i, u := range s.units {
 		readings[i].spec = u
 		switch u.kind {
@@ -119,6 +139,11 @@ func (s *Server) readUnits(ctx context.Context) ([]unitReading, error) {
 			system = append(system, i)
 		case userUnit:
 			user = append(user, i)
+		case reportUnit, containerUnit:
+			if reported[u.account] == nil {
+				accounts = append(accounts, u.account)
+			}
+			reported[u.account] = append(reported[u.account], i)
 		case procUnit:
 			procs = append(procs, i)
 		}
@@ -138,6 +163,14 @@ func (s *Server) readUnits(ctx context.Context) ([]unitReading, error) {
 			}
 		}
 	}
+	reporters := make([]Reporter, 0, len(accounts))
+	for _, account := range accounts {
+		answered, err := s.readReport(ctx, account, reported[account], readings)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s status report: %w", account, err))
+		}
+		reporters = append(reporters, Reporter{Account: account, Answered: answered})
+	}
 	if len(procs) > 0 {
 		running, err := s.runningNames()
 		if err != nil {
@@ -154,7 +187,7 @@ func (s *Server) readUnits(ctx context.Context) ([]unitReading, error) {
 			}
 		}
 	}
-	return readings, errors.Join(errs...)
+	return readings, reporters, errors.Join(errs...)
 }
 
 func (s *Server) readSystemd(ctx context.Context, user bool, indexes []int, readings []unitReading) error {
@@ -170,19 +203,9 @@ func (s *Server) readSystemd(ctx context.Context, user bool, indexes []int, read
 	var triggered []string
 	timerOf := map[int]int{} // index into triggered → index into readings
 	for j, i := range indexes {
-		b := blocks[j]
-		r := &readings[i]
-		r.up = b["LoadState"] == "loaded" && (b["ActiveState"] == "active" || b["ActiveState"] == "reloading")
-		r.state = b["ActiveState"] + " (" + b["SubState"] + ")"
-		if b["LoadState"] != "loaded" {
-			r.state = b["LoadState"]
-		}
-		r.since = unixMillis(b["StateChangeTimestamp"])
-		if strings.HasSuffix(b["Id"], ".timer") {
-			if first, _, _ := strings.Cut(b["Triggers"], " "); unitNameRE.MatchString(first) {
-				timerOf[len(triggered)] = i
-				triggered = append(triggered, first)
-			}
+		if first := applyShow(&readings[i], blocks[j]); first != "" {
+			timerOf[len(triggered)] = i
+			triggered = append(triggered, first)
 		}
 	}
 	if len(triggered) == 0 {
@@ -196,6 +219,23 @@ func (s *Server) readSystemd(ctx context.Context, user bool, indexes []int, read
 		readings[timerOf[j]].lastRunFailed = b["ActiveState"] == "failed"
 	}
 	return nil
+}
+
+// applyShow sets r from one unit's `systemctl show` properties and returns the service the unit
+// starts when it is a timer, else "".
+func applyShow(r *unitReading, b map[string]string) string {
+	r.up = b["LoadState"] == "loaded" && (b["ActiveState"] == "active" || b["ActiveState"] == "reloading")
+	r.state = b["ActiveState"] + " (" + b["SubState"] + ")"
+	if b["LoadState"] != "loaded" {
+		r.state = b["LoadState"]
+	}
+	r.since = unixMillis(b["StateChangeTimestamp"])
+	if strings.HasSuffix(b["Id"], ".timer") {
+		if first, _, _ := strings.Cut(b["Triggers"], " "); unitNameRE.MatchString(first) {
+			return first
+		}
+	}
+	return ""
 }
 
 // show runs `systemctl show` for units and returns one property map per unit, in their order.

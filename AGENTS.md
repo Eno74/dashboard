@@ -19,6 +19,7 @@
   - CSS 소유권: `src/style.css` 전역 기본, `styles/layout.css` 간격 단계·카드 토큰·페이지 틀·페이지 격자·카드 뼈대(`.page`, `.page-bar`, `.layout-*`, `.card*`), `start/start.css` 시작화면, `dashboard/dashboard.css` 대시보드 막대·격자 항목·공통 알약(`.pill`, `.pill-primary`, `.pill-quiet`, `.pill-danger`), `widgets/widgets.css` 위젯 내부. 같은 선택자를 두 파일에서 덮어쓰지 않는다.
   - `src/lib/model.ts`: 공용 데이터 모델 타입(기능의 타입은 그 폴더의 `model.ts`), `src/lib/cache.ts`: 브라우저 캐시와 설정, `src/lib/usePointerDrag.ts`: 끌기 포인터 수명주기(재정렬·크기 조절 로직은 각 위젯에 둔다).
   - `public/sw.js`: 오프라인 정적 앱 캐시. 서버 API는 캐시하지 않는다.
+- `deploy/`: 대시보드가 아닌 ser8 계정에 설치하는 것. `status-report/`는 다른 계정의 사용자 유닛·rootless Podman 컨테이너를 서버 상태에 알려 주는 그 계정의 사용자 서비스와 설치 스크립트(`docs/architecture.md` '서버 상태').
 - `.env.example`: 서버 환경변수 목록. 실제 값은 ser8에만 둔다.
 
 ## 코드 규칙

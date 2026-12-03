@@ -61,6 +61,7 @@ export function reasonText(reason: StatusReason): string {
     case 'unit': return `${reason.name} 꺼짐`;
     case 'unit-run': return `${reason.name} 마지막 실행 실패`;
     case 'unit-unknown': return `${reason.name} 상태 확인 불가`;
+    case 'report': return `${reason.name} 계정 상태 보고 없음`;
   }
 }
 
