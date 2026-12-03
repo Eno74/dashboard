@@ -195,6 +195,8 @@ func reasonText(r Reason) string {
 		return r.Name + " 마지막 실행 실패"
 	case "unit-unknown":
 		return r.Name + " 상태를 읽지 못함"
+	case "report":
+		return r.Name + " 계정 상태 보고 없음"
 	}
 	label := metricWord[r.Metric]
 	if r.Name != "" {

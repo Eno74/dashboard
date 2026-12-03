@@ -42,17 +42,19 @@ var defaultThresholds = Thresholds{
 type Reason struct {
 	Level Level `json:"level"`
 	// Metric is cpu, memory, disk, temperature, unit (a watched service is down), unit-run (a
-	// watched timer's last run failed) or unit-unknown (a watched service could not be read).
+	// watched timer's last run failed), unit-unknown (a watched service could not be read) or
+	// report (an account's status reporter did not answer).
 	Metric string `json:"metric"`
-	// Name is the mount, sensor or service; "" for cpu and memory.
+	// Name is the mount, sensor, service or account; "" for cpu and memory.
 	Name string `json:"name"`
 	// Value is the figure (percent or °C) and Limit the threshold it reached; null for services.
 	Value *float64 `json:"value"`
 	Limit *float64 `json:"limit"`
 }
 
-// Judge decides the verdict of a reading: a watched service down is a problem, a timer whose last
-// run failed a warning, and each figure is compared with its Limit. The verdict is the worst reason.
+// Judge decides the verdict of a reading: an account's status reporter not answering and a watched
+// service down are problems, a timer whose last run failed and a service that could not be read
+// warnings, and each figure is compared with its Limit. The verdict is the worst reason.
 func Judge(st *Status, t Thresholds) (Level, []Reason) {
 	reasons := []Reason{}
 	check := func(metric, name string, value float64, limit Limit) {
@@ -65,6 +67,13 @@ func Judge(st *Status, t Thresholds) (Level, []Reason) {
 		}
 		if level != LevelOK {
 			reasons = append(reasons, Reason{Level: level, Metric: metric, Name: name, Value: &value, Limit: &threshold})
+		}
+	}
+	// A silent reporter is a problem, not its services down: they may well still run, but nothing
+	// watches them until it answers again (docs/architecture.md '서버 상태').
+	for _, r := range st.Reporters {
+		if !r.Answered {
+			reasons = append(reasons, Reason{Level: LevelProblem, Metric: "report", Name: r.Account})
 		}
 	}
 	for _, u := range st.Units {

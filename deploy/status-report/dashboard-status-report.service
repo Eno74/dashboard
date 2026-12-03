@@ -1,0 +1,13 @@
+# User service of an account whose services the dashboard watches (DASHBOARD_STATUS_UNITS
+# entries user:<account>/<unit> and podman:<account>/<container>). install.sh fills in @READERS@.
+[Unit]
+Description=Status report for the dashboard's server status
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/lib/dashboard-status-report/report.py @READERS@
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

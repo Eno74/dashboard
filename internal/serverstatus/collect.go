@@ -28,6 +28,8 @@ type Status struct {
 	Network      []Interface `json:"network"`
 	Temperatures []Sensor    `json:"temperatures"`
 	Units        []Unit      `json:"units"`
+	// Reporters are the other accounts whose watched services come from their status reports.
+	Reporters []Reporter `json:"reporters"`
 	// Unavailable names the sections that could not be read: uptime, cpu, load, memory, disks,
 	// network, temperatures, units.
 	Unavailable []string `json:"unavailable"`

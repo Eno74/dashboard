@@ -1,10 +1,10 @@
 // Package serverstatus watches the machine the dashboard runs on (ser8): CPU, memory, disks,
 // network, temperatures and the services listed in DASHBOARD_STATUS_UNITS. A collector reads
-// /proc, /sys, statfs and `systemctl show` once a minute (no sudo, no ssh), keeps the latest
-// reading in memory, stores a sample a minute for the 24-hour charts (pruned after 7 days) and
-// records every service going up or down. Judge (judge.go) is the one place that decides ok,
-// warn or problem. Only the status owner (DASHBOARD_STATUS_EMAIL) may read any of it: process
-// owners and service names describe the server.
+// /proc, /sys, statfs, `systemctl show` and the status reports of other accounts (reports.go)
+// once a minute (no sudo, no ssh), keeps the latest reading in memory, stores a sample a minute
+// for the 24-hour charts (pruned after 7 days) and records every service going up or down. Judge
+// (judge.go) is the one place that decides ok, warn or problem. Only the status owner
+// (DASHBOARD_STATUS_EMAIL) may read any of it: process owners and service names describe the server.
 package serverstatus
 
 import (
@@ -67,6 +67,7 @@ type source struct {
 	statfs    func(path string, st *syscall.Statfs_t) error
 	systemctl func(ctx context.Context, user bool, args []string) ([]byte, error)
 	lookupUID func(uid string) string
+	report    func(ctx context.Context, account string) ([]byte, error) // an account's status report
 }
 
 // Load reads the settings once. Malformed entries are skipped with a log line naming the
@@ -83,6 +84,7 @@ func Load(db *sql.DB) *Server {
 			statfs:    syscall.Statfs,
 			systemctl: runSystemctl,
 			lookupUID: lookupUser,
+			report:    dialReport,
 		},
 		now: time.Now,
 	}
@@ -162,12 +164,13 @@ func (s *Server) getProcesses(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) collect(ctx context.Context) *Status {
 	now := s.now()
 	st := s.readMachine(now)
-	units, err := s.readUnits(ctx)
+	units, reporters, err := s.readUnits(ctx)
 	if err != nil {
 		log.Printf("server status units: %v", err)
 		st.Unavailable = append(st.Unavailable, "units")
 	}
 	st.Units = s.trackUnits(ctx, units, now)
+	st.Reporters = reporters
 	st.Thresholds = s.limits
 	st.Level, st.Reasons = Judge(st, s.limits)
 

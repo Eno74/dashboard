@@ -26,11 +26,13 @@ type machine struct {
 	units map[string]map[string]string // `systemctl show` properties by unit name; user units as "user:<name>"
 	fail  bool                         // systemctl exits with an error
 	calls [][]string
+	// reports are the status reports by account; an account without one does not answer.
+	reports map[string]string
 }
 
 func newMachine(t *testing.T) *machine {
 	t.Helper()
-	m := &machine{t: t, proc: t.TempDir(), sys: t.TempDir(), units: map[string]map[string]string{}}
+	m := &machine{t: t, proc: t.TempDir(), sys: t.TempDir(), units: map[string]map[string]string{}, reports: map[string]string{}}
 	m.write(m.proc, "uptime", "93784.52 1000.00\n")
 	m.write(m.proc, "loadavg", "0.50 0.40 0.30 2/400 1234\n")
 	m.write(m.proc, "meminfo", "MemTotal:       16000000 kB\nMemFree:  1000000 kB\nMemAvailable:   4000000 kB\nSwapTotal:  2000000 kB\nSwapFree:   1500000 kB\n")
@@ -159,7 +161,7 @@ func newFixture(t *testing.T, units string) *fixture {
 	t.Cleanup(func() { _ = db.Close() })
 	f := &fixture{m: newMachine(t), now: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)}
 	f.s = Load(db)
-	f.s.src = source{proc: f.m.proc, sys: f.m.sys, statfs: f.m.statfs, systemctl: f.m.systemctl,
+	f.s.src = source{proc: f.m.proc, sys: f.m.sys, statfs: f.m.statfs, systemctl: f.m.systemctl, report: f.m.report,
 		lookupUID: func(uid string) string {
 			if name, ok := map[string]string{"0": "root", "1000": "alice"}[uid]; ok {
 				return name
@@ -312,12 +314,16 @@ func TestProcesses(t *testing.T) {
 }
 
 func TestParseUnits(t *testing.T) {
-	got := parseUnits(" web=web.service, user:tunneld ,vault=proc:vaultd,runner.timer,, -bad, =x, a=, proc:has space, proc:waytoolongprocessname, web.service, web=web.service")
+	got := parseUnits(" web=web.service, user:tunneld ,vault=proc:vaultd,runner.timer,, -bad, =x, a=, proc:has space, proc:waytoolongprocessname, web.service, web=web.service," +
+		"user:apps/notes, study=podman:apps/study, podman:apps/web.1, podman:study, podman:Apps/x, podman:apps/-x, user:apps/, user:/x, podman:apps/a/b, proc:a/b")
 	want := []unitSpec{
 		{key: "web.service", name: "web", kind: systemUnit, target: "web.service"},
 		{key: "user:tunneld", name: "tunneld", kind: userUnit, target: "tunneld"},
 		{key: "proc:vaultd", name: "vault", kind: procUnit, target: "vaultd"},
 		{key: "runner.timer", name: "runner.timer", kind: systemUnit, target: "runner.timer"},
+		{key: "user:apps/notes", name: "notes", kind: reportUnit, account: "apps", target: "notes"},
+		{key: "podman:apps/study", name: "study", kind: containerUnit, account: "apps", target: "study"},
+		{key: "podman:apps/web.1", name: "web.1", kind: containerUnit, account: "apps", target: "web.1"},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("units = %+v", got)

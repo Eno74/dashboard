@@ -23,6 +23,7 @@ describe('server status display', () => {
     expect(reasonText({ level: 'warn', metric: 'temperature', name: 'k10temp Tctl', value: 81.2, limit: 80 })).toBe('온도 k10temp Tctl 81℃ (기준 80℃)');
     expect(reasonText({ level: 'problem', metric: 'unit', name: 'web', value: null, limit: null })).toBe('web 꺼짐');
     expect(reasonText({ level: 'warn', metric: 'unit-run', name: 'runner', value: null, limit: null })).toBe('runner 마지막 실행 실패');
+    expect(reasonText({ level: 'problem', metric: 'report', name: 'apps', value: null, limit: null })).toBe('apps 계정 상태 보고 없음');
   });
 
   it('draws a line that breaks at gaps and missing figures', () => {

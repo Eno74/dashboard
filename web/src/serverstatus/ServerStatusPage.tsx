@@ -11,7 +11,7 @@ import { Card, CardState } from '../widgets/Card.tsx';
 import { errorMessage } from '../widgets/SaveStatus.tsx';
 import { StatusLevelBadge, StatusMeter } from '../widgets/StatusMeter.tsx';
 import { getServerHistory, getServerProcesses, STATUS_NOT_OWNER } from './api.ts';
-import type { ServerProcess, ServerSample, ServerStatus, ServerUnit, StatusLimit, StatusSection } from './model.ts';
+import type { ServerProcess, ServerReporter, ServerSample, ServerStatus, ServerUnit, StatusLimit, StatusSection } from './model.ts';
 import { chartPath, formatBytes, formatDuration, formatRate, limitLevel, reasonText } from './serverStatus.ts';
 
 const DETAILS_REFRESH_MS = 60_000;
@@ -127,7 +127,7 @@ export function ServerStatusBoard() {
           </Card>
         ),
         history: <History details={details} thresholds={thresholds} />,
-        services: <Services units={status.units} />,
+        services: <Services units={status.units} reporters={status.reporters} />,
         processes: <Processes details={details} />,
         network: (
           <Card title="네트워크">
@@ -246,7 +246,7 @@ function unitState(unit: ServerUnit): string {
   return unit.up ? '켜짐' : '꺼짐';
 }
 
-function Services({ units }: { units: ServerUnit[] }) {
+function Services({ units, reporters }: { units: ServerUnit[]; reporters: ServerReporter[] }) {
   return (
     <Card title="서비스" meta={<span className="card-note">{units.filter((u) => u.up === true).length}/{units.length} 켜짐</span>}>
       {units.length === 0 ? <CardState kind="empty">감시할 서비스가 설정되지 않았습니다 (DASHBOARD_STATUS_UNITS).</CardState> : (
@@ -266,6 +266,11 @@ function Services({ units }: { units: ServerUnit[] }) {
             ))}
           </tbody>
         </table>
+      )}
+      {reporters.length > 0 && (
+        <p className="card-note">
+          상태 보고: {reporters.map((r) => `${r.account} ${r.answered ? '받음' : '없음'}`).join(' · ')}
+        </p>
       )}
     </Card>
   );

@@ -6,11 +6,12 @@ export type StatusLevel = 'ok' | 'warn' | 'problem';
 
 /**
  * What a reason is about: a figure over its limit, a watched service down (`unit`), a watched
- * timer whose last run failed (`unit-run`) or a service that could not be read (`unit-unknown`).
+ * timer whose last run failed (`unit-run`), a service that could not be read (`unit-unknown`) or
+ * an account's status reporter that did not answer (`report`, `name` is the account).
  */
-export type ReasonMetric = 'cpu' | 'memory' | 'disk' | 'temperature' | 'unit' | 'unit-run' | 'unit-unknown';
+export type ReasonMetric = 'cpu' | 'memory' | 'disk' | 'temperature' | 'unit' | 'unit-run' | 'unit-unknown' | 'report';
 
-/** One cause of a verdict worse than ok. `name` is the mount, sensor or service ('' for CPU and memory). */
+/** One cause of a verdict worse than ok. `name` is the mount, sensor, service or account ('' for CPU and memory). */
 export interface StatusReason {
   level: Exclude<StatusLevel, 'ok'>;
   metric: ReasonMetric;
@@ -76,11 +77,21 @@ export interface ServerUnit {
   name: string;
   /** Null when it could not be read this time. */
   up: boolean | null;
-  /** systemd's "active (running)", or "running" / "not running" for a process check. */
+  /**
+   * systemd's "active (running)", Podman's "running (healthy)" / "exited", "not-found", or
+   * "running" / "not running" for a process check.
+   */
   state: string;
   lastRunFailed: boolean;
   /** When it last went up or down; null before the first sighting was stored. */
   changedAt: number | null;
+}
+
+/** Another account whose watched services come from its status reporter (deploy/status-report). */
+export interface ServerReporter {
+  account: string;
+  /** False when it did not answer this reading: its services are unknown. */
+  answered: boolean;
 }
 
 /** Sections the server could not read. */
@@ -99,6 +110,7 @@ export interface ServerStatus {
   network: ServerInterface[];
   temperatures: ServerSensor[];
   units: ServerUnit[];
+  reporters: ServerReporter[];
   unavailable: StatusSection[];
 }
 
