@@ -69,10 +69,11 @@ flowchart LR
 | `internal/stockslink` | 별도 주식 서비스로 가는 링크(`GET /api/stocks-link`)와 소유자용 요약 전달(`GET /api/stocks-summary`, `Register`). `Load`가 `DASHBOARD_STOCKS_URL`(비우면 `https://stocks.eno74.party`)을 읽는다('주식 서비스') |
 | `internal/economy` | ECOS 주요 통계(`GET /api/economy/indicators`) |
 | `internal/hackathons` | 공모전 목록(`GET /api/hackathons`), 계정별 표시(`/api/contest-marks`), 공모전 brief 요청·조회(`/api/contest-briefs*`, `contest_briefs.go`), 러너 상태(`/api/contest-runner`, `runner_status.go`)와 러너 API(`/api/runner/*`, `contest_runner.go`·`runner_status.go`, 계약 `docs/contest-runner-api.md`). 출처 파일(`hackathons_<출처>.go`)과 `testdata/`도 함께 옮겼고 파일 이름은 그대로다 |
-| `internal/serverstatus` | 서버 컴퓨터(ser8) 상태(`/api/server-status*`, `Register`, '서버 상태' 절): `serverstatus.go`(설정·라우트·수집 주기·소유자 확인), `collect.go`(`/proc`·`/sys`·statfs 읽기), `units.go`(감시 서비스와 상태 변화 기록), `judge.go`(판정 `Judge`·기준값), `history.go`(1분 샘플), `processes.go`(메모리 상위 프로세스). `main.go`가 `go Run()`으로 수집을 시작한다 |
+| `internal/serverstatus` | 서버 컴퓨터(ser8) 상태(`/api/server-status*`, `Register`, '서버 상태' 절): `serverstatus.go`(설정·라우트·수집 주기·소유자 확인), `collect.go`(`/proc`·`/sys`·statfs 읽기), `units.go`(감시 서비스와 상태 변화 기록), `judge.go`(판정 `Judge`·기준값), `history.go`(1분 샘플), `processes.go`(메모리 상위 프로세스), `alerts.go`(알림 판단 `SendAlerts`와 `/status` 답 `Summary`). `main.go`가 `go Run()`으로 수집을 시작한다 |
+| `internal/discord` | 디스코드 봇('디스코드 봇' 절): `discord.go`(설정 `Load`, 채널 메시지 `Post`, guild 명령 등록 `RegisterCommands`), `interactions.go`(`POST /api/discord/interactions`, `Register`, Ed25519 서명 검증·소유자 확인). 무엇을 말할지는 모르고 `main.go`가 넘긴 함수로 보낸다. 봇 토큰은 이 패키지 밖으로 나가지 않는다 |
 | `internal/testutil` | 기능 패키지 테스트가 같이 쓰는 요청 도우미(`Authed`·`SessionUser` 대역, `OAuth` 테스트 클라이언트, 쿠키 검사). 테스트만 import한다 |
 
-의존 방향은 `cmd/server` → `internal/<기능>` → `internal/store`·`internal/shared`다. 기능 패키지는 다른 기능 패키지를 import하지 않는다. `auth`·`calendar`·`mail`은 `oauth`를 같이 쓰고 서로 import하지 않는다: `main.go`가 `auth.New`에 `calendar.Forget`을, `mail.New`에 `auth.SessionUser`를 넘긴다. 세션 확인은 `auth`에 있으므로 기능 패키지는 `Register(mux, authed)`로 `auth.Authed`를 받아 자기 라우트를 등록한다. 메일 OAuth 콜백은 `mail.Register`가 받는 로그인 요청 제한(`*ratelimit.Limiter`)을 같이 쓴다. 핸들러 모양은 `func(w http.ResponseWriter, r *http.Request, uid int64)`다. 요약 카드처럼 계정 확인이 더 있으면 패키지가 핸들러 안에서 한다.
+의존 방향은 `cmd/server` → `internal/<기능>` → `internal/store`·`internal/shared`다. 기능 패키지는 다른 기능 패키지를 import하지 않는다. `auth`·`calendar`·`mail`은 `oauth`를 같이 쓰고 서로 import하지 않는다: `main.go`가 `auth.New`에 `calendar.Forget`을, `mail.New`에 `auth.SessionUser`를 넘긴다. `serverstatus`와 `discord`도 서로 모른다: `main.go`가 `serverstatus.SendAlerts`에 `discord.Post`를, `discord.Register`에 `serverstatus.Summary`를 넘긴다. 세션 확인은 `auth`에 있으므로 기능 패키지는 `Register(mux, authed)`로 `auth.Authed`를 받아 자기 라우트를 등록한다. 메일 OAuth 콜백은 `mail.Register`가 받는 로그인 요청 제한(`*ratelimit.Limiter`)을 같이 쓴다. 핸들러 모양은 `func(w http.ResponseWriter, r *http.Request, uid int64)`다. 요약 카드처럼 계정 확인이 더 있으면 패키지가 핸들러 안에서 한다.
 
 DB를 사용하는 핸들러는 그 패키지의 서버 구조체(`cmd/server`의 `*server`, `internal/hackathons`의 `*hackathons.Server` 등)의 메서드로 만들고 DB·설정을 주입한다. 흐름은 핸들러의 입력 해석 → 리소스별 처리 → SQL 또는 외부 API다. 단순 CRUD를 위한 별도 서비스·저장소 인터페이스 계층은 만들지 않는다. 공유 로직이 실제로 필요해질 때만 분리한다.
 
@@ -127,6 +128,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | GET | `/api/server-status` | 세션 쿠키(`DASHBOARD_STATUS_EMAIL` 소유자만) | 200 `ServerStatus`: 서버가 1분마다 읽은 최신 상태(판정·이유·기준값, CPU·부하, 메모리·스왑, 디스크, 켜진 시간, 네트워크, 온도, 감시 서비스, 읽지 못한 부분). 요청이 읽기를 일으키지 않는다. 소유자가 아닌 계정 403, 서버 시작 직후 첫 읽기 전 503 |
 | GET | `/api/server-status/history` | 같음 | 200 `ServerSample[]`: 지난 24시간의 1분 샘플(CPU·메모리·가장 찬 디스크 퍼센트), 오래된 것부터. 소유자가 아닌 계정 403 |
 | GET | `/api/server-status/processes` | 같음 | 200 `ServerProcess[]`: 상주 메모리(`VmRSS`)가 큰 프로세스 10개(사용자 계정 이름·`comm` 이름·바이트), 요청할 때 `/proc`에서 읽는다. 명령줄 인자는 읽지 않는다. 소유자가 아닌 계정 403 |
+| POST | `/api/discord/interactions` | 세션 없음. Discord 서명(`X-Signature-Ed25519`·`X-Signature-Timestamp`, `DISCORD_APP_PUBLIC_KEY`) | 디스코드 봇이 켜졌을 때만 있다(꺼지면 404). 서명이 없거나 틀리거나 타임스탬프가 서버 시각과 5분 넘게 다르면 401, 본문 64KiB. PING에 `{"type":1}`, `/status` 명령에 메시지 응답(type 4, 항상 ephemeral): `DISCORD_OWNER_USER_ID`면 서버 상태 요약, 다른 사용자는 거절 문구. 그 밖의 형식 400 |
 | GET | `/api/meals?dorm=kb` | `dorm`은 `kb`·`sunglim`·`surim`(기본 `kb`) | 200 `DormMenu`, 생활관 사이트(`/livng/dining/?foodtype=`)의 이번 주 식단. 서버가 학사별로 30분 캐시한다. `dorm` 오류 400, 상위 실패·구조 변경(식단 행 없음) 502 |
 | GET | `/api/mail/gmail` | 세션 쿠키 | 200 `GmailAccount[] { id, email }`, 이 계정이 연결한 Gmail(연결 순). `id`는 Google 계정 id(`sub`, 숫자) |
 | GET | `/api/mail/gmail/connect` | 세션 쿠키 | state·PKCE를 `__Host-dashboard_gmail_oauth`(10분)에 두고 Google 동의 화면(`openid email https://www.googleapis.com/auth/gmail.readonly`, `access_type=offline`, `prompt=select_account consent`)으로 303. redirect URI는 `GOOGLE_REDIRECT_URL`과 같은 출처의 `/api/mail/gmail/callback` |
@@ -187,6 +189,8 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | `DASHBOARD_STATUS_EMAIL` | 선택. 서버 상태(`/api/server-status*`)를 볼 단 하나의 계정 이메일. 앞뒤 공백·대소문자를 무시하며 비우면 아무도 보지 못한다(403). 프로세스 사용자·서비스 이름이 서버 내부를 드러내므로 소유자에게만 보인다 |
 | `DASHBOARD_STATUS_UNITS` | 선택. 감시할 서비스, 쉼표 구분. 항목은 `[이름표=]유닛`(시스템 유닛, `systemctl show`), `[이름표=]user:유닛`(대시보드가 도는 계정의 사용자 유닛, `systemctl --user show`), `[이름표=]proc:이름`(그 `comm` 이름의 프로세스가 도는지. 다른 계정의 사용자 유닛·컨테이너처럼 sudo 없이 systemd로 못 읽는 것). 예: `web=web.service,user:tunnel,backup.timer,vault=proc:vault`. 형식이 틀린 항목은 몇 번째인지만 로그에 남기고 건너뛴다. 실제 목록은 저장소에 넣지 않고 ser8 `server.env`에만 둔다 |
 | `DASHBOARD_STATUS_CPU`, `DASHBOARD_STATUS_MEMORY`, `DASHBOARD_STATUS_DISK`, `DASHBOARD_STATUS_TEMPERATURE` | 선택. 판정 기준 `주의,문제`(퍼센트, 온도는 °C). 비우면 85,95(온도 80,90). `0 < 주의 ≤ 문제`가 아니면 변수 이름만 로그에 남기고 기본값을 쓴다 |
+| `DISCORD_BOT_TOKEN`, `DISCORD_APP_PUBLIC_KEY`, `DISCORD_APP_ID`, `DISCORD_CHANNEL_ID`, `DISCORD_GUILD_ID`, `DISCORD_OWNER_USER_ID` | 선택. 디스코드 봇('디스코드 봇' 절): 봇 토큰, 애플리케이션 공개 키(hex), 애플리케이션 ID, 알림 채널, 명령을 등록할 서버(guild), `/status`를 쓸 수 있는 사용자. 모두 비우면 봇이 꺼진다(로그 한 줄). 일부만 있거나 ID가 숫자가 아니거나 공개 키가 32바이트 hex가 아니어도 꺼지고 변수 이름만 로그에 남긴다. 토큰은 Discord API 요청 헤더로만 보낸다 |
+| `DISCORD_API_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://discord.com/api/v10` |
 | `DASHBOARD_WEB_DIR` | 정적 웹 빌드 경로. 비어 있으면 `web/dist` |
 | `DORM_MEAL_BASE_URL` | 생활관 사이트 주소 재정의(테스트용). 비어 있으면 `https://housing.seoultech.ac.kr` |
 | `ECOS_API_KEY` | 선택. 한국은행 ECOS Open API 인증키(ecos.bok.or.kr에서 무료 발급). 비우면 `/api/economy/indicators`는 503이다. 키는 요청 경로에 들어가므로 URL과 요청 오류를 로그에 남기지 않고 ECOS `RESULT.CODE`만 남긴다. 바꾸면 다음 요청에서 새 키로 다시 받는다 |
@@ -267,8 +271,30 @@ OAuth 앱은 Google 심사 없이 '프로덕션'으로 게시한다. 민감한 �
 - 저장: 최신 읽기는 메모리에만 두고, 1분 샘플(CPU·메모리·가장 찬 디스크)은 `server_samples`에 7일, 감시 서비스의 켜짐↔꺼짐 변화는 `server_unit_changes`에 90일(서비스마다 마지막 변화는 계속) 둔다([데이터 모델](data-model.md) 3절).
 - 판정: `judge.go`의 `Judge`가 한 곳에서 정한다. 기준은 `Thresholds`(`DASHBOARD_STATUS_CPU` 등, 6절), 이유는 `Reason` 목록이고 전체 판정은 가장 나쁜 이유다. 감시 서비스 꺼짐은 문제, 타이머의 마지막 실행 실패와 읽지 못한 서비스는 주의다.
 - 읽을 수 없는 것: 다른 계정의 사용자 유닛은 그 계정의 사용자 버스가 막혀 있어 `proc:`로 프로세스가 도는지만 본다(마지막 변화 시각은 대시보드가 처음 본 때부터). 온도는 hwmon이 내주는 센서만 있다. 한 부분을 못 읽으면 그 부분만 비우고 `unavailable`에 적으며 나머지는 그대로 보인다.
-- 알림(다음 단계): 판정과 서비스 변화가 `collect` 한 곳에서 나오므로, 알림은 `collect`가 새 `Status`(이전 판정과 비교)와 `trackUnits`가 기록한 변화를 받아 보내면 된다.
+- 알림: 봇이 켜져 있으면(`DISCORD_*`, '디스코드 봇' 절) `collect`가 읽을 때마다 `alerts.go`가 감시 서비스의 꺼짐·다시 켜짐과 판정(감시 서비스 꺼짐을 뺀 이유들로 다시 낸 것: 서비스 꺼짐은 따로 알리므로)의 정상→주의·문제, 주의→문제, 정상으로 돌아옴을 채널에 보낸다. 새 상태가 서비스는 2번(약 2분), 판정은 3번(약 3분) 연속 읽혀야 보내고, 나쁜 소식을 보낸 항목은 30분 동안 같은 수준의 나쁜 소식을 다시 보내지 않는다(더 나빠지면 보낸다). 정상으로 돌아옴은 나쁜 소식을 보낸 항목에만 한 번 간다. 서비스를 읽지 못한 읽기는 세지 않는다. 알림 상태는 메모리에만 있고 모든 항목이 '정상이라고 말한 상태'에서 시작하므로, 재시작 직후에는 켜짐·정상 알림이 없고 그때 꺼져 있는 서비스만 2분 뒤 한 번 알린다. 보내지 못한 알림은 다음 읽기에 다시 보낸다. 메시지는 한두 줄: 무엇이, 지금 값(서비스 상태, 수치와 기준), 서울 시각, `#/server` 링크(로그인 redirect URL의 origin)다.
 - 확인: 배포 뒤 `systemctl is-active dashboard`, 서버 로그에 `server status units:`가 없는지, 소유자 계정으로 `#/server`를 열어 감시 서비스가 모두 켜짐인지 본다. 로그인 없이 `/api/server-status`는 401이다.
+
+## 디스코드 봇
+
+서버 상태 알림과 `/status` 명령은 대시보드 서버 안에서 처리한다(`internal/discord`). 따로 프로세스나 gateway(웹소켓) 연결이 없다. 알림은 Discord REST API(`POST /channels/{채널}/messages`, 봇 토큰)로 보내고, `/status`는 Discord가 HTTP Interactions로 `POST /api/discord/interactions`에 보낸다. 이 경로는 로그인 없이 열려 있으므로 모든 요청을 애플리케이션 공개 키로 Ed25519 서명 검증(`X-Signature-Timestamp` + 본문)하고, 틀리면 401이다. 메시지에는 누구도 멘션되지 않게(`allowed_mentions`) 보내고, `/status` 답은 명령을 쓴 사람에게만 보인다(ephemeral).
+
+- 명령 등록: 서버가 시작할 때마다 `PUT /applications/{앱}/guilds/{서버}/commands`로 `/status` 하나를 덮어쓴다. 같은 내용을 덮어쓰는 것이라 여러 번 해도 같고, guild 명령이라 바로 보인다. 실패하면 `discord commands: discord PUT: status <코드>`만 로그에 남고 알림은 그대로 동작한다.
+- 권한: `/status`의 요약은 `DISCORD_OWNER_USER_ID` 사용자에게만 답한다. 다른 사용자는 "이 명령은 서버 소유자만 쓸 수 있습니다."를 받는다.
+- 로그: 토큰·서명·요청 본문·Discord 응답은 남기지 않는다. 보내기 실패는 `server status alert: discord POST: status <코드>`(또는 `unreachable`)다.
+
+### 소유자 체크리스트
+
+값은 소유자가 ser8 `server.env`에 직접 넣는다. 저장소·채팅·로그에 붙여 넣지 않는다.
+
+1. [Discord Developer Portal](https://discord.com/developers/applications) → **New Application**으로 앱을 만든다. **General Information**의 **Application ID** → `DISCORD_APP_ID`, **Public Key** → `DISCORD_APP_PUBLIC_KEY`.
+2. **Bot** 탭 → **Reset Token**으로 토큰을 만들어 바로 `DISCORD_BOT_TOKEN`에 넣는다(다시 볼 수 없다). Privileged Gateway Intents는 모두 끈 채로 둔다(gateway를 쓰지 않는다). 남이 초대하지 못하게 **Installation**에서 Install Link를 None으로 바꾼 뒤 **Bot**의 **Public Bot**을 끈다.
+3. 서버 초대: **OAuth2** → **URL Generator**에서 scope `bot`·`applications.commands`, Bot Permissions `View Channels`·`Send Messages`를 골라 나온 주소로 자기 서버에 초대한다. 알림 채널이 비공개면 채널 권한에서 봇에게 보기·보내기를 허용한다.
+4. Discord 앱 **설정 → 고급 → 개발자 모드**를 켜고 우클릭 → ID 복사로 서버 ID → `DISCORD_GUILD_ID`, 알림 채널 ID → `DISCORD_CHANNEL_ID`, 자기 사용자 ID → `DISCORD_OWNER_USER_ID`.
+5. ser8 `server.env`에 위 여섯 키를 넣고 `sudo systemctl restart dashboard`. 로그(`journalctl -u dashboard`)에 `discord bot off`가 없어야 하고(있으면 이름이 찍힌 변수를 고친다), `discord commands:`도 없어야 한다.
+6. 재시작한 **뒤에** Developer Portal **General Information**의 **Interactions Endpoint URL**에 `https://dash.eno74.party/api/discord/interactions`를 넣고 저장한다. Discord가 PING과 틀린 서명 요청을 보내 확인하므로 봇이 켜진 서버에서만 저장된다(꺼져 있으면 404로 저장이 거절된다). 저장이 안 되면 Cloudflare에서 이 경로가 막히지 않았는지 본다.
+7. 확인: 그 서버의 채팅창에서 `/status` → 나만 보이는 요약(판정·CPU·메모리·디스크·꺼진 서비스·`#/server` 링크). 다른 계정으로 쓰면 거절 문구. 알림은 덜 중요한 감시 서비스 하나를 3분쯤 멈췄다 다시 켜면 `🔴 서비스 꺼짐`과 `🟢 서비스 다시 켜짐` 두 메시지가 온다.
+
+끄려면 여섯 키를 비우고 재시작한다(Interactions Endpoint URL은 지우거나 그대로 둬도 된다. 그대로 두면 Discord의 요청이 404를 받는다).
 
 ## Gmail·Microsoft 메일 설정
 

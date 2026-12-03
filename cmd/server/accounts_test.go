@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"dashboard/internal/discord"
 	"dashboard/internal/testutil"
 )
 
@@ -270,5 +271,34 @@ INSERT INTO layout VALUES ('untouched');
 		if err := s.db.Close(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// Discord's interactions need neither a session nor an Origin: the route exists only while the bot
+// is on and answers by signature alone. Alerts link to #/server on the sign-in origin.
+func TestDiscordInteractionsRoute(t *testing.T) {
+	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	post := func() int {
+		req := httptest.NewRequest(http.MethodPost, "/api/discord/interactions", strings.NewReader(`{"type":1}`))
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := post(); code != http.StatusNotFound {
+		t.Fatalf("bot off = %d", code)
+	}
+	// Fake settings: the key is any 32 bytes, so no request can be signed for it.
+	for name, v := range map[string]string{"DISCORD_BOT_TOKEN": "test-token", "DISCORD_APP_PUBLIC_KEY": strings.Repeat("ab", 32),
+		"DISCORD_APP_ID": "1", "DISCORD_CHANNEL_ID": "2", "DISCORD_GUILD_ID": "3", "DISCORD_OWNER_USER_ID": "4"} {
+		t.Setenv(name, v)
+	}
+	if s.discord = discord.Load(); s.discord == nil {
+		t.Fatal("bot off")
+	}
+	if code := post(); code != http.StatusUnauthorized {
+		t.Fatalf("unsigned = %d", code)
+	}
+	if got := statusPage("https://dash.example.com/api/auth/callback"); got != "https://dash.example.com/#/server" {
+		t.Fatalf("status page = %q", got)
 	}
 }
