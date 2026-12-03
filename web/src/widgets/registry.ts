@@ -14,6 +14,7 @@ import { LinksWidget } from './LinksWidget.tsx';
 import { MailWidget } from './MailWidget.tsx';
 import { MealWidget } from './MealWidget.tsx';
 import { MemoWidget } from './MemoWidget.tsx';
+import { ServerStatusWidget } from './ServerStatusWidget.tsx';
 import { StocksWidget } from './StocksWidget.tsx';
 import { TimetableWidget } from './TimetableWidget.tsx';
 import { TodoWidget } from './TodoWidget.tsx';
@@ -42,6 +43,7 @@ export const widgetDefinitions: readonly WidgetDefinition[] = [
   { type: 'economy', title: '경제 지표', component: EconomyWidget, minSize: { w: 3, h: 3 } },
   { type: 'hackathons', title: '공모전', component: HackathonsWidget, minSize: { w: 3, h: 3 } },
   { type: 'mail', title: '메일', component: MailWidget, minSize: { w: 3, h: 3 } },
+  { type: 'server-status', title: '서버 상태', component: ServerStatusWidget, minSize: { w: 3, h: 4 } },
 ];
 
 /** Removed widget kinds. Saved instances are dropped instead of shown as unsupported. */

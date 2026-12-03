@@ -18,6 +18,7 @@ import {
 import { getContestMarks, getHackathons } from '../../hackathons/api.ts';
 import { getGmailInbox, getMicrosoftMailBox, postImapMailBox } from '../../mail/api.ts';
 import { getStocksLink, getStocksSummary } from '../../stockslink/api.ts';
+import { getServerStatus } from '../../serverstatus/api.ts';
 import { caches, getMailCache, getMealsCache, getTimetableCache, layoutStoreFor, refreshCache } from '../../lib/cache.ts';
 import { keepFailedSources } from '../../hackathons/hackathons.ts';
 import { MAIL_PASSWORD_MISSING, mailAccountsStoreFor, readMailPassword } from '../../mail/mailAccounts.ts';
@@ -74,6 +75,11 @@ export function refreshStocksSummary(): Promise<boolean> {
 export async function refreshStocksWidget(): Promise<boolean> {
   const [linked, summarized] = await Promise.all([refreshStocksLink(), refreshStocksSummary()]);
   return linked && summarized;
+}
+
+/** The server's own machine, for the status owner; the server reads it once a minute. */
+export function refreshServerStatus(): Promise<boolean> {
+  return refreshCache(caches.serverStatus, getServerStatus);
 }
 
 /** One ticker request per 20 markets for every market an active crypto widget shows. */
@@ -139,12 +145,14 @@ export async function refreshServer(): Promise<void> {
   let economy = isRefreshTargetActive('economy');
   let hackathons = isRefreshTargetActive('hackathons');
   let mail = isRefreshTargetActive('mail');
+  let serverStatus = isRefreshTargetActive('serverStatus');
   for (const widget of layout?.widgets ?? []) {
     if (widget.type === 'meals') dorms.add(isDorm(widget.config.dorm) ? widget.config.dorm : 'kb');
     if (widget.type === 'stocks') stocks = true;
     if (widget.type === 'economy') economy = true;
     if (widget.type === 'hackathons') hackathons = true;
     if (widget.type === 'mail') mail = true;
+    if (widget.type === 'server-status') serverStatus = true;
   }
   for (const options of activeRefreshOptions('timetable')) {
     if (typeof options.semester === 'string' && isSemester(options.semester)) semesters.add(options.semester);
@@ -167,6 +175,7 @@ export async function refreshServer(): Promise<void> {
     ...(economy ? [refreshEconomy()] : []),
     ...(hackathons ? [refreshHackathons(), refreshContestMarks()] : []),
     ...(mail ? [refreshMail()] : []),
+    ...(serverStatus ? [refreshServerStatus()] : []),
     ...(isRefreshTargetActive('crypto') ? [refreshCrypto()] : []),
   ]);
 }

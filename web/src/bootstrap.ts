@@ -25,6 +25,7 @@ import {
   refreshMemo,
   refreshServer,
   refreshStocksLink,
+  refreshServerStatus,
   refreshStocksSummary,
   refreshTimetableFor,
   refreshTimetableSettings,
@@ -36,6 +37,8 @@ const SERVER_PERIOD_MS = 15 * 60_000;
 const WEATHER_PERIOD_MS = WEATHER_REFRESH_MINUTES * 60_000;
 // The timer checks once a minute, so these leave 5 seconds of slack.
 const STOCKS_SUMMARY_PERIOD_MS = 55_000;
+/** The server reads its own machine once a minute. */
+const SERVER_STATUS_PERIOD_MS = 55_000;
 /** Mail summaries; also covered by every server refresh, which restarts this period. */
 const MAIL_PERIOD_MS = 295_000;
 /** Crypto trades around the clock; its own timer polls while a crypto widget is on screen. */
@@ -68,12 +71,14 @@ export function startApp(): () => void {
     hackathons: () => canRefresh() ? refreshHackathons() : Promise.resolve(false),
     contestMarks: () => canRefresh() ? refreshContestMarks() : Promise.resolve(false),
     mail: (options) => canRefresh() ? refreshMail(options) : Promise.resolve(false),
+    serverStatus: () => canRefresh() ? refreshServerStatus() : Promise.resolve(false),
   });
 
   let serverAt = 0;
   let weatherAt = 0;
   let stocksSummaryAt = 0;
   let mailAt = 0;
+  let serverStatusAt = 0;
   let checkedAt = Date.now();
   let refreshedFor: string | null = null;
   const unsubscribeSession = subscribeSession(() => {
@@ -109,6 +114,10 @@ export function startApp(): () => void {
     if (canRefresh() && isRefreshTargetActive('mail') && now - mailAt >= MAIL_PERIOD_MS) {
       mailAt = now;
       void refreshMail();
+    }
+    if (canRefresh() && isRefreshTargetActive('serverStatus') && now - serverStatusAt >= SERVER_STATUS_PERIOD_MS) {
+      serverStatusAt = now;
+      void refreshServerStatus();
     }
     if (now - weatherAt >= WEATHER_PERIOD_MS) {
       weatherAt = now;

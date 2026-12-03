@@ -15,6 +15,7 @@ import (
 	"dashboard/internal/mail"
 	"dashboard/internal/oauth"
 	"dashboard/internal/ratelimit"
+	"dashboard/internal/serverstatus"
 	"dashboard/internal/stockslink"
 	"dashboard/internal/store"
 )
@@ -28,8 +29,9 @@ type server struct {
 	calendar *calendar.Server // /api/calendar/events
 	mail     *mail.Server     // /api/mail/*
 
-	stocksLink *stockslink.Server // /api/stocks-link and /api/stocks-summary
-	hackathons *hackathons.Server // /api/hackathons and /api/contest-marks
+	stocksLink   *stockslink.Server   // /api/stocks-link and /api/stocks-summary
+	hackathons   *hackathons.Server   // /api/hackathons and /api/contest-marks
+	serverStatus *serverstatus.Server // /api/server-status* (status owner only)
 }
 
 func (s *server) routes() http.Handler {
@@ -81,6 +83,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/economy/indicators", authed(economy.GetIndicators))
 	mux.HandleFunc("GET /api/search/suggest", authed(getSearchSuggestions))
 	s.hackathons.Register(mux, authed)
+	// this machine's figures and watched services (status owner only)
+	s.serverStatus.Register(mux, authed)
 	mux.HandleFunc("GET /api/meals", mealsLimit.Wrap(listMeals))
 
 	// A removed resource is gone, not a successfully read empty layout.
@@ -114,7 +118,7 @@ func main() {
 	if webDir == "" {
 		webDir = defaultWebDir
 	}
-	s := &server{db: db, webDir: webDir, hackathons: hackathons.New(db)}
+	s := &server{db: db, webDir: webDir, hackathons: hackathons.New(db), serverStatus: serverstatus.Load(db)}
 	s.calendar = calendar.New(db, google, tokens)
 	s.auth = auth.New(db, google, tokens, s.calendar.Forget)
 	if s.stocksLink, err = stockslink.Load(db); err != nil {
@@ -126,6 +130,7 @@ func main() {
 		backupDir = filepath.Join(filepath.Dir(path), "backups")
 	}
 	go runDailyBackups(db, backupDir)
+	go s.serverStatus.Run()
 
 	// Timeouts stop slow clients from holding connections. WriteTimeout covers two chained 15 s
 	// upstream calls (token refresh + Google) and meal fetches queued behind other dorms.
