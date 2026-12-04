@@ -93,3 +93,58 @@ func TestThreadReuseAndDeferredApproval(t *testing.T) {
 		t.Fatal("missing thread reply")
 	}
 }
+
+func TestThreadRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		status, code int
+	}{{"deleted", 404, 10003}, {"archived", 400, 50083}, {"locked", 403, 160005}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var starters, creates, posts atomic.Int32
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/threads"):
+					if creates.Add(1) == 1 {
+						w.WriteHeader(503)
+						return
+					}
+					parts := strings.Split(r.URL.Path, "/")
+					fmt.Fprintf(w, `{"id":%q}`, parts[len(parts)-2])
+				case r.URL.Path == "/channels/"+testSettings[&contestApp].channel+"/messages":
+					fmt.Fprintf(w, `{"id":"%d"}`, starters.Add(1))
+				default:
+					if posts.Add(1) == 2 {
+						w.WriteHeader(tc.status)
+						fmt.Fprintf(w, `{"code":%d}`, tc.code)
+						return
+					}
+					fmt.Fprint(w, `{}`)
+				}
+			}))
+			defer api.Close()
+			b, _ := newBot(t, &contestApp, api.URL)
+			db, err := store.Open(filepath.Join(t.TempDir(), "threads.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			b.KeepPanel(db, "", func(string, *Embed) {}, nil)
+			alert := func(create bool) error { return b.ThreadAlert(context.Background(), "contest", "update", nil, create) }
+			if err := alert(true); err == nil {
+				t.Fatal("expected initial create failure")
+			}
+			if err := alert(true); err != nil || starters.Load() != 1 {
+				t.Fatalf("starter retry: %v, starters %d", err, starters.Load())
+			}
+			if err := alert(false); err != nil {
+				t.Fatal(err)
+			}
+			if err := alert(false); err != nil {
+				t.Fatal(err)
+			}
+			if starters.Load() != 2 || creates.Load() != 3 || posts.Load() != 4 {
+				t.Fatalf("starters %d creates %d posts %d", starters.Load(), creates.Load(), posts.Load())
+			}
+		})
+	}
+}

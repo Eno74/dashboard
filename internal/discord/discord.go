@@ -203,11 +203,12 @@ func (b *Bot) RegisterCommands(ctx context.Context) error {
 	return b.call(ctx, http.MethodPut, "/applications/"+b.appID+"/guilds/"+b.guildID+"/commands", body, nil)
 }
 
-// statusError is a Discord API answer outside 2xx. It carries the status code only: Discord's
+// statusError is a Discord API answer outside 2xx. It retains the HTTP and Discord error codes. Discord's
 // answer and the request (with its token header) stay out of the logs.
 type statusError struct {
-	method string
-	code   int
+	discordCode int
+	method      string
+	code        int
 }
 
 func (e *statusError) Error() string { return fmt.Sprintf("discord %s: status %d", e.method, e.code) }
@@ -234,8 +235,9 @@ func (b *Bot) call(ctx context.Context, method, path string, body []byte, out an
 	defer resp.Body.Close()
 	answer := io.LimitReader(resp.Body, maxAnswer)
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		_, _ = io.Copy(io.Discard, answer)
-		return &statusError{method, resp.StatusCode}
+		var failure struct{ Code int }
+		_ = json.NewDecoder(answer).Decode(&failure)
+		return &statusError{method: method, code: resp.StatusCode, discordCode: failure.Code}
 	}
 	if out != nil && json.NewDecoder(answer).Decode(out) != nil {
 		return fmt.Errorf("discord %s: unreadable answer", method)

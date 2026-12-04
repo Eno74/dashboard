@@ -133,7 +133,7 @@ func (s *Server) ExecuteCommand(ctx context.Context, c Command) CommandResult {
 	}
 	if !same && c.Action != "gate" {
 		var previous string
-		err := s.db.QueryRowContext(ctx, "SELECT result FROM harness_commands WHERE contest_id=? AND payload=? AND created_at>=? AND result IS NOT NULL ORDER BY created_at DESC LIMIT 1", c.ID, fingerprint[:], time.Now().Add(-3*time.Second).UnixMilli()).Scan(&previous)
+		err := s.db.QueryRowContext(ctx, "SELECT result FROM harness_commands WHERE contest_id=? AND payload=? AND finished_at>=? AND result IS NOT NULL ORDER BY finished_at DESC LIMIT 1", c.ID, fingerprint[:], time.Now().Add(-3*time.Second).UnixMilli()).Scan(&previous)
 		if err == nil {
 			var result CommandResult
 			if json.Unmarshal([]byte(previous), &result) != nil {
@@ -141,7 +141,7 @@ func (s *Server) ExecuteCommand(ctx context.Context, c Command) CommandResult {
 			}
 			result.RequestID = c.RequestID
 			body, _ := json.Marshal(result)
-			if _, err := s.db.ExecContext(ctx, "INSERT INTO harness_commands(request_id,contest_id,created_at,payload,result) VALUES(?,?,?,?,?)", c.RequestID, c.ID, time.Now().UnixMilli(), fingerprint[:], string(body)); err != nil {
+			if _, err := s.db.ExecContext(ctx, "INSERT INTO harness_commands(request_id,contest_id,created_at,payload,result,finished_at) VALUES(?1,?2,?3,?4,?5,?3)", c.RequestID, c.ID, time.Now().UnixMilli(), fingerprint[:], string(body)); err != nil {
 				return fail("harness_error", "요청을 기록하지 못했습니다.")
 			}
 			return result
@@ -206,7 +206,7 @@ func (s *Server) ExecuteCommand(ctx context.Context, c Command) CommandResult {
 	body, _ := json.Marshal(result)
 	storeCtx, done := context.WithTimeout(context.Background(), 2*time.Second)
 	defer done()
-	if _, err = s.db.ExecContext(storeCtx, "UPDATE harness_commands SET result=? WHERE request_id=?", string(body), c.RequestID); err != nil {
+	if _, err = s.db.ExecContext(storeCtx, "UPDATE harness_commands SET result=?, finished_at=? WHERE request_id=?", string(body), time.Now().UnixMilli(), c.RequestID); err != nil {
 		return fail("harness_error", "명령 결과를 기록하지 못했습니다.")
 	}
 	if result.OK {

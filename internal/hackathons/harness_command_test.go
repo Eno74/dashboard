@@ -53,6 +53,10 @@ func TestSubmissionCommand(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
+	// Model a command which started long before its reply arrived.
+	if _, err := f.s.db.Exec("UPDATE harness_commands SET created_at=created_at-60000 WHERE request_id=?", c.RequestID); err != nil {
+		t.Fatal(err)
+	}
 	c.RequestID = "abc45678-1234-4abc-8123-123456789abc"
 	if r := post(); !r.OK || r.RequestID != c.RequestID {
 		t.Fatal("rapid second press", r)

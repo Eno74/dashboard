@@ -108,7 +108,8 @@ type Answers struct {
 // every request must carry Discord's signature made with this application's key, and limit counts
 // signed requests per Discord user.
 func (b *Bot) Register(mux *http.ServeMux, limit *ratelimit.Limiter, answers Answers) {
-	mux.HandleFunc("POST "+b.app.path, b.interactions(answers, limit))
+	ipLimit := ratelimit.New(600, time.Minute)
+	mux.HandleFunc("POST "+b.app.path, ipLimit.Wrap(b.interactions(answers, limit)))
 }
 
 // owns reports whether name is one of the application's commands.

@@ -47,30 +47,62 @@ func (b *Bot) ThreadAlert(ctx context.Context, id, content string, controls []sh
 	if !contestKey.MatchString(id) {
 		return errors.New("invalid contest id")
 	}
-	var thread string
-	err := b.panel.db.QueryRowContext(ctx, "SELECT thread_id FROM contest_threads WHERE contest_id=?", id).Scan(&thread)
+	// A message-started thread has its starter's snowflake. An empty nonce
+	// records a posted starter whose thread creation still needs confirmation.
+	for attempt := 0; attempt < 2; attempt++ {
+		err := b.sendThreadAlert(ctx, id, content, controls, create)
+		var status *statusError
+		if !errors.As(err, &status) || (status.code != http.StatusNotFound && status.discordCode != 50083 && status.discordCode != 160005) {
+			return err
+		}
+		if _, dbErr := b.panel.db.ExecContext(ctx, "DELETE FROM contest_threads WHERE contest_id=?", id); dbErr != nil {
+			return dbErr
+		}
+		if attempt == 1 {
+			return err
+		}
+		create = true
+	}
+	return nil
+}
+
+func (b *Bot) sendThreadAlert(ctx context.Context, id, content string, controls []shared.ContestControl, create bool) error {
+	var thread, priorNonce string
+	err := b.panel.db.QueryRowContext(ctx, "SELECT thread_id,nonce FROM contest_threads WHERE contest_id=?", id).Scan(&thread, &priorNonce)
 	if errors.Is(err, sql.ErrNoRows) {
 		if !create {
 			return nil
 		}
-		var msg struct{ ID string }
+		var starter struct{ ID string }
 		body, _ := json.Marshal(map[string]any{"content": cut(content, 1900), "allowed_mentions": noMentions})
-		if err = b.call(ctx, "POST", "/channels/"+b.channelID+"/messages", body, &msg); err != nil {
+		if err = b.call(ctx, "POST", "/channels/"+b.channelID+"/messages", body, &starter); err != nil {
 			return err
 		}
-		if !snowflakeRE.MatchString(msg.ID) {
+		if !snowflakeRE.MatchString(starter.ID) {
 			return errors.New("invalid alert message id")
 		}
-		body, _ = json.Marshal(map[string]any{"name": cut(id, 100), "auto_archive_duration": 1440})
-		if err = b.call(ctx, "POST", "/channels/"+b.channelID+"/messages/"+msg.ID+"/threads", body, &msg); err != nil {
+		thread = starter.ID
+		if _, err = b.panel.db.ExecContext(ctx, "INSERT INTO contest_threads(contest_id,thread_id,nonce,controls) VALUES(?,?,'','[]')", id, thread); err != nil {
 			return err
 		}
-		thread = msg.ID
 	} else if err != nil {
 		return err
 	}
 	if !snowflakeRE.MatchString(thread) {
 		return errors.New("invalid thread id")
+	}
+	if priorNonce == "" {
+		body, _ := json.Marshal(map[string]any{"name": cut(id, 100), "auto_archive_duration": 1440})
+		var started struct{ ID string }
+		err = b.call(ctx, "POST", "/channels/"+b.channelID+"/messages/"+thread+"/threads", body, &started)
+		if err != nil {
+			var status *statusError
+			if !errors.As(err, &status) || status.discordCode != 160004 {
+				return err
+			}
+		} else if started.ID != thread {
+			return errors.New("unexpected thread id")
+		}
 	}
 	n := nonce()
 	saved, _ := json.Marshal(controls)
@@ -147,10 +179,10 @@ func (b *Bot) commandPress(w http.ResponseWriter, in *interaction) {
 		text += result.Message + " (" + result.Code + ")"
 		// Escape markup and suppress mentions, including in owner-supplied text.
 		escape := strings.NewReplacer("\\", "\\\\", "*", "\\*", "_", "\\_", "~", "\\~", "`", "\\`", "|", "\\|", ">", "\\>", "[", "\\[", "<", "\\<", "#", "\\#", "@", "@\u200b")
-		runes := []rune(escape.Replace(text))
+		runes := []rune(text)
 		for len(runes) > 0 {
 			n := min(len(runes), 950)
-			body, _ := json.Marshal(map[string]any{"content": string(runes[:n]), "allowed_mentions": noMentions, "flags": 4})
+			body, _ := json.Marshal(map[string]any{"content": escape.Replace(string(runes[:n])), "allowed_mentions": noMentions, "flags": 4})
 			if err := b.call(ctx, "POST", "/channels/"+in.ChannelID+"/messages", body, nil); err != nil {
 				log.Printf("contest command reply: %v", err)
 				return
