@@ -35,7 +35,8 @@ type server struct {
 	stocksLink   *stockslink.Server   // /api/stocks-link and /api/stocks-summary
 	hackathons   *hackathons.Server   // /api/hackathons, /api/contest-marks, /api/contest-harness and the runner API
 	serverStatus *serverstatus.Server // /api/server-status* (status owner only)
-	discord      *discord.Bot         // /api/discord/interactions; nil when the bot is off
+	statusBot    *discord.Bot         // /api/discord/interactions; nil when the server status bot is off
+	contestBot   *discord.Bot         // /api/discord/contest/interactions; nil when the contest bot is off
 }
 
 func (s *server) routes() http.Handler {
@@ -89,9 +90,12 @@ func (s *server) routes() http.Handler {
 	s.hackathons.Register(mux, authed)
 	// this machine's figures and watched services (status owner only)
 	s.serverStatus.Register(mux, authed)
-	// Discord's signed slash command requests (no session; the bot checks the signature)
-	if s.discord != nil {
-		s.discord.Register(mux, discord.Answers{Status: s.serverStatus.Summary, Contest: s.hackathons.HarnessAnswer})
+	// Discord's signed slash command requests (no session; each bot checks its own app's signature)
+	if s.statusBot != nil {
+		s.statusBot.Register(mux, discord.Answers{Status: s.serverStatus.Summary})
+	}
+	if s.contestBot != nil {
+		s.contestBot.Register(mux, discord.Answers{Contest: s.hackathons.HarnessAnswer})
 	}
 	mux.HandleFunc("GET /api/meals", mealsLimit.Wrap(listMeals))
 
@@ -138,15 +142,7 @@ func main() {
 		backupDir = filepath.Join(filepath.Dir(path), "backups")
 	}
 	go runDailyBackups(db, backupDir)
-	if s.discord = discord.Load(); s.discord != nil {
-		s.serverStatus.SendAlerts(dashboardPage(google.RedirectURL(), "/server"), s.discord.Post)
-		s.hackathons.SendHarnessAlerts(dashboardPage(google.RedirectURL(), "/hackathons/progress"), s.discord.PostContest)
-		go func() {
-			if err := s.discord.RegisterCommands(context.Background()); err != nil {
-				log.Printf("discord commands: %v", err)
-			}
-		}()
-	}
+	s.startDiscord(google.RedirectURL())
 	go s.serverStatus.Run()
 	go s.hackathons.RunHarness()
 
@@ -161,6 +157,27 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 	log.Fatal(srv.ListenAndServe())
+}
+
+// startDiscord loads the two Discord bots: the status bot carries the server status alerts and
+// /status, the contest bot the contest harness alerts and /contest. Either can be off on its own;
+// with the contest bot off nothing about contests reaches Discord. Each overwrites its guild
+// commands in the background, and a failure there leaves its alerts working.
+func (s *server) startDiscord(redirectURL string) {
+	if s.statusBot = discord.LoadStatus(); s.statusBot != nil {
+		s.serverStatus.SendAlerts(dashboardPage(redirectURL, "/server"), s.statusBot.Post)
+		go registerCommands("discord commands", s.statusBot)
+	}
+	if s.contestBot = discord.LoadContest(); s.contestBot != nil {
+		s.hackathons.SendHarnessAlerts(dashboardPage(redirectURL, "/hackathons/progress"), s.contestBot.Post)
+		go registerCommands("discord contest commands", s.contestBot)
+	}
+}
+
+func registerCommands(label string, b *discord.Bot) {
+	if err := b.RegisterCommands(context.Background()); err != nil {
+		log.Printf("%s: %v", label, err)
+	}
 }
 
 // dashboardPage is a page (hash route such as "/server") on the dashboard's public address, the
