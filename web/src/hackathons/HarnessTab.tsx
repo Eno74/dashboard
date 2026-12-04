@@ -1,0 +1,212 @@
+import { useEffect, useState } from 'react';
+import { PageLayout } from '../layout/PageLayout.tsx';
+import { formatTime } from '../widgets/CacheStatus.tsx';
+import { Card, CardState } from '../widgets/Card.tsx';
+import { errorMessage } from '../widgets/SaveStatus.tsx';
+import { getHarnessStatus } from './api.ts';
+import { webUrl } from './briefText.ts';
+import { hackathonDateText } from './hackathons.ts';
+import {
+  attentionItems, blockerCodes, HARNESS_STALE_MS, harnessAgeText, harnessDday, harnessNextName, harnessRankText, harnessScoreText,
+  harnessStateName, nextStep, progressEntries,
+} from './harness.ts';
+import type { HarnessAttention, HarnessEntry, HarnessStatus } from './model.ts';
+
+const REFRESH_MS = 60_000;
+
+/** The server's pull state, read again every minute while a harness tab is open. */
+function useHarnessStatus() {
+  // undefined: not loaded yet.
+  const [status, setStatus] = useState<HarnessStatus | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    let live = true;
+    const load = () => {
+      getHarnessStatus().then(
+        (next) => { if (live) { setStatus(next); setError(null); setNow(Date.now()); } },
+        (err: unknown) => { if (live) { setError(errorMessage(err)); setNow(Date.now()); } },
+      );
+    };
+    load();
+    const timer = setInterval(load, REFRESH_MS);
+    return () => { live = false; clearInterval(timer); };
+  }, []);
+  return { status, error, now };
+}
+
+/** Where the snapshot came from and how old it is, the latest pull's failure, and the count of each state. */
+function PullStatus({ status, error, now }: { status: HarnessStatus | undefined; error: string | null; now: number }) {
+  const failed = error !== null && <p className="cache-error" role="status">하네스 자료를 불러오지 못했습니다. {error}</p>;
+  if (status === undefined) return failed || <CardState kind="loading">하네스 자료를 불러오는 중…</CardState>;
+  if (!status.enabled && status.snapshot === null) {
+    return <CardState kind="empty">공모전 하네스 연동이 꺼져 있습니다. 서버에 DASHBOARD_CONTEST_EXPORT_* 설정이 필요합니다.</CardState>;
+  }
+  const snap = status.snapshot;
+  const stale = status.pulledAt !== null && now - status.pulledAt > HARNESS_STALE_MS;
+  return (
+    <div className="hackathons-harness-status">
+      {snap === null || status.pulledAt === null
+        ? <p className="hackathons-sub">아직 받은 자료가 없습니다. 서버가 5분마다 받아 옵니다.</p>
+        : (
+          <p className={stale ? 'hackathons-notice' : undefined}>
+            {formatTime(status.pulledAt)}에 받음 · {harnessAgeText(status.pulledAt, now)}
+            <span className="hackathons-sub"> (하네스 작성 {formatTime(Date.parse(snap.generatedAt))})</span>
+          </p>
+        )}
+      {!status.enabled && <p className="hackathons-notice">연동이 꺼져 있어 새 자료를 받지 않습니다. 마지막으로 받은 자료입니다.</p>}
+      {status.error !== null && (
+        <p className="hackathons-runner-warning" role="alert">
+          마지막 받기 실패: <code className="hackathons-harness-code">{status.error}</code>
+          {status.failingSince !== null && <> · {formatTime(status.failingSince)}부터</>}
+          {snap !== null && ' — 마지막으로 받은 자료를 보입니다.'}
+        </p>
+      )}
+      {snap !== null && Object.keys(snap.counts).length > 0 && (
+        <p className="hackathons-briefs-counts">
+          {Object.entries(snap.counts).map(([state, count]) => (
+            <span key={state} className="hackathons-badge" data-harness-state={state}>{harnessStateName(state)} {count}</span>
+          ))}
+        </p>
+      )}
+      {failed}
+    </div>
+  );
+}
+
+/** Title as a link when the contest has an http(s) page (checked again here); every export text is rendered as text. */
+function EntryTitle({ entry }: { entry: HarnessEntry }) {
+  const href = webUrl(entry.url);
+  const title = entry.title || entry.id;
+  return <h2>{href === null ? title : <a href={href} target="_blank" rel="noopener noreferrer">{title}</a>}</h2>;
+}
+
+function EntryTop({ entry, now }: { entry: HarnessEntry; now: number }) {
+  return (
+    <div className="hackathons-card-top">
+      <span className="hackathons-source">
+        <span className="hackathons-badge" data-harness-state={entry.state}>{harnessStateName(entry.state)}</span>{' '}{entry.id}
+      </span>
+      <span className="hackathons-deadline">{harnessDday(entry.deadline, now)}</span>
+    </div>
+  );
+}
+
+function AttentionList({ items }: { items: HarnessAttention[] }) {
+  return (
+    <ul className="hackathons-harness-list" aria-label="확인할 것">
+      {items.map((a) => {
+        const codes = blockerCodes(a);
+        return (
+          <li key={`${a.code}\n${a.next ?? ''}`}>
+            {codes.map((code) => <code key={code} className="hackathons-harness-code">{code}</code>)}
+            {a.next !== null && <>{codes.length > 0 ? ' → ' : '다음: '}{harnessNextName(a.next)}</>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * Progress tab (#/hackathons/progress): the contest harness's contests that passed the gate or are under way, soonest
+ * deadline first, with level, latest score and the next step.
+ */
+export function HarnessProgressLayout() {
+  const { status, error, now } = useHarnessStatus();
+  const snap = status?.snapshot ?? null;
+  const entries = snap === null ? [] : progressEntries(snap);
+  return (
+    <PageLayout
+      page="hackathonsProgress"
+      cards={{
+        status: (
+          <Card title="공모전 하네스" meta={snap !== null && <span className="hackathons-sub">진행 {entries.length}개</span>}>
+            <PullStatus status={status} error={error} now={now} />
+          </Card>
+        ),
+        entries: (
+          <>
+            {snap !== null && entries.length === 0 && <Card><CardState kind="empty">게이트를 통과했거나 진행 중인 공모전이 없습니다.</CardState></Card>}
+            <div className="hackathons-cards">
+              {snap !== null && entries.map((entry) => {
+                const next = nextStep(snap, entry.id);
+                const score = harnessScoreText(entry.latestScore);
+                return (
+                  <article className="card hackathons-card" key={entry.id}>
+                    <EntryTop entry={entry} now={now} />
+                    <EntryTitle entry={entry} />
+                    {entry.organizer && <p className="hackathons-host">주최 {entry.organizer}</p>}
+                    <dl className="hackathons-brief-facts">
+                      <dt>마감</dt>
+                      <dd>{entry.deadline === null ? '없음' : Number.isNaN(Date.parse(entry.deadline)) ? entry.deadline : hackathonDateText(entry.deadline)}</dd>
+                      <dt>등급</dt><dd>{harnessRankText(entry)}{entry.type !== null && ` · ${entry.type}`}</dd>
+                      {score && <><dt>점수</dt><dd>{score}</dd></>}
+                      {next !== null && <><dt>다음</dt><dd>{next}</dd></>}
+                      {entry.since !== null && <><dt>상태 시작</dt><dd>{formatTime(entry.since)}</dd></>}
+                    </dl>
+                  </article>
+                );
+              })}
+            </div>
+          </>
+        ),
+      }}
+    />
+  );
+}
+
+/**
+ * Attention tab (#/hackathons/attention): contests waiting for the owner (submission approval, plan review, questions
+ * on hold) and every attention code the harness raised.
+ */
+export function HarnessAttentionLayout() {
+  const { status, error, now } = useHarnessStatus();
+  const snap = status?.snapshot ?? null;
+  const items = snap === null ? [] : attentionItems(snap);
+  return (
+    <PageLayout
+      page="hackathonsAttention"
+      cards={{
+        status: (
+          <Card title="확인 필요" meta={snap !== null && <span className="hackathons-sub">{items.length}개</span>}>
+            <PullStatus status={status} error={error} now={now} />
+            <p className="hackathons-sub">승인·제출은 하네스에서만 합니다. 여기와 디스코드에서는 보기만 합니다.</p>
+          </Card>
+        ),
+        items: (
+          <>
+            {snap !== null && items.length === 0 && <Card><CardState kind="empty">확인할 것이 없습니다.</CardState></Card>}
+            <div className="hackathons-cards">
+              {items.map(({ id, entry, attention }) => (
+                <article className="card hackathons-card" key={id}>
+                  {entry === null ? (
+                    <div className="hackathons-card-top"><span className="hackathons-source">{id}</span></div>
+                  ) : (
+                    <>
+                      <EntryTop entry={entry} now={now} />
+                      <EntryTitle entry={entry} />
+                      {entry.state === 'awaiting_approval' && harnessScoreText(entry.latestScore) && (
+                        <p className="hackathons-sub">점수 {harnessScoreText(entry.latestScore)}</p>
+                      )}
+                      {entry.questions.length > 0 && (
+                        <ul className="hackathons-harness-list" aria-label="질문">
+                          {entry.questions.map((question) => <li key={question}>{question}</li>)}
+                        </ul>
+                      )}
+                      {entry.state === 'hold' && entry.reasons.length > 0 && (
+                        <p className="hackathons-sub">이유: {entry.reasons.join(' · ')}</p>
+                      )}
+                    </>
+                  )}
+                  {attention.length > 0 && <AttentionList items={attention} />}
+                </article>
+              ))}
+            </div>
+          </>
+        ),
+      }}
+    />
+  );
+}

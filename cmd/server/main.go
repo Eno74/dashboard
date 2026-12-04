@@ -33,7 +33,7 @@ type server struct {
 	mail     *mail.Server     // /api/mail/*
 
 	stocksLink   *stockslink.Server   // /api/stocks-link and /api/stocks-summary
-	hackathons   *hackathons.Server   // /api/hackathons and /api/contest-marks
+	hackathons   *hackathons.Server   // /api/hackathons, /api/contest-marks, /api/contest-harness and the runner API
 	serverStatus *serverstatus.Server // /api/server-status* (status owner only)
 	discord      *discord.Bot         // /api/discord/interactions; nil when the bot is off
 }
@@ -91,7 +91,7 @@ func (s *server) routes() http.Handler {
 	s.serverStatus.Register(mux, authed)
 	// Discord's signed slash command requests (no session; the bot checks the signature)
 	if s.discord != nil {
-		s.discord.Register(mux, s.serverStatus.Summary)
+		s.discord.Register(mux, discord.Answers{Status: s.serverStatus.Summary, Contest: s.hackathons.HarnessAnswer})
 	}
 	mux.HandleFunc("GET /api/meals", mealsLimit.Wrap(listMeals))
 
@@ -139,7 +139,8 @@ func main() {
 	}
 	go runDailyBackups(db, backupDir)
 	if s.discord = discord.Load(); s.discord != nil {
-		s.serverStatus.SendAlerts(statusPage(google.RedirectURL()), s.discord.Post)
+		s.serverStatus.SendAlerts(dashboardPage(google.RedirectURL(), "/server"), s.discord.Post)
+		s.hackathons.SendHarnessAlerts(dashboardPage(google.RedirectURL(), "/hackathons/progress"), s.discord.PostContest)
 		go func() {
 			if err := s.discord.RegisterCommands(context.Background()); err != nil {
 				log.Printf("discord commands: %v", err)
@@ -147,6 +148,7 @@ func main() {
 		}()
 	}
 	go s.serverStatus.Run()
+	go s.hackathons.RunHarness()
 
 	// Timeouts stop slow clients from holding connections. WriteTimeout covers two chained 15 s
 	// upstream calls (token refresh + Google) and meal fetches queued behind other dorms.
@@ -161,12 +163,12 @@ func main() {
 	log.Fatal(srv.ListenAndServe())
 }
 
-// statusPage is the server status page on the dashboard's public address, the origin of the
-// sign-in redirect URL (oauth.Load accepted it as an HTTPS URL).
-func statusPage(redirectURL string) string {
+// dashboardPage is a page (hash route such as "/server") on the dashboard's public address, the
+// origin of the sign-in redirect URL (oauth.Load accepted it as an HTTPS URL).
+func dashboardPage(redirectURL, route string) string {
 	u, err := url.Parse(redirectURL)
 	if err != nil {
 		return ""
 	}
-	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/", Fragment: "/server"}).String()
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/", Fragment: route}).String()
 }

@@ -298,7 +298,10 @@ func TestDiscordInteractionsRoute(t *testing.T) {
 	if code := post(); code != http.StatusUnauthorized {
 		t.Fatalf("unsigned = %d", code)
 	}
-	if got := statusPage("https://dash.example.com/api/auth/callback"); got != "https://dash.example.com/#/server" {
+	if got := dashboardPage("https://dash.example.com/api/auth/callback", "/server"); got != "https://dash.example.com/#/server" {
 		t.Fatalf("status page = %q", got)
+	}
+	if got := dashboardPage("https://dash.example.com/api/auth/callback", "/hackathons/progress"); got != "https://dash.example.com/#/hackathons/progress" {
+		t.Fatalf("harness page = %q", got)
 	}
 }

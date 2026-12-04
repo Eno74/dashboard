@@ -166,6 +166,29 @@ CREATE TABLE IF NOT EXISTS runner_runs (
   error       TEXT    NOT NULL
 ) STRICT;
 
+-- The contest harness export (internal/hackathons/harness.go), pulled over ssh every 5 minutes; one
+-- row, id 1. snapshot: the latest export that passed validation, re-encoded (camelCase), NULL
+-- before the first; pulled_at: when it was pulled. attempted_at: the latest pull, error: its
+-- failure code (NULL when it succeeded). failing_since: the first failure of the current run of
+-- failures; failure_told: the Discord channel was told about that run (reset by the next success).
+CREATE TABLE IF NOT EXISTS harness_export (
+  id            INTEGER PRIMARY KEY CHECK (id = 1),
+  snapshot      TEXT,
+  pulled_at     INTEGER,
+  attempted_at  INTEGER NOT NULL,
+  error         TEXT,
+  failing_since INTEGER,
+  failure_told  INTEGER NOT NULL DEFAULT 0 CHECK (failure_told IN (0, 1))
+) STRICT;
+
+-- Each contest of the latest harness snapshot and since when the dashboard has seen it in its
+-- state (the first pull's time for a contest already there). Rows leave with their contest.
+CREATE TABLE IF NOT EXISTS harness_states (
+  contest_id TEXT    PRIMARY KEY,
+  state      TEXT    NOT NULL,
+  since      INTEGER NOT NULL
+) STRICT;
+
 -- Microsoft Graph (Mail.ReadBasic) grant of an account, for the mail widget.
 -- refresh_token: AES-256-GCM nonce(12) || ciphertext, AAD 'microsoft_tokens:<user_id>'. Replaced whenever Microsoft rotates it.
 CREATE TABLE IF NOT EXISTS microsoft_tokens (

@@ -185,6 +185,73 @@ export interface RunnerStatus {
   runs: RunnerRun[];
 }
 
+/** The latest judge score of a harness contest; any part the judge did not write is null. */
+export interface HarnessScore {
+  stage: string | null;
+  total: number | null;
+  target: number | null;
+  verdict: string | null;
+}
+
+/**
+ * One contest of the contest harness export. Every text is an agent's, written after reading pages strangers wrote: it is
+ * shown as text only, and `url` is linked only when it is http(s).
+ */
+export interface HarnessEntry {
+  /** `[a-z0-9-]+`. */
+  id: string;
+  title: string;
+  organizer: string;
+  /** '' or an http(s) link. */
+  url: string;
+  /** The harness's own date text: 'YYYY-MM-DD', optionally with a time and offset. */
+  deadline: string | null;
+  /** The harness state: gate_pass, hold, routed, running, plan_review, awaiting_approval, … */
+  state: string;
+  type: string | null;
+  level: number | null;
+  priority: number | null;
+  /** Open questions of a contest on hold. */
+  questions: string[];
+  reasons: string[];
+  latestScore: HarnessScore | null;
+  updatedAt: string | null;
+  /** Unix ms the dashboard first saw the contest in `state`. */
+  since: number | null;
+}
+
+/** Something on a contest that needs the owner: a code and the next step. */
+export interface HarnessAttention {
+  id: string;
+  code: string;
+  next: string | null;
+}
+
+export interface HarnessSnapshot {
+  /** RFC 3339, when the harness wrote the export. */
+  generatedAt: string;
+  /** Contests per state, all of them (entries may list fewer). */
+  counts: Record<string, number>;
+  entries: HarnessEntry[];
+  attention: HarnessAttention[];
+}
+
+/** GET /api/contest-harness: the latest valid export the server pulled and how the latest pull went. */
+export interface HarnessStatus {
+  /** The server has the DASHBOARD_CONTEST_EXPORT_* settings. */
+  enabled: boolean;
+  /** Unix ms of the pull that gave `snapshot`. */
+  pulledAt: number | null;
+  /** Unix ms of the latest pull. */
+  attemptedAt: number | null;
+  /** Failure code of the latest pull, null when it succeeded. */
+  error: string | null;
+  /** Unix ms of the first of the failures in a row. */
+  failingSince: number | null;
+  /** Null until the first valid export. */
+  snapshot: HarnessSnapshot | null;
+}
+
 /** One offline venue. */
 export interface HackathonPlace {
   /** ISO 3166-1 alpha-2 code, e.g. 'KR', 'US'; '' when the country could not be identified. */

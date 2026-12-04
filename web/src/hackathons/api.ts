@@ -15,6 +15,11 @@ import type {
   HackathonList,
   HackathonPlace,
   HackathonSource,
+  HarnessAttention,
+  HarnessEntry,
+  HarnessScore,
+  HarnessSnapshot,
+  HarnessStatus,
   RunnerFallbackReason,
   RunnerRun,
   RunnerStatus,
@@ -192,5 +197,52 @@ export async function getRunnerStatus(): Promise<RunnerStatus | null> {
     fallbackActive: v.fallbackActive, fallbackReason: v.fallbackReason, cliSignedIn: v.cliSignedIn,
     cliSignInExpiresAt: v.cliSignInExpiresAt, lastError: v.lastError, receivedAt: v.receivedAt, stale: v.stale,
     runs: v.runs.map(({ at, contestId, contestTitle, result, backend, model, error }) => ({ at, contestId, contestTitle, result, backend, model, error })),
+  };
+}
+
+function isHarnessScore(v: unknown): v is HarnessScore {
+  return isRecord(v) && isStrOrNull(v.stage) && isNumOrNull(v.total) && isNumOrNull(v.target) && isStrOrNull(v.verdict);
+}
+
+function isHarnessEntry(v: unknown): v is HarnessEntry {
+  return isRecord(v) && typeof v.id === 'string' && typeof v.title === 'string' && typeof v.organizer === 'string' &&
+    typeof v.url === 'string' && isStrOrNull(v.deadline) && typeof v.state === 'string' && isStrOrNull(v.type) &&
+    isNumOrNull(v.level) && isNumOrNull(v.priority) && isStringArray(v.questions) && isStringArray(v.reasons) &&
+    (v.latestScore === null || isHarnessScore(v.latestScore)) && isStrOrNull(v.updatedAt) && isNumOrNull(v.since);
+}
+
+function isHarnessAttention(v: unknown): v is HarnessAttention {
+  return isRecord(v) && typeof v.id === 'string' && typeof v.code === 'string' && isStrOrNull(v.next);
+}
+
+function isHarnessSnapshot(v: unknown): v is HarnessSnapshot {
+  return isRecord(v) && typeof v.generatedAt === 'string' && isRecord(v.counts) && Object.values(v.counts).every(isNum) &&
+    Array.isArray(v.entries) && v.entries.every(isHarnessEntry) && Array.isArray(v.attention) && v.attention.every(isHarnessAttention);
+}
+
+function isHarnessStatus(v: unknown): v is HarnessStatus {
+  return isRecord(v) && typeof v.enabled === 'boolean' && isNumOrNull(v.pulledAt) && isNumOrNull(v.attemptedAt) &&
+    isStrOrNull(v.error) && isNumOrNull(v.failingSince) && (v.snapshot === null || isHarnessSnapshot(v.snapshot));
+}
+
+/** GET /api/contest-harness: the contest harness's latest snapshot as the server pulled it. */
+export async function getHarnessStatus(): Promise<HarnessStatus> {
+  const response = await request('/api/contest-harness', { headers: JSON_HEADERS });
+  const v = await readJson(response);
+  if (!isHarnessStatus(v)) throw new Error(BAD_SHAPE);
+  const snap = v.snapshot;
+  return {
+    enabled: v.enabled, pulledAt: v.pulledAt, attemptedAt: v.attemptedAt, error: v.error, failingSince: v.failingSince,
+    snapshot: snap === null ? null : {
+      generatedAt: snap.generatedAt,
+      counts: Object.fromEntries(Object.entries(snap.counts)),
+      entries: snap.entries.map((e) => ({
+        id: e.id, title: e.title, organizer: e.organizer, url: e.url, deadline: e.deadline, state: e.state, type: e.type,
+        level: e.level, priority: e.priority, questions: [...e.questions], reasons: [...e.reasons], updatedAt: e.updatedAt, since: e.since,
+        latestScore: e.latestScore === null ? null
+          : { stage: e.latestScore.stage, total: e.latestScore.total, target: e.latestScore.target, verdict: e.latestScore.verdict },
+      })),
+      attention: snap.attention.map(({ id, code, next }) => ({ id, code, next })),
+    },
   };
 }

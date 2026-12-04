@@ -116,6 +116,16 @@
 .hackathons-badge[data-progress='requested'] { background: #7ad2f224; color: #9fdcf5; }
 .hackathons-badge[data-progress='done'] { background: #9fe3b524; color: #9fe3b5; }
 .hackathons-badge[data-progress='failed'] { background: #ff8a8a24; color: #ffb0b0; }
+/* Contest harness tabs (HarnessTab.tsx): pull status, state badges, questions and attention items. */
+.hackathons-harness-status { display: flex; flex-direction: column; gap: .4rem; font-size: .85rem; }
+.hackathons-harness-status p { margin: 0; }
+.hackathons-harness-code { padding: 0 4px; border-radius: 4px; background: #ffffff12; font-size: .85em; }
+.hackathons-harness-code + .hackathons-harness-code { margin-inline-start: .3em; }
+.hackathons-harness-list { display: flex; flex-direction: column; gap: .3rem; margin: 0; padding-inline-start: 1.1rem; color: #d5dcea; font-size: .85rem; white-space: pre-line; }
+.hackathons-badge[data-harness-state='gate_pass'], .hackathons-badge[data-harness-state='routed'] { background: #9fe3b524; color: #9fe3b5; }
+.hackathons-badge[data-harness-state='running'] { background: #7ad2f224; color: #9fdcf5; }
+.hackathons-badge[data-harness-state='hold'] { background: #ffffff12; color: #c8d4ee; }
+.hackathons-badge[data-harness-state='plan_review'], .hackathons-badge[data-harness-state='awaiting_approval'] { background: #ffd27a1f; color: #ffd27a; }
 /* Wide screens show every filter; the fold button is for phones. */
 .hackathons-filter-toggle { display: none; }
 @media (max-width: 640px) {
