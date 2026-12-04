@@ -89,7 +89,7 @@ export function attentionItems(snapshot: HarnessSnapshot): AttentionItem[] {
     return i < 0 ? OWNER_STATES.length : i;
   };
   const items: AttentionItem[] = snapshot.entries
-    .filter((e) => OWNER_STATES.includes(e.state) || byId.has(e.id))
+    .filter((e) => OWNER_STATES.includes(e.state) || byId.has(e.id) || e.controls?.some((c) => c.action === 'launch'))
     .map((e) => ({ id: e.id, entry: e, attention: byId.get(e.id) ?? [] }));
   const listed = new Set(items.map((item) => item.id));
   for (const [id, attention] of byId) if (!listed.has(id)) items.push({ id, entry: null, attention });

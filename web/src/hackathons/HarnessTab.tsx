@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PageLayout } from '../layout/PageLayout.tsx';
 import { formatTime } from '../widgets/CacheStatus.tsx';
 import { Card, CardState } from '../widgets/Card.tsx';
 import { errorMessage } from '../widgets/SaveStatus.tsx';
-import { getHarnessStatus } from './api.ts';
+import { getHarnessStatus, sendContestCommand } from './api.ts';
 import { webUrl } from './briefText.ts';
 import { hackathonDateText } from './hackathons.ts';
 import {
   attentionItems, blockerCodes, HARNESS_STALE_MS, harnessAgeText, harnessDday, harnessNextName, harnessRankText, harnessScoreText,
   harnessStateName, nextStep, progressEntries,
 } from './harness.ts';
-import type { HarnessAttention, HarnessEntry, HarnessStatus } from './model.ts';
+import type { ContestControl, HarnessAttention, HarnessEntry, HarnessStatus } from './model.ts';
 
 const REFRESH_MS = 60_000;
 
@@ -75,6 +75,48 @@ function PullStatus({ status, error, now }: { status: HarnessStatus | undefined;
   );
 }
 
+function CommandButtons({ id, controls }: { id: string; controls: ContestControl[] }) {
+  const [selected, setSelected] = useState<ContestControl | null>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState('');
+  const pending = useRef(false);
+  const retry = useRef({ key: '', uuid: '' });
+  async function run(control: ContestControl, note: string) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    const key = JSON.stringify([id, control, note]);
+    if (retry.current.key !== key) retry.current = { key, uuid: crypto.randomUUID() };
+    try {
+      setResult(await sendContestCommand(id, control, note, retry.current.uuid));
+      retry.current.key = '';
+      setSelected(null);
+      setText('');
+    } catch (err) {
+      setResult(errorMessage(err));
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  return <div>
+    {controls.map((control) => <button type="button" className="pill" disabled={busy}
+      key={control.action + (control.concept ?? '')} onClick={() => {
+        if (['answer', 'approve_plan', 'approve_submit', 'skip'].includes(control.action)) {
+          setSelected(control); setText('');
+        } else void run(control, '');
+      }}>{control.label}</button>)}
+    {selected && <form onSubmit={(e) => { e.preventDefault(); void run(selected, text); }}>
+      <label>{selected.label} 메시지<textarea required maxLength={4000} value={text}
+        onChange={(e) => setText(e.target.value)} /></label>
+      <button type="submit" className="pill" disabled={busy || !text.trim()}>보내기</button>
+      <button type="button" className="pill" disabled={busy} onClick={() => setSelected(null)}>취소</button>
+    </form>}
+    <p role="status">{busy ? '처리 중…' : result}</p>
+  </div>;
+}
+
 /** Title as a link when the contest has an http(s) page (checked again here); every export text is rendered as text. */
 function EntryTitle({ entry }: { entry: HarnessEntry }) {
   const href = webUrl(entry.url);
@@ -123,6 +165,7 @@ export function HarnessProgressLayout() {
       cards={{
         status: (
           <Card title="공모전 하네스" meta={snap !== null && <span className="hackathons-sub">진행 {entries.length}개</span>}>
+            {status?.canCommand && <CommandButtons id="all" controls={[{ action: 'gate', label: '게이트 돌리기' }]} />}
             <PullStatus status={status} error={error} now={now} />
           </Card>
         ),
@@ -172,7 +215,6 @@ export function HarnessAttentionLayout() {
         status: (
           <Card title="확인 필요" meta={snap !== null && <span className="hackathons-sub">{items.length}개</span>}>
             <PullStatus status={status} error={error} now={now} />
-            <p className="hackathons-sub">승인·제출은 하네스에서만 합니다. 여기와 디스코드에서는 보기만 합니다.</p>
           </Card>
         ),
         items: (
@@ -201,6 +243,7 @@ export function HarnessAttentionLayout() {
                     </>
                   )}
                   {attention.length > 0 && <AttentionList items={attention} />}
+                  {status?.canCommand && <CommandButtons id={id} controls={entry?.controls ?? [{ action: 'answer', label: '답하기' }]} />}
                 </article>
               ))}
             </div>

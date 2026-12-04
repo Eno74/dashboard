@@ -3,6 +3,7 @@ import { BAD_SHAPE, JSON_BODY_HEADERS, JSON_HEADERS, readJson, request } from '.
 import { isNum, isNumOrNull, isRecord, isStrOrNull, isStringArray } from '../lib/guards.ts';
 import { CONTEST_FIELDS, CONTEST_TARGETS, HACKATHON_SOURCES } from './hackathons.ts';
 import type {
+  ContestControl,
   ContestBrief,
   ContestBriefFailure,
   ContestBriefState,
@@ -204,11 +205,27 @@ function isHarnessScore(v: unknown): v is HarnessScore {
   return isRecord(v) && isStrOrNull(v.stage) && isNumOrNull(v.total) && isNumOrNull(v.target) && isStrOrNull(v.verdict);
 }
 
+function isControl(v: unknown): v is ContestControl {
+  return isRecord(v) && typeof v.action === 'string' && typeof v.label === 'string' &&
+    (v.concept === undefined || isNum(v.concept)) && (v.expected_request === undefined || typeof v.expected_request === 'string');
+}
+
+export async function sendContestCommand(id: string, control: ContestControl, text: string, requestId: string) {
+  const response = await request('/api/contest-harness/commands', { method: 'POST', signal: AbortSignal.timeout(100_000), headers: JSON_BODY_HEADERS,
+    body: JSON.stringify({ id, action: control.action, text, concept: control.concept,
+      expected_request: control.expected_request, request_id: requestId }) });
+  const result = await readJson(response);
+  if (!isRecord(result) || typeof result.message !== 'string' || typeof result.code !== 'string' ||
+      result.request_id !== requestId) throw new Error(BAD_SHAPE);
+  return `${result.message} (${result.code})`;
+}
+
 function isHarnessEntry(v: unknown): v is HarnessEntry {
   return isRecord(v) && typeof v.id === 'string' && typeof v.title === 'string' && typeof v.organizer === 'string' &&
     typeof v.url === 'string' && isStrOrNull(v.deadline) && typeof v.state === 'string' && isStrOrNull(v.type) &&
     isNumOrNull(v.level) && isNumOrNull(v.priority) && isStringArray(v.questions) && isStringArray(v.reasons) &&
-    (v.latestScore === null || isHarnessScore(v.latestScore)) && isStrOrNull(v.updatedAt) && isNumOrNull(v.since);
+    (v.latestScore === null || isHarnessScore(v.latestScore)) && isStrOrNull(v.updatedAt) && isNumOrNull(v.since) &&
+    (v.controls === undefined || (Array.isArray(v.controls) && v.controls.every(isControl)));
 }
 
 function isHarnessAttention(v: unknown): v is HarnessAttention {
@@ -232,12 +249,12 @@ export async function getHarnessStatus(): Promise<HarnessStatus> {
   if (!isHarnessStatus(v)) throw new Error(BAD_SHAPE);
   const snap = v.snapshot;
   return {
-    enabled: v.enabled, pulledAt: v.pulledAt, attemptedAt: v.attemptedAt, error: v.error, failingSince: v.failingSince,
+    canCommand: v.canCommand === true, enabled: v.enabled, pulledAt: v.pulledAt, attemptedAt: v.attemptedAt, error: v.error, failingSince: v.failingSince,
     snapshot: snap === null ? null : {
       generatedAt: snap.generatedAt,
       counts: Object.fromEntries(Object.entries(snap.counts)),
       entries: snap.entries.map((e) => ({
-        id: e.id, title: e.title, organizer: e.organizer, url: e.url, deadline: e.deadline, state: e.state, type: e.type,
+        controls: e.controls, id: e.id, title: e.title, organizer: e.organizer, url: e.url, deadline: e.deadline, state: e.state, type: e.type,
         level: e.level, priority: e.priority, questions: [...e.questions], reasons: [...e.reasons], updatedAt: e.updatedAt, since: e.since,
         latestScore: e.latestScore === null ? null
           : { stage: e.latestScore.stage, total: e.latestScore.total, target: e.latestScore.target, verdict: e.latestScore.verdict },

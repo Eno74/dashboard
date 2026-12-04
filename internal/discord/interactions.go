@@ -43,9 +43,16 @@ const (
 
 // interaction is the part of Discord's interaction payload the bot reads.
 type interaction struct {
-	ID   string `json:"id"`
-	Type int    `json:"type"`
-	Data struct {
+	ChannelID string `json:"channel_id"`
+	ID        string `json:"id"`
+	Type      int    `json:"type"`
+	Data      struct {
+		Components []struct {
+			Components []struct {
+				CustomID string `json:"custom_id"`
+				Value    string `json:"value"`
+			} `json:"components"`
+		} `json:"components"`
 		Name     string `json:"name"`      // command
 		CustomID string `json:"custom_id"` // button
 		Options  []struct {
@@ -99,9 +106,10 @@ type Answers struct {
 // Register adds the application's Interactions Endpoint URL: POST /api/discord/interactions for
 // the status bot, POST /api/discord/contest/interactions for the contest bot. It has no session:
 // every request must carry Discord's signature made with this application's key, and limit counts
-// requests per client before anything is read.
+// signed requests per Discord user.
 func (b *Bot) Register(mux *http.ServeMux, limit *ratelimit.Limiter, answers Answers) {
-	mux.HandleFunc("POST "+b.app.path, limit.Wrap(b.interactions(answers)))
+	ipLimit := ratelimit.New(600, time.Minute)
+	mux.HandleFunc("POST "+b.app.path, ipLimit.Wrap(b.interactions(answers, limit)))
 }
 
 // owns reports whether name is one of the application's commands.
@@ -119,14 +127,15 @@ func (b *Bot) owns(name string) bool {
 // (DISCORD_OWNER_USER_ID) gets answers; everyone else gets a refusal only they see. The status
 // bot's answers are only the owner's to see too (they name the server's services); the contest
 // bot answers in the channel and redraws its panel in place.
-func (b *Bot) interactions(answers Answers) http.HandlerFunc {
+func (b *Bot) interactions(answers Answers, limit *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxInteractionBody))
 		if err != nil {
 			http.Error(w, "unreadable interaction", http.StatusBadRequest)
 			return
 		}
-		signedAt, ok := b.verify(r.Header.Get("X-Signature-Ed25519"), r.Header.Get("X-Signature-Timestamp"), body)
+		now := b.now()
+		signedAt, ok := b.verify(now, r.Header.Get("X-Signature-Ed25519"), r.Header.Get("X-Signature-Timestamp"), body)
 		if !ok {
 			http.Error(w, "invalid request signature", http.StatusUnauthorized)
 			return
@@ -140,18 +149,22 @@ func (b *Bot) interactions(answers Answers) http.HandlerFunc {
 		case in.Type == interactionPing:
 			shared.WriteJSON(w, http.StatusOK, map[string]int{"type": responsePong})
 			return
-		case in.Type != interactionCommand && (in.Type != interactionComponent || b.panel == nil):
+		case in.Type != interactionCommand && !(in.Type == 5 && b.execute != nil) && (in.Type != interactionComponent || b.panel == nil):
 			http.Error(w, "unsupported interaction", http.StatusBadRequest)
 			return
 		case !snowflakeRE.MatchString(in.ID):
 			http.Error(w, "malformed interaction", http.StatusBadRequest)
 			return
-		case !b.seen.first(in.ID, signedAt.Add(signatureWindow), b.now()):
+		case !limit.Accept(w, in.userID()):
+			return
+		case !b.seen.first(in.ID, signedAt.Add(signatureWindow), now):
 			http.Error(w, "interaction already answered", http.StatusUnauthorized)
 			return
 		}
 		if in.Type == interactionCommand {
 			b.command(w, &in, answers)
+		} else if b.execute != nil && (in.Type == 5 || strings.HasPrefix(in.Data.CustomID, "act:")) {
+			b.commandPress(w, &in)
 		} else {
 			b.button(w, &in)
 		}
@@ -192,7 +205,7 @@ func (b *Bot) button(w http.ResponseWriter, in *interaction) {
 
 // verify checks Discord's Ed25519 signature over timestamp + body with the application's public
 // key, and returns the signing time.
-func (b *Bot) verify(signature, timestamp string, body []byte) (time.Time, bool) {
+func (b *Bot) verify(now time.Time, signature, timestamp string, body []byte) (time.Time, bool) {
 	sig, err := hex.DecodeString(signature)
 	if err != nil || len(sig) != ed25519.SignatureSize {
 		return time.Time{}, false
@@ -202,7 +215,7 @@ func (b *Bot) verify(signature, timestamp string, body []byte) (time.Time, bool)
 		return time.Time{}, false
 	}
 	at := time.Unix(sec, 0)
-	if d := b.now().Sub(at); d > signatureWindow || d < -signatureWindow {
+	if d := now.Sub(at); d > signatureWindow || d < -signatureWindow {
 		return time.Time{}, false
 	}
 	msg := make([]byte, 0, len(timestamp)+len(body))
@@ -223,7 +236,7 @@ func (r *replay) first(id string, until, now time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for seen, end := range r.until {
-		if !now.Before(end) {
+		if now.After(end) {
 			delete(r.until, seen)
 		}
 	}

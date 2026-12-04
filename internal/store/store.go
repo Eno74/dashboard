@@ -59,6 +59,15 @@ func applySchema(db *sql.DB, schema string) error {
 	if _, err = tx.Exec(schema); err != nil {
 		return err
 	}
+	var hasFinished bool
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('harness_commands') WHERE name='finished_at')").Scan(&hasFinished); err != nil {
+		return err
+	}
+	if !hasFinished {
+		if _, err = tx.Exec("ALTER TABLE harness_commands ADD COLUMN finished_at INTEGER"); err != nil {
+			return err
+		}
+	}
 	if renamed {
 		if _, err = tx.Exec(`INSERT INTO links (user_id, position, title, url)
 			SELECT NULL, position, title, url FROM links_legacy; DROP TABLE links_legacy`); err != nil {

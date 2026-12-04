@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -144,11 +145,12 @@ type component struct {
 
 // Panel is the message a bot keeps in its channel.
 type Panel struct {
-	bot     *Bot
-	db      *sql.DB
-	link    string
-	render  func(view string, e *Embed)
-	refresh func()
+	viewWrite sync.Mutex
+	bot       *Bot
+	db        *sql.DB
+	link      string
+	render    func(view string, e *Embed)
+	refresh   func()
 
 	sending sync.Mutex // one Update at a time
 
@@ -229,6 +231,7 @@ func (p *Panel) update(ctx context.Context) error {
 	if !snowflakeRE.MatchString(created.ID) {
 		return fmt.Errorf("discord POST: no message id in the answer")
 	}
+	p.viewWrite.Lock()
 	p.mu.Lock()
 	p.messageID = created.ID
 	p.remember(sum, presses)
@@ -238,6 +241,7 @@ func (p *Panel) update(ctx context.Context) error {
 		`INSERT INTO discord_panels (bot, channel_id, message_id, view) VALUES (?1, ?2, ?3, ?4)
 		 ON CONFLICT (bot) DO UPDATE SET channel_id = ?2, message_id = ?3, view = ?4`,
 		p.bot.app.key, p.bot.channelID, created.ID, view)
+	p.viewWrite.Unlock()
 	// Pinning needs the Pin Messages permission, which the invite does not ask for: without it
 	// (403) the panel stays unpinned.
 	if err := p.bot.call(ctx, http.MethodPut, messages+"/pins/"+created.ID, nil, nil); err != nil && !isStatus(err, http.StatusForbidden) {
@@ -276,6 +280,9 @@ func (p *Panel) buttons(view string) []component {
 		views[i] = component{Type: componentButton, Style: style, Label: v.label, CustomID: panelPrefix + v.id}
 	}
 	tools := []component{{Type: componentButton, Style: buttonSecondary, Label: refreshLabel, CustomID: refreshID}}
+	if p.bot.execute != nil {
+		tools = append(tools, component{Type: componentButton, Style: buttonSecondary, Label: "게이트 돌리기", CustomID: "act:all:" + p.bot.gateNonce + ":0"})
+	}
 	if p.link != "" {
 		tools = append(tools, component{Type: componentButton, Style: buttonLink, Label: linkLabel, URL: p.link})
 	}
@@ -291,7 +298,6 @@ func (p *Panel) press(view, messageID string) ([]byte, error) {
 		p.refresh()
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	panel := messageID != "" && messageID == p.messageID
 	switch {
 	case view != "":
@@ -302,14 +308,25 @@ func (p *Panel) press(view, messageID string) ([]byte, error) {
 	}
 	body, sum, err := p.message(view)
 	if err != nil || !panel {
+		p.mu.Unlock()
 		return body, err
 	}
-	if view != p.view {
-		if _, err := p.db.Exec(`UPDATE discord_panels SET view = ? WHERE bot = ?`, view, p.bot.app.key); err != nil {
+	changed := view != p.view
+	p.view, p.sent = view, sum
+	p.presses++
+	p.mu.Unlock()
+	if changed {
+		p.viewWrite.Lock()
+		defer p.viewWrite.Unlock()
+		// A newer press may have arrived while waiting to persist the view.
+		p.mu.Lock()
+		view, key, id := p.view, p.bot.app.key, p.messageID
+		p.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if _, err := p.db.ExecContext(ctx, `UPDATE discord_panels SET view = ? WHERE bot = ? AND message_id = ?`, view, key, id); err != nil {
 			log.Printf("%s panel: %v", p.bot.app.name, err)
 		}
 	}
-	p.view, p.sent = view, sum
-	p.presses++
 	return body, nil
 }

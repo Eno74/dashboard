@@ -75,13 +75,21 @@ func (l *Limiter) count(key string, w rateWindow, now time.Time) (bool, time.Dur
 // Wrap answers 429 with Retry-After once the client's window is used up, else calls h.
 func (l *Limiter) Wrap(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if ok, wait := l.allow(clientIP(r)); !ok {
-			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-			http.Error(w, "too many requests", http.StatusTooManyRequests)
+		if !l.Accept(w, clientIP(r)) {
 			return
 		}
 		h(w, r)
 	}
+}
+
+// Accept enforces the window for an authenticated identity or network client.
+func (l *Limiter) Accept(w http.ResponseWriter, key string) bool {
+	if ok, wait := l.allow(key); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		http.Error(w, "too many requests", http.StatusTooManyRequests)
+		return false
+	}
+	return true
 }
 
 // clientIP is the address requests are limited by. CF-Connecting-IP is trusted only on

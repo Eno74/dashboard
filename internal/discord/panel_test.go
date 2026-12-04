@@ -394,20 +394,16 @@ func TestInteractionReplay(t *testing.T) {
 	}
 }
 
-// Each endpoint is limited per client before anything is read.
+// Signed interactions have independent windows for each Discord user.
 func TestInteractionRateLimit(t *testing.T) {
 	b, key := newBot(t, &contestApp, "")
 	mux := http.NewServeMux()
-	b.Register(mux, ratelimit.New(2, time.Minute), noAnswers(t))
-	for i, want := range []int{http.StatusOK, http.StatusUnauthorized, http.StatusTooManyRequests} {
-		req := signed(b, key, testNow, ping)
-		if i == 1 {
-			req.Header.Del("X-Signature-Ed25519")
-		}
+	b.Register(mux, ratelimit.New(1, time.Minute), noAnswers(t))
+	for i, user := range []string{testOther, testOther, "987"} {
 		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-		if rec.Code != want {
-			t.Fatalf("request %d = %d, want %d", i, rec.Code, want)
+		mux.ServeHTTP(rec, signed(b, key, testNow, commandBody("contest", user, "")))
+		if (rec.Code == http.StatusTooManyRequests) != (i == 1) {
+			t.Fatalf("request %d: %d", i, rec.Code)
 		}
 	}
 }
