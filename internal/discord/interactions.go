@@ -78,21 +78,34 @@ func (in *interaction) option(name string) string {
 	return ""
 }
 
-// Answers write the slash command answers; main.go passes the feature packages' texts in.
+// Answers write the slash command answers; main.go passes the feature packages' texts in. A bot
+// only calls the answer of a command its application owns.
 type Answers struct {
-	Status  func() string          // /status
-	Contest func(id string) string // /contest [id]; id "" asks for the list
+	Status  func() string          // /status (status bot)
+	Contest func(id string) string // /contest [id] (contest bot); id "" asks for the list
 }
 
-// Register adds POST /api/discord/interactions, the application's Interactions Endpoint URL. It
-// has no session: every request must carry Discord's signature.
+// Register adds the application's Interactions Endpoint URL: POST /api/discord/interactions for
+// the status bot, POST /api/discord/contest/interactions for the contest bot. It has no session:
+// every request must carry Discord's signature made with this application's key.
 func (b *Bot) Register(mux *http.ServeMux, answers Answers) {
-	mux.HandleFunc("POST /api/discord/interactions", b.interactions(answers))
+	mux.HandleFunc("POST "+b.app.path, b.interactions(answers))
+}
+
+// owns reports whether name is one of the application's commands.
+func (b *Bot) owns(name string) bool {
+	for _, c := range b.app.commands {
+		if c.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // interactions answers 401 to a request without a valid signature, a PONG to Discord's PING and
-// the commands to the owner (DISCORD_OWNER_USER_ID). Everyone else gets a refusal only they see.
-// Every answer is ephemeral: the answers name the server's services and the owner's contests.
+// the application's commands to the owner (DISCORD_OWNER_USER_ID). Everyone else gets a refusal
+// only they see. Every answer is ephemeral: the answers name the server's services and the
+// owner's contests.
 func (b *Bot) interactions(answers Answers) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxInteractionBody))
@@ -113,15 +126,15 @@ func (b *Bot) interactions(answers Answers) http.HandlerFunc {
 		case interactionPing:
 			shared.WriteJSON(w, http.StatusOK, map[string]int{"type": responsePong})
 		case interactionCommand:
-			switch {
+			switch name := in.Data.Name; {
 			case in.userID() != b.ownerID:
 				reply(w, refusal)
-			case in.Data.Name == statusCommand:
-				reply(w, answers.Status())
-			case in.Data.Name == contestCommand:
-				reply(w, answers.Contest(in.option(contestIDOption)))
-			default:
+			case !b.owns(name):
 				reply(w, unknown)
+			case name == statusCommand:
+				reply(w, answers.Status())
+			case name == contestCommand:
+				reply(w, answers.Contest(in.option(contestIDOption)))
 			}
 		default:
 			http.Error(w, "unsupported interaction", http.StatusBadRequest)

@@ -3,15 +3,17 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
-	"dashboard/internal/discord"
 	"dashboard/internal/testutil"
 )
 
@@ -274,30 +276,91 @@ INSERT INTO layout VALUES ('untouched');
 	}
 }
 
-// Discord's interactions need neither a session nor an Origin: the route exists only while the bot
-// is on and answers by signature alone. Alerts link to #/server on the sign-in origin.
-func TestDiscordInteractionsRoute(t *testing.T) {
-	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	post := func() int {
-		req := httptest.NewRequest(http.MethodPost, "/api/discord/interactions", strings.NewReader(`{"type":1}`))
-		rec := httptest.NewRecorder()
-		s.routes().ServeHTTP(rec, req)
-		return rec.Code
+// Discord's interactions need neither a session nor an Origin: each bot's route exists only while
+// that bot is on and answers by signature alone. Each bot registers only its own command under its
+// own application; the status bot never carries /contest. Alerts link to the sign-in origin.
+func TestDiscordBots(t *testing.T) {
+	puts := make(chan string, 4)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		puts <- r.Method + " " + r.URL.Path + " " + r.Header.Get("Authorization") + " " + string(body)
+	}))
+	t.Cleanup(api.Close)
+	t.Setenv("DISCORD_API_BASE_URL", api.URL)
+	// Fake settings: the keys are any 32 bytes, so no request can be signed for them.
+	shared := map[string]string{"DISCORD_GUILD_ID": "3", "DISCORD_OWNER_USER_ID": "4"}
+	status := map[string]string{"DISCORD_BOT_TOKEN": "test-status-token", "DISCORD_APP_PUBLIC_KEY": strings.Repeat("ab", 32),
+		"DISCORD_APP_ID": "1", "DISCORD_CHANNEL_ID": "2"}
+	contest := map[string]string{"DISCORD_CONTEST_BOT_TOKEN": "test-contest-token", "DISCORD_CONTEST_APP_PUBLIC_KEY": strings.Repeat("cd", 32),
+		"DISCORD_CONTEST_APP_ID": "5", "DISCORD_CONTEST_CHANNEL_ID": "6"}
+	const (
+		statusPut  = `PUT /applications/1/guilds/3/commands Bot test-status-token [{"name":"status"`
+		contestPut = `PUT /applications/5/guilds/3/commands Bot test-contest-token [{"name":"contest"`
+	)
+	for _, tc := range []struct {
+		name                    string
+		env                     []map[string]string
+		statusCode, contestCode int
+		puts                    []string
+	}{
+		{"both off", nil, http.StatusNotFound, http.StatusNotFound, nil},
+		{"status bot only", []map[string]string{shared, status}, http.StatusUnauthorized, http.StatusNotFound, []string{statusPut}},
+		// The old contest channel setting alone does not send contests through the status bot.
+		{"status bot and a contest channel", []map[string]string{shared, status, {"DISCORD_CONTEST_CHANNEL_ID": "6"}},
+			http.StatusUnauthorized, http.StatusNotFound, []string{statusPut}},
+		{"contest bot only", []map[string]string{shared, contest}, http.StatusNotFound, http.StatusUnauthorized, []string{contestPut}},
+		{"both", []map[string]string{shared, status, contest}, http.StatusUnauthorized, http.StatusUnauthorized, []string{statusPut, contestPut}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, env := range []map[string]string{shared, status, contest} {
+				for name := range env {
+					t.Setenv(name, "")
+				}
+			}
+			for _, env := range tc.env {
+				for name, v := range env {
+					t.Setenv(name, v)
+				}
+			}
+			s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+			s.startDiscord("https://dash.example.com/api/auth/callback")
+			if (s.statusBot != nil) != (tc.statusCode != http.StatusNotFound) || (s.contestBot != nil) != (tc.contestCode != http.StatusNotFound) {
+				t.Fatalf("status bot %v, contest bot %v", s.statusBot != nil, s.contestBot != nil)
+			}
+			var got []string
+			for range tc.puts {
+				select {
+				case put := <-puts:
+					got = append(got, put)
+				case <-time.After(5 * time.Second):
+					t.Fatalf("command registrations = %q", got)
+				}
+			}
+			slices.Sort(got)
+			for i, want := range tc.puts {
+				if !strings.HasPrefix(got[i], want) || strings.Count(got[i], `"name":"contest"`)+strings.Count(got[i], `"name":"status"`) != 1 {
+					t.Errorf("registration %d = %s", i, got[i])
+				}
+			}
+			routes := s.routes()
+			for path, want := range map[string]int{"/api/discord/interactions": tc.statusCode, "/api/discord/contest/interactions": tc.contestCode} {
+				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"type":1}`))
+				rec := httptest.NewRecorder()
+				routes.ServeHTTP(rec, req)
+				if rec.Code != want {
+					t.Errorf("%s = %d, want %d", path, rec.Code, want)
+				}
+			}
+		})
 	}
-	if code := post(); code != http.StatusNotFound {
-		t.Fatalf("bot off = %d", code)
+	select {
+	case put := <-puts:
+		t.Fatalf("unexpected registration %s", put)
+	default:
 	}
-	// Fake settings: the key is any 32 bytes, so no request can be signed for it.
-	for name, v := range map[string]string{"DISCORD_BOT_TOKEN": "test-token", "DISCORD_APP_PUBLIC_KEY": strings.Repeat("ab", 32),
-		"DISCORD_APP_ID": "1", "DISCORD_CHANNEL_ID": "2", "DISCORD_GUILD_ID": "3", "DISCORD_OWNER_USER_ID": "4"} {
-		t.Setenv(name, v)
-	}
-	if s.discord = discord.Load(); s.discord == nil {
-		t.Fatal("bot off")
-	}
-	if code := post(); code != http.StatusUnauthorized {
-		t.Fatalf("unsigned = %d", code)
-	}
+}
+
+func TestDashboardPage(t *testing.T) {
 	if got := dashboardPage("https://dash.example.com/api/auth/callback", "/server"); got != "https://dash.example.com/#/server" {
 		t.Fatalf("status page = %q", got)
 	}

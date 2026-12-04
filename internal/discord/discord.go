@@ -1,8 +1,9 @@
-// Package discord is the dashboard's Discord bot: it posts messages to its channels through the
-// REST API (bot token), registers its guild slash commands and answers them on an HTTP
-// Interactions endpoint whose requests it checks against the application's Ed25519 public key.
+// Package discord runs the dashboard's two Discord applications: the server status bot and the
+// contest bot, each with its own token, name and icon. A bot posts messages to its channel through
+// the REST API (bot token), registers its guild slash commands and answers them on its own HTTP
+// Interactions endpoint whose requests it checks against its application's Ed25519 public key.
 // What the messages and answers say is the caller's: main.go passes the server status and contest
-// harness texts in. The bot token never leaves this package and nothing here logs a token, a
+// harness texts in. Bot tokens never leave this package and nothing here logs a token, a
 // signature or a body.
 package discord
 
@@ -25,14 +26,9 @@ import (
 )
 
 const (
-	tokenEnv     = "DISCORD_BOT_TOKEN"
-	publicKeyEnv = "DISCORD_APP_PUBLIC_KEY"
-	appIDEnv     = "DISCORD_APP_ID"
-	channelEnv   = "DISCORD_CHANNEL_ID"
-	guildEnv     = "DISCORD_GUILD_ID"
-	ownerEnv     = "DISCORD_OWNER_USER_ID"
-	// contestChannelEnv optionally sends the contest harness messages to their own channel.
-	contestChannelEnv = "DISCORD_CONTEST_CHANNEL_ID"
+	// The owner's server and Discord user: both bots live in the same guild and answer the same owner.
+	guildEnv = "DISCORD_GUILD_ID"
+	ownerEnv = "DISCORD_OWNER_USER_ID"
 	// baseURLEnv overrides the API address in tests.
 	baseURLEnv     = "DISCORD_API_BASE_URL"
 	defaultBaseURL = "https://discord.com/api/v10"
@@ -42,96 +38,125 @@ const (
 	maxContent = 2000
 )
 
-var (
-	settingEnvs = []string{tokenEnv, publicKeyEnv, appIDEnv, channelEnv, guildEnv, ownerEnv}
-	// Discord IDs (snowflakes) are unsigned 64-bit integers written in decimal.
-	snowflakeRE = regexp.MustCompile(`^[0-9]{1,20}$`)
-)
-
-// Bot holds the settings of the one application the dashboard runs as.
-type Bot struct {
-	token            string
-	publicKey        ed25519.PublicKey
-	appID            string
-	channelID        string
-	contestChannelID string // DISCORD_CONTEST_CHANNEL_ID, else channelID
-	guildID          string
-	ownerID          string
-	baseURL          string
-	client           *http.Client
-	now              func() time.Time
+// app is one Discord application the dashboard runs as: the settings it reads, where Discord
+// sends its interactions and the slash commands it owns.
+type app struct {
+	name         string // in log lines
+	envs         string // the pattern of its own settings, in log lines
+	tokenEnv     string
+	publicKeyEnv string
+	appIDEnv     string
+	channelEnv   string
+	path         string // Interactions Endpoint URL path
+	commands     []command
 }
 
-// Load reads the DISCORD_* settings once. With none set the bot is off and Load returns nil; a
+var (
+	// statusApp posts the server status alerts and answers /status.
+	statusApp = app{
+		name: "discord bot", envs: "DISCORD_*",
+		tokenEnv: "DISCORD_BOT_TOKEN", publicKeyEnv: "DISCORD_APP_PUBLIC_KEY", appIDEnv: "DISCORD_APP_ID", channelEnv: "DISCORD_CHANNEL_ID",
+		path:     "/api/discord/interactions",
+		commands: []command{{Name: statusCommand, Type: 1, Description: "서버 상태 요약"}},
+	}
+	// contestApp posts the contest harness alerts and answers /contest.
+	contestApp = app{
+		name: "discord contest bot", envs: "DISCORD_CONTEST_*",
+		tokenEnv: "DISCORD_CONTEST_BOT_TOKEN", publicKeyEnv: "DISCORD_CONTEST_APP_PUBLIC_KEY", appIDEnv: "DISCORD_CONTEST_APP_ID",
+		channelEnv: "DISCORD_CONTEST_CHANNEL_ID",
+		path:       "/api/discord/contest/interactions",
+		commands: []command{{Name: contestCommand, Type: 1, Description: "공모전 하네스: 게이트 통과·진행 중인 공모전, 또는 id 하나",
+			Options: []commandOption{{Name: contestIDOption, Type: 3, Description: "공모전 id (비우면 목록)"}}}},
+	}
+)
+
+// Discord IDs (snowflakes) are unsigned 64-bit integers written in decimal.
+var snowflakeRE = regexp.MustCompile(`^[0-9]{1,20}$`)
+
+// Bot holds the settings of one application the dashboard runs as.
+type Bot struct {
+	app       *app
+	token     string
+	publicKey ed25519.PublicKey
+	appID     string
+	channelID string
+	guildID   string
+	ownerID   string
+	baseURL   string
+	client    *http.Client
+	now       func() time.Time
+}
+
+// LoadStatus reads the server status bot's settings (DISCORD_BOT_TOKEN, DISCORD_APP_PUBLIC_KEY,
+// DISCORD_APP_ID, DISCORD_CHANNEL_ID with DISCORD_GUILD_ID and DISCORD_OWNER_USER_ID).
+func LoadStatus() *Bot { return load(&statusApp) }
+
+// LoadContest reads the contest bot's settings (DISCORD_CONTEST_BOT_TOKEN,
+// DISCORD_CONTEST_APP_PUBLIC_KEY, DISCORD_CONTEST_APP_ID, DISCORD_CONTEST_CHANNEL_ID with
+// DISCORD_GUILD_ID and DISCORD_OWNER_USER_ID). With it off nothing about contests reaches Discord:
+// the status bot does not stand in for it.
+func LoadContest() *Bot { return load(&contestApp) }
+
+// load reads a's settings once. With none of its own set the bot is off and load returns nil; a
 // partial or malformed set also turns it off, logging only the variable names.
-func Load() *Bot {
-	values := make(map[string]string, len(settingEnvs))
+func load(a *app) *Bot {
+	own := []string{a.tokenEnv, a.publicKeyEnv, a.appIDEnv, a.channelEnv}
+	names := append(own, guildEnv, ownerEnv)
+	values := make(map[string]string, len(names))
 	var missing []string
-	for _, name := range settingEnvs {
+	for _, name := range names {
 		values[name] = strings.TrimSpace(os.Getenv(name))
 		if values[name] == "" {
 			missing = append(missing, name)
 		}
 	}
+	ownSet := false
+	for _, name := range own {
+		ownSet = ownSet || values[name] != ""
+	}
 	switch {
-	case len(missing) == len(settingEnvs):
-		log.Printf("discord bot off: DISCORD_* settings are unset")
+	case !ownSet:
+		log.Printf("%s off: %s settings are unset", a.name, a.envs)
 		return nil
 	case len(missing) > 0:
-		log.Printf("discord bot off: %s unset", strings.Join(missing, ", "))
+		log.Printf("%s off: %s unset", a.name, strings.Join(missing, ", "))
 		return nil
 	}
-	for _, name := range []string{appIDEnv, channelEnv, guildEnv, ownerEnv} {
+	for _, name := range []string{a.appIDEnv, a.channelEnv, guildEnv, ownerEnv} {
 		if !snowflakeRE.MatchString(values[name]) {
-			log.Printf("discord bot off: %s is not a Discord ID", name)
+			log.Printf("%s off: %s is not a Discord ID", a.name, name)
 			return nil
 		}
 	}
-	key, err := hex.DecodeString(values[publicKeyEnv])
+	key, err := hex.DecodeString(values[a.publicKeyEnv])
 	if err != nil || len(key) != ed25519.PublicKeySize {
-		log.Printf("discord bot off: %s is not a hex Ed25519 public key", publicKeyEnv)
+		log.Printf("%s off: %s is not a hex Ed25519 public key", a.name, a.publicKeyEnv)
 		return nil
 	}
-	contestChannel := strings.TrimSpace(os.Getenv(contestChannelEnv))
-	if !snowflakeRE.MatchString(contestChannel) {
-		if contestChannel != "" {
-			log.Printf("discord: %s is not a Discord ID; contest messages go to %s", contestChannelEnv, channelEnv)
-		}
-		contestChannel = values[channelEnv]
-	}
 	return &Bot{
-		token:            values[tokenEnv],
-		publicKey:        key,
-		appID:            values[appIDEnv],
-		channelID:        values[channelEnv],
-		contestChannelID: contestChannel,
-		guildID:          values[guildEnv],
-		ownerID:          values[ownerEnv],
-		baseURL:          shared.EnvOr(baseURLEnv, defaultBaseURL),
-		client:           &http.Client{Timeout: requestTimeout},
-		now:              time.Now,
+		app:       a,
+		token:     values[a.tokenEnv],
+		publicKey: key,
+		appID:     values[a.appIDEnv],
+		channelID: values[a.channelEnv],
+		guildID:   values[guildEnv],
+		ownerID:   values[ownerEnv],
+		baseURL:   shared.EnvOr(baseURLEnv, defaultBaseURL),
+		client:    &http.Client{Timeout: requestTimeout},
+		now:       time.Now,
 	}
 }
 
 // noMentions keeps service names and other text from pinging anyone.
 var noMentions = map[string][]string{"parse": {}}
 
-// Post sends content to the alert channel (DISCORD_CHANNEL_ID).
+// Post sends content to the bot's channel (DISCORD_CHANNEL_ID or DISCORD_CONTEST_CHANNEL_ID).
 func (b *Bot) Post(ctx context.Context, content string) error {
-	return b.postTo(ctx, b.channelID, content)
-}
-
-// PostContest sends content to the contest channel (DISCORD_CONTEST_CHANNEL_ID, else the alert channel).
-func (b *Bot) PostContest(ctx context.Context, content string) error {
-	return b.postTo(ctx, b.contestChannelID, content)
-}
-
-func (b *Bot) postTo(ctx context.Context, channel, content string) error {
 	body, err := json.Marshal(map[string]any{"content": clip(content), "allowed_mentions": noMentions})
 	if err != nil {
 		return err
 	}
-	return b.call(ctx, http.MethodPost, "/channels/"+channel+"/messages", body)
+	return b.call(ctx, http.MethodPost, "/channels/"+b.channelID+"/messages", body)
 }
 
 // command is one application command in the bulk overwrite request.
@@ -149,17 +174,11 @@ type commandOption struct {
 	Required    bool   `json:"required"`
 }
 
-// commands are the guild's slash commands; RegisterCommands replaces whatever was there.
-var commands = []command{
-	{Name: statusCommand, Type: 1, Description: "서버 상태 요약"},
-	{Name: contestCommand, Type: 1, Description: "공모전 하네스: 게이트 통과·진행 중인 공모전, 또는 id 하나",
-		Options: []commandOption{{Name: contestIDOption, Type: 3, Description: "공모전 id (비우면 목록)"}}},
-}
-
-// RegisterCommands overwrites the bot's commands in DISCORD_GUILD_ID with commands. The overwrite
-// is idempotent, so main.go runs it at every start; guild commands show up at once.
+// RegisterCommands overwrites the application's commands in DISCORD_GUILD_ID with its own. The
+// overwrite is idempotent, so main.go runs it at every start; guild commands show up at once. It
+// also drops a command the application no longer owns (the status bot's old /contest).
 func (b *Bot) RegisterCommands(ctx context.Context) error {
-	body, err := json.Marshal(commands)
+	body, err := json.Marshal(b.app.commands)
 	if err != nil {
 		return err
 	}
