@@ -7,13 +7,18 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"dashboard/internal/shared"
 )
 
 const (
-	statusCommand = "status"
+	statusCommand   = "status"
+	contestCommand  = "contest"
+	contestIDOption = "id"
+	// maxOptionValue bounds the text option read from an interaction.
+	maxOptionValue = 200
 
 	// maxInteractionBody bounds what an unauthenticated caller can make the server read.
 	maxInteractionBody = 64 << 10
@@ -35,7 +40,11 @@ const (
 type interaction struct {
 	Type int `json:"type"`
 	Data struct {
-		Name string `json:"name"`
+		Name    string `json:"name"`
+		Options []struct {
+			Name  string          `json:"name"`
+			Value json.RawMessage `json:"value"`
+		} `json:"options"`
 	} `json:"data"`
 	// Member is set in a guild, User in a direct message.
 	Member *struct {
@@ -58,16 +67,33 @@ func (in *interaction) userID() string {
 	return ""
 }
 
+// option is the trimmed text of the named string option, "" when it is absent or not a string.
+func (in *interaction) option(name string) string {
+	for _, o := range in.Data.Options {
+		var v string
+		if o.Name == name && json.Unmarshal(o.Value, &v) == nil && len(v) <= maxOptionValue {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// Answers write the slash command answers; main.go passes the feature packages' texts in.
+type Answers struct {
+	Status  func() string          // /status
+	Contest func(id string) string // /contest [id]; id "" asks for the list
+}
+
 // Register adds POST /api/discord/interactions, the application's Interactions Endpoint URL. It
-// has no session: every request must carry Discord's signature. status writes the /status answer.
-func (b *Bot) Register(mux *http.ServeMux, status func() string) {
-	mux.HandleFunc("POST /api/discord/interactions", b.interactions(status))
+// has no session: every request must carry Discord's signature.
+func (b *Bot) Register(mux *http.ServeMux, answers Answers) {
+	mux.HandleFunc("POST /api/discord/interactions", b.interactions(answers))
 }
 
 // interactions answers 401 to a request without a valid signature, a PONG to Discord's PING and
-// /status to the owner (DISCORD_OWNER_USER_ID). Everyone else gets a refusal only they see.
-// Every answer is ephemeral: the summary names the server's services.
-func (b *Bot) interactions(status func() string) http.HandlerFunc {
+// the commands to the owner (DISCORD_OWNER_USER_ID). Everyone else gets a refusal only they see.
+// Every answer is ephemeral: the answers name the server's services and the owner's contests.
+func (b *Bot) interactions(answers Answers) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxInteractionBody))
 		if err != nil {
@@ -90,10 +116,12 @@ func (b *Bot) interactions(status func() string) http.HandlerFunc {
 			switch {
 			case in.userID() != b.ownerID:
 				reply(w, refusal)
-			case in.Data.Name != statusCommand:
-				reply(w, unknown)
+			case in.Data.Name == statusCommand:
+				reply(w, answers.Status())
+			case in.Data.Name == contestCommand:
+				reply(w, answers.Contest(in.option(contestIDOption)))
 			default:
-				reply(w, status())
+				reply(w, unknown)
 			}
 		default:
 			http.Error(w, "unsupported interaction", http.StatusBadRequest)

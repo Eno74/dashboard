@@ -7,6 +7,7 @@ import { CALENDAR_NOT_CONNECTED, createCalendarEvent, LOGIN_PATH, ServerError } 
 import { type ContestMarkSnapshot, putContestMark, requestContestBrief } from './api.ts';
 import { BriefPanel } from './BriefPanel.tsx';
 import { BriefsLayout } from './BriefsTab.tsx';
+import { HarnessAttentionLayout, HarnessProgressLayout } from './HarnessTab.tsx';
 import { RunnerLayout } from './RunnerTab.tsx';
 import { backendName } from './runnerStatus.ts';
 import { useContestBriefs } from './useContestBriefs.ts';
@@ -33,6 +34,8 @@ const CARDS_PER_PAGE = 48;
 
 const TABS: readonly PageTab<HackathonsTab>[] = [
   { id: 'apply', label: '신청', hash: hackathonsHash('apply') },
+  { id: 'progress', label: '진행', hash: hackathonsHash('progress') },
+  { id: 'attention', label: '확인 필요', hash: hackathonsHash('attention') },
   { id: 'runner', label: '러너', hash: hackathonsHash('runner') },
   { id: 'briefs', label: '현황', hash: hackathonsHash('briefs') },
 ];
@@ -44,7 +47,8 @@ const SORT_NAMES: readonly (readonly [ContestSort, string])[] = [['deadline', '�
 const VIEW_NAMES: readonly (readonly [ContestView, string])[] = [['all', '전체'], ['new', '새 공고'], ...MARK_NAMES];
 
 /**
- * Contests page (#/hackathons): the list to apply from, the contest runner and the requested briefs.
+ * Contests page (#/hackathons): the list to apply from, the contest harness's contests in progress and those needing
+ * the owner, the contest runner and the requested briefs.
  * Each tab is its own hash (lib/route.ts hackathonsHash), so back walks the tabs before it leaves.
  */
 export function HackathonsPage() {
@@ -57,6 +61,8 @@ export function HackathonsPage() {
       {account === null ? <LoginPanel session={session} /> : (
         <PageTabPanel name="hackathons" current={tab}>
           {tab === 'apply' && <HackathonsBoard />}
+          {tab === 'progress' && <HarnessProgressLayout />}
+          {tab === 'attention' && <HarnessAttentionLayout />}
           {tab === 'runner' && <RunnerLayout />}
           {tab === 'briefs' && <BriefsLayout />}
         </PageTabPanel>

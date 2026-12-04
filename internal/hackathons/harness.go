@@ -1,0 +1,365 @@
+package hackathons
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+
+	"dashboard/internal/shared"
+)
+
+// The contest harness (Autocontest-Harness on its own VM) is shown on the contests page and in
+// Discord from the export it prints to one ssh login (docs/architecture.md '공모전 하네스'). The
+// dashboard pulls it every 5 minutes, keeps the latest valid snapshot and each contest's state
+// in SQLite, and reports what changed between two snapshots.
+
+const (
+	harnessHostEnv       = "DASHBOARD_CONTEST_EXPORT_HOST"
+	harnessKeyEnv        = "DASHBOARD_CONTEST_EXPORT_KEY"
+	harnessKnownHostsEnv = "DASHBOARD_CONTEST_EXPORT_KNOWN_HOSTS"
+	// harnessUser is the VM account whose forced command prints the export.
+	harnessUser = "contest-export"
+
+	harnessInterval  = 5 * time.Minute
+	harnessTimeout   = 60 * time.Second
+	maxHarnessOutput = 1 << 20
+)
+
+// harnessHostRe is a host name or IP address; it cannot start with '-' and has no user part.
+var harnessHostRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$`)
+
+// harnessPuller is the ssh setting and the alert state of the export pull.
+type harnessPuller struct {
+	host, key, knownHosts string
+	command               string        // "ssh"; tests point it at a fake
+	timeout               time.Duration // harnessTimeout
+	now                   func() time.Time
+
+	// Set by SendHarnessAlerts; send nil: no alerts.
+	page string
+	send func(ctx context.Context, text string) error
+	// Lines a failed send left for the next message; only the pull goroutine touches it.
+	pending []string
+}
+
+// loadHarness reads the DASHBOARD_CONTEST_EXPORT_* settings once. All unset: the pull is off and
+// nil is returned. A partial or malformed set also turns it off, logging only variable names.
+func loadHarness() *harnessPuller {
+	host := strings.TrimSpace(os.Getenv(harnessHostEnv))
+	key := strings.TrimSpace(os.Getenv(harnessKeyEnv))
+	known := strings.TrimSpace(os.Getenv(harnessKnownHostsEnv))
+	if host == "" && key == "" && known == "" {
+		return nil
+	}
+	var bad []string
+	if !harnessHostRe.MatchString(host) {
+		bad = append(bad, harnessHostEnv)
+	}
+	// ssh splits UserKnownHostsFile at spaces and expands % and ~ in both paths.
+	for name, path := range map[string]string{harnessKeyEnv: key, harnessKnownHostsEnv: known} {
+		if !filepath.IsAbs(path) || strings.ContainsAny(path, " \t%~\"'") {
+			bad = append(bad, name)
+		}
+	}
+	if len(bad) > 0 {
+		log.Printf("contest harness off: %s unset or malformed", strings.Join(bad, ", "))
+		return nil
+	}
+	return &harnessPuller{host: host, key: key, knownHosts: known, command: "ssh", timeout: harnessTimeout, now: time.Now}
+}
+
+// args are the ssh arguments: no config file, only the given key and pinned host key, no
+// prompts, agent, forwarding or remote command (the VM's forced command prints the export).
+func (h *harnessPuller) args() []string {
+	return []string{
+		"-F", "none",
+		"-i", h.key,
+		"-o", "BatchMode=yes",
+		"-o", "StrictHostKeyChecking=yes",
+		"-o", "UserKnownHostsFile=" + h.knownHosts,
+		"-o", "GlobalKnownHostsFile=/dev/null",
+		"-o", "IdentitiesOnly=yes",
+		"-o", "IdentityAgent=none",
+		"-o", "ConnectTimeout=20",
+		"-o", "ServerAliveInterval=15",
+		"-o", "ServerAliveCountMax=2",
+		"-o", "ForwardAgent=no",
+		"-o", "ForwardX11=no",
+		"-o", "ClearAllForwardings=yes",
+		"-o", "PermitLocalCommand=no",
+		"-o", "LogLevel=ERROR",
+		"-T",
+		"--", harnessUser + "@" + h.host,
+	}
+}
+
+// fetch runs ssh once and returns the export, or the failure code. The process group is killed
+// when the pull runs past the timeout or prints more than the size cap; stderr is dropped (it may
+// name the host).
+func (h *harnessPuller) fetch(ctx context.Context) ([]byte, *harnessFailure) {
+	ctx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, h.command, h.args()...)
+	env := []string{"PATH=/usr/bin:/bin", "LC_ALL=C"}
+	if home := os.Getenv("HOME"); home != "" {
+		env = append(env, "HOME="+home)
+	}
+	cmd.Env = env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, failure("unavailable")
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, failure("unavailable")
+	}
+	out, readErr := io.ReadAll(io.LimitReader(stdout, maxHarnessOutput+1))
+	tooLarge := len(out) > maxHarnessOutput
+	if tooLarge {
+		cancel()
+	}
+	waitErr := cmd.Wait()
+	switch {
+	case tooLarge:
+		return nil, failure("too_large")
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return nil, failure("timeout")
+	case readErr != nil:
+		return nil, failure("unreadable")
+	}
+	var exit *exec.ExitError
+	if errors.As(waitErr, &exit) {
+		if f, ok := parseHarnessError(out); ok {
+			return nil, f
+		}
+		if exit.ExitCode() == 255 {
+			return nil, failure("ssh_failed")
+		}
+		return nil, failure("exit_status")
+	}
+	if waitErr != nil {
+		return nil, failure("unavailable")
+	}
+	return out, nil
+}
+
+// SendHarnessAlerts makes every pull after this call report the changes it finds through send,
+// linking to page (the dashboard's harness tab). Call it before RunHarness.
+func (s *Server) SendHarnessAlerts(page string, send func(ctx context.Context, text string) error) {
+	if s.harness != nil {
+		s.harness.page, s.harness.send = page, send
+	}
+}
+
+// RunHarness pulls the export at once and then every 5 minutes. With the pull off it returns at
+// once; otherwise it never returns.
+func (s *Server) RunHarness() {
+	if s.harness == nil {
+		return
+	}
+	for {
+		s.pullHarness(context.Background())
+		time.Sleep(harnessInterval)
+	}
+}
+
+// pullHarness runs one pull: it stores the snapshot or the failure and sends one message with
+// whatever changed.
+func (s *Server) pullHarness(ctx context.Context) {
+	h := s.harness
+	now := h.now()
+	out, fail := h.fetch(ctx)
+	var snap *HarnessSnapshot
+	if fail == nil {
+		snap, fail = parseHarnessExport(out)
+	}
+	var lines []string
+	if fail != nil {
+		log.Printf("contest harness pull: %s", fail.code)
+		since, told, err := s.storeHarnessFailure(ctx, fail.code, now)
+		if err != nil {
+			log.Printf("contest harness store: %v", err)
+			return
+		}
+		// Told once per run of failures: the line waits in pending until a send goes through.
+		if h.send != nil && !told && now.Sub(since) >= harnessFailAlertAfter {
+			if _, err := s.db.ExecContext(ctx, `UPDATE harness_export SET failure_told = 1 WHERE id = 1`); err != nil {
+				log.Printf("contest harness store: %v", err)
+				return
+			}
+			lines = append(lines, harnessFailingLine(fail.code, since))
+		}
+	} else {
+		prev, told, err := s.storeHarnessSnapshot(ctx, snap, now)
+		if err != nil {
+			log.Printf("contest harness store: %v", err)
+			return
+		}
+		if told {
+			lines = append(lines, harnessRecoveredLine)
+		}
+		lines = append(lines, harnessEvents(prev, snap, now)...)
+	}
+	if h.send != nil {
+		h.notify(ctx, lines)
+	}
+}
+
+// storeHarnessFailure records a failed pull and returns since when pulls have been failing and
+// whether the channel was already told.
+func (s *Server) storeHarnessFailure(ctx context.Context, code string, now time.Time) (since time.Time, told bool, err error) {
+	var ms int64
+	err = s.db.QueryRowContext(ctx,
+		`INSERT INTO harness_export (id, attempted_at, error, failing_since) VALUES (1, ?1, ?2, ?1)
+		 ON CONFLICT (id) DO UPDATE SET attempted_at = ?1, error = ?2, failing_since = COALESCE(failing_since, ?1)
+		 RETURNING failing_since, failure_told`, now.UnixMilli(), code).Scan(&ms, &told)
+	return time.UnixMilli(ms), told, err
+}
+
+// storeHarnessSnapshot replaces the stored snapshot and each contest's state, and returns the
+// previous snapshot (nil before the first or when it no longer reads) and whether the channel
+// had been told that pulls were failing.
+func (s *Server) storeHarnessSnapshot(ctx context.Context, snap *HarnessSnapshot, now time.Time) (prev *HarnessSnapshot, told bool, err error) {
+	body, err := json.Marshal(snap)
+	if err != nil {
+		return nil, false, err
+	}
+	ids := make([]string, len(snap.Entries))
+	for i, e := range snap.Entries {
+		ids[i] = e.ID
+	}
+	idList, err := json.Marshal(ids)
+	if err != nil {
+		return nil, false, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	defer tx.Rollback()
+
+	var old sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT snapshot, failure_told FROM harness_export WHERE id = 1`).Scan(&old, &told)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, false, err
+	}
+	if old.Valid {
+		prev = new(HarnessSnapshot)
+		if json.Unmarshal([]byte(old.String), prev) != nil {
+			prev = nil
+		}
+	}
+	at := now.UnixMilli()
+	if _, err = tx.ExecContext(ctx,
+		`INSERT INTO harness_export (id, snapshot, pulled_at, attempted_at) VALUES (1, ?1, ?2, ?2)
+		 ON CONFLICT (id) DO UPDATE SET snapshot = ?1, pulled_at = ?2, attempted_at = ?2, error = NULL,
+		   failing_since = NULL, failure_told = 0`, string(body), at); err != nil {
+		return nil, false, err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM harness_states WHERE contest_id NOT IN (SELECT value FROM json_each(?))`, string(idList)); err != nil {
+		return nil, false, err
+	}
+	for _, e := range snap.Entries {
+		if _, err = tx.ExecContext(ctx,
+			`INSERT INTO harness_states (contest_id, state, since) VALUES (?1, ?2, ?3)
+			 ON CONFLICT (contest_id) DO UPDATE SET state = ?2, since = CASE WHEN state = ?2 THEN since ELSE ?3 END`,
+			e.ID, e.State, at); err != nil {
+			return nil, false, err
+		}
+	}
+	return prev, told, tx.Commit()
+}
+
+// HarnessView is GET /api/contest-harness: whether the pull is on, the latest valid snapshot with
+// when each contest entered its state, and how the latest pull went.
+type HarnessView struct {
+	Enabled      bool                 `json:"enabled"`
+	PulledAt     *int64               `json:"pulledAt"`
+	AttemptedAt  *int64               `json:"attemptedAt"`
+	Error        *string              `json:"error"`
+	FailingSince *int64               `json:"failingSince"`
+	Snapshot     *HarnessSnapshotView `json:"snapshot"`
+}
+
+// HarnessSnapshotView is a stored snapshot whose entries carry Since.
+type HarnessSnapshotView struct {
+	GeneratedAt string             `json:"generatedAt"`
+	Counts      map[string]int     `json:"counts"`
+	Entries     []HarnessEntryView `json:"entries"`
+	Attention   []HarnessAttention `json:"attention"`
+}
+
+// HarnessEntryView is an entry with the Unix ms the dashboard first saw it in its state.
+type HarnessEntryView struct {
+	HarnessEntry
+	Since *int64 `json:"since"`
+}
+
+// readHarness reads the stored pull state; Snapshot stays nil before the first valid export.
+func (s *Server) readHarness(ctx context.Context) (HarnessView, error) {
+	view := HarnessView{Enabled: s.harness != nil}
+	var snapshot sql.NullString
+	err := s.db.QueryRowContext(ctx,
+		`SELECT snapshot, pulled_at, attempted_at, error, failing_since FROM harness_export WHERE id = 1`).
+		Scan(&snapshot, &view.PulledAt, &view.AttemptedAt, &view.Error, &view.FailingSince)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !snapshot.Valid) {
+		return view, nil
+	}
+	if err != nil {
+		return view, err
+	}
+	var snap HarnessSnapshot
+	if err := json.Unmarshal([]byte(snapshot.String), &snap); err != nil {
+		return view, err
+	}
+	since := map[string]int64{}
+	rows, err := s.db.QueryContext(ctx, `SELECT contest_id, since FROM harness_states`)
+	if err != nil {
+		return view, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var at int64
+		if err := rows.Scan(&id, &at); err != nil {
+			return view, err
+		}
+		since[id] = at
+	}
+	if err := rows.Err(); err != nil {
+		return view, err
+	}
+	out := &HarnessSnapshotView{GeneratedAt: snap.GeneratedAt, Counts: snap.Counts, Attention: snap.Attention,
+		Entries: make([]HarnessEntryView, len(snap.Entries))}
+	for i, e := range snap.Entries {
+		out.Entries[i].HarnessEntry = e
+		if at, ok := since[e.ID]; ok {
+			out.Entries[i].Since = &at
+		}
+	}
+	view.Snapshot = out
+	return view, nil
+}
+
+// getHarness answers every signed-in account, as the runner status does.
+func (s *Server) getHarness(w http.ResponseWriter, r *http.Request, _ int64) {
+	view, err := s.readHarness(r.Context())
+	if err != nil {
+		shared.InternalError(w, "read contest harness", err)
+		return
+	}
+	shared.WriteJSON(w, http.StatusOK, view)
+}

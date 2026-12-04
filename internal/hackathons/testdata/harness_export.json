@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "generated_at": "2026-12-04T09:00:00+09:00",
+  "counts": {"discovered": 12, "gate_pass": 1, "hold": 1, "running": 1, "awaiting_approval": 1},
+  "entries": [
+    {
+      "id": "2026-sample-hackathon",
+      "title": "Sample <b>AI</b> Hackathon [2026](https://evil.example) @everyone",
+      "organizer": "Sample Org",
+      "url": "https://contests.example/sample?id=1&lang=ko",
+      "deadline": "2026-12-20T18:00+09:00",
+      "state": "gate_pass",
+      "type": "software-hackathon",
+      "level": 2,
+      "priority": 5,
+      "questions": [],
+      "reasons": ["Fits the profile", "Online"],
+      "latest_score": null,
+      "updated_at": "2026-12-04T08:55:00+09:00"
+    },
+    {
+      "id": "idea-contest",
+      "title": "Idea contest",
+      "organizer": "",
+      "url": "",
+      "deadline": null,
+      "state": "hold",
+      "type": null,
+      "level": null,
+      "priority": null,
+      "questions": ["Are students eligible?\nThe page is unclear."],
+      "reasons": [],
+      "latest_score": null,
+      "updated_at": null
+    },
+    {
+      "id": "data-challenge",
+      "title": "Data challenge",
+      "organizer": "Data Org",
+      "url": "http://data.example/challenge",
+      "deadline": "2026-12-10",
+      "state": "awaiting_approval",
+      "type": "data-analysis",
+      "level": 3,
+      "priority": 8,
+      "questions": [],
+      "reasons": [],
+      "latest_score": {"stage": "final", "total": 88.5, "target": 85, "verdict": "ready"},
+      "updated_at": "2026-12-04T07:00:00Z"
+    }
+  ],
+  "attention": [
+    {"id": "data-challenge", "code": "approval_needed", "next": "user_submit_approval"},
+    {"id": "idea-contest", "code": "none", "next": null}
+  ]
+}

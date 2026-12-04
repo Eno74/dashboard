@@ -68,12 +68,12 @@ flowchart LR
 | `internal/shared` | 모든 기능이 쓰는 작은 도우미: `WriteJSON`, `InternalError`, `EnvOr`(상위 주소 재정의), `Seoul`, `DateLayout`, `NowMillis` |
 | `internal/stockslink` | 별도 주식 서비스로 가는 링크(`GET /api/stocks-link`)와 소유자용 요약 전달(`GET /api/stocks-summary`, `Register`). `Load`가 `DASHBOARD_STOCKS_URL`(비우면 `https://stocks.eno74.party`)을 읽는다('주식 서비스') |
 | `internal/economy` | ECOS 주요 통계(`GET /api/economy/indicators`) |
-| `internal/hackathons` | 공모전 목록(`GET /api/hackathons`), 계정별 표시(`/api/contest-marks`), 공모전 brief 요청·조회(`/api/contest-briefs*`, `contest_briefs.go`), 러너 상태(`/api/contest-runner`, `runner_status.go`)와 러너 API(`/api/runner/*`, `contest_runner.go`·`runner_status.go`, 계약 `docs/contest-runner-api.md`). 출처 파일(`hackathons_<출처>.go`)과 `testdata/`도 함께 옮겼고 파일 이름은 그대로다 |
+| `internal/hackathons` | 공모전 목록(`GET /api/hackathons`), 계정별 표시(`/api/contest-marks`), 공모전 brief 요청·조회(`/api/contest-briefs*`, `contest_briefs.go`), 러너 상태(`/api/contest-runner`, `runner_status.go`)와 러너 API(`/api/runner/*`, `contest_runner.go`·`runner_status.go`, 계약 `docs/contest-runner-api.md`), 공모전 하네스('공모전 하네스' 절: `harness_export.go` 자료 검사, `harness.go` ssh 받기·저장·`/api/contest-harness`·`RunHarness`, `harness_alerts.go` 바뀐 것 알림·`/contest` 답 `HarnessAnswer`). 출처 파일(`hackathons_<출처>.go`)과 `testdata/`도 함께 옮겼고 파일 이름은 그대로다 |
 | `internal/serverstatus` | 서버 컴퓨터(ser8) 상태(`/api/server-status*`, `Register`, '서버 상태' 절): `serverstatus.go`(설정·라우트·수집 주기·소유자 확인), `collect.go`(`/proc`·`/sys`·statfs 읽기), `units.go`(감시 서비스와 상태 변화 기록), `judge.go`(판정 `Judge`·기준값), `history.go`(1분 샘플), `processes.go`(메모리 상위 프로세스), `alerts.go`(알림 판단 `SendAlerts`와 `/status` 답 `Summary`). `main.go`가 `go Run()`으로 수집을 시작한다 |
-| `internal/discord` | 디스코드 봇('디스코드 봇' 절): `discord.go`(설정 `Load`, 채널 메시지 `Post`, guild 명령 등록 `RegisterCommands`), `interactions.go`(`POST /api/discord/interactions`, `Register`, Ed25519 서명 검증·소유자 확인). 무엇을 말할지는 모르고 `main.go`가 넘긴 함수로 보낸다. 봇 토큰은 이 패키지 밖으로 나가지 않는다 |
+| `internal/discord` | 디스코드 봇('디스코드 봇' 절): `discord.go`(설정 `Load`, 채널 메시지 `Post`·`PostContest`, guild 명령 등록 `RegisterCommands`), `interactions.go`(`POST /api/discord/interactions`, `Register`와 답을 쓰는 함수 묶음 `Answers`, Ed25519 서명 검증·소유자 확인). 무엇을 말할지는 모르고 `main.go`가 넘긴 함수로 보낸다. 봇 토큰은 이 패키지 밖으로 나가지 않는다 |
 | `internal/testutil` | 기능 패키지 테스트가 같이 쓰는 요청 도우미(`Authed`·`SessionUser` 대역, `OAuth` 테스트 클라이언트, 쿠키 검사). 테스트만 import한다 |
 
-의존 방향은 `cmd/server` → `internal/<기능>` → `internal/store`·`internal/shared`다. 기능 패키지는 다른 기능 패키지를 import하지 않는다. `auth`·`calendar`·`mail`은 `oauth`를 같이 쓰고 서로 import하지 않는다: `main.go`가 `auth.New`에 `calendar.Forget`을, `mail.New`에 `auth.SessionUser`를 넘긴다. `serverstatus`와 `discord`도 서로 모른다: `main.go`가 `serverstatus.SendAlerts`에 `discord.Post`를, `discord.Register`에 `serverstatus.Summary`를 넘긴다. 세션 확인은 `auth`에 있으므로 기능 패키지는 `Register(mux, authed)`로 `auth.Authed`를 받아 자기 라우트를 등록한다. 메일 OAuth 콜백은 `mail.Register`가 받는 로그인 요청 제한(`*ratelimit.Limiter`)을 같이 쓴다. 핸들러 모양은 `func(w http.ResponseWriter, r *http.Request, uid int64)`다. 요약 카드처럼 계정 확인이 더 있으면 패키지가 핸들러 안에서 한다.
+의존 방향은 `cmd/server` → `internal/<기능>` → `internal/store`·`internal/shared`다. 기능 패키지는 다른 기능 패키지를 import하지 않는다. `auth`·`calendar`·`mail`은 `oauth`를 같이 쓰고 서로 import하지 않는다: `main.go`가 `auth.New`에 `calendar.Forget`을, `mail.New`에 `auth.SessionUser`를 넘긴다. `serverstatus`·`hackathons`와 `discord`도 서로 모른다: `main.go`가 `serverstatus.SendAlerts`에 `discord.Post`를, `hackathons.SendHarnessAlerts`에 `discord.PostContest`를, `discord.Register`에 `discord.Answers{Status: serverstatus.Summary, Contest: hackathons.HarnessAnswer}`를 넘긴다. 세션 확인은 `auth`에 있으므로 기능 패키지는 `Register(mux, authed)`로 `auth.Authed`를 받아 자기 라우트를 등록한다. 메일 OAuth 콜백은 `mail.Register`가 받는 로그인 요청 제한(`*ratelimit.Limiter`)을 같이 쓴다. 핸들러 모양은 `func(w http.ResponseWriter, r *http.Request, uid int64)`다. 요약 카드처럼 계정 확인이 더 있으면 패키지가 핸들러 안에서 한다.
 
 DB를 사용하는 핸들러는 그 패키지의 서버 구조체(`cmd/server`의 `*server`, `internal/hackathons`의 `*hackathons.Server` 등)의 메서드로 만들고 DB·설정을 주입한다. 흐름은 핸들러의 입력 해석 → 리소스별 처리 → SQL 또는 외부 API다. 단순 CRUD를 위한 별도 서비스·저장소 인터페이스 계층은 만들지 않는다. 공유 로직이 실제로 필요해질 때만 분리한다.
 
@@ -122,13 +122,14 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | POST | `/api/contest-briefs/requests` | `{ "id": string, "title": string, "url": string, "end"?: string \| null }`, 본문 8KiB | 204. 공모전 러너가 brief를 만들 공모전으로 올린다(소유자가 누를 때만, 자동 요청 없음). 이미 기다리는 공모전은 순서를 그대로 두고 `title`·`url`·`end`만 갱신하며, brief가 있는 공모전은 다시 기다림이 된다(이전 brief는 새것이 올 때까지 보인다). JSON 아님·뒤에 남는 데이터, `id` 형식(`contest-marks`와 같음), 빈 `title`·500자 초과, `url`이 https가 아니거나 1000바이트 초과, `end` 형식 오류, 기다리는 요청 20개 초과(`too many pending requests`)는 400. 요청할 때 1년 지난 요청은 지운다 |
 | GET | `/api/contest-briefs/brief?id=` | 세션 쿠키 | 200 `ContestBrief`. 저장된 brief가 없으면 404 `no brief`, `id` 형식 오류 400 |
 | GET | `/api/contest-runner` | 세션 쿠키 | 200 `RunnerStatus`(마지막 보고와 받은 시각 `receivedAt`, 30분 넘게 지났으면 `stale: true`, 처리 중·최근 실행 공모전의 요청 제목, 최근 실행 10개) 또는 한 번도 보고가 없으면 `null`. 세션 없음 401 |
+| GET | `/api/contest-harness` | 세션 쿠키 | 200 `HarnessStatus`: 연동이 켜졌는지(`enabled`), 마지막 정상 자료(`snapshot`, 없으면 `null`, 공모전마다 지금 상태를 처음 본 시각 `since`)와 받은 시각 `pulledAt`, 마지막 받기 시각 `attemptedAt`과 실패 코드 `error`(성공이면 `null`), 연속 실패의 시작 `failingSince`. 로그인한 모든 계정이 같은 자료를 본다. 세션 없음 401 |
 | GET | `/api/runner/contests?status=pending` | `Authorization: Bearer <DASHBOARD_RUNNER_TOKEN>`, 세션 쿠키 무시 | 200 `RunnerContest[]` 기다리는 공모전, 요청이 오래된 순 최대 50개. 토큰 미설정·32자 미만 404, 토큰 없음·틀림 401, `status`가 `pending`이 아님 400. 계약 전체는 `docs/contest-runner-api.md` |
 | PUT | `/api/runner/briefs` | 같은 토큰, brief 본문 256KiB | 204 저장(같은 본문이면 아무것도 바꾸지 않음), 요청한 적 없는 `id` 404, 형식·크기 오류 400 |
 | PUT | `/api/runner/status` | 같은 토큰, 상태 본문 16KiB | 204. 마지막 보고를 바꾸고 `lastRun`을 `at`으로 중복 없이 실행 기록에 더한다(최근 20개). 형식·크기 오류 400 |
 | GET | `/api/server-status` | 세션 쿠키(`DASHBOARD_STATUS_EMAIL` 소유자만) | 200 `ServerStatus`: 서버가 1분마다 읽은 최신 상태(판정·이유·기준값, CPU·부하, 메모리·스왑, 디스크, 켜진 시간, 네트워크, 온도, 감시 서비스, 읽지 못한 부분). 요청이 읽기를 일으키지 않는다. 소유자가 아닌 계정 403, 서버 시작 직후 첫 읽기 전 503 |
 | GET | `/api/server-status/history` | 같음 | 200 `ServerSample[]`: 지난 24시간의 1분 샘플(CPU·메모리·가장 찬 디스크 퍼센트), 오래된 것부터. 소유자가 아닌 계정 403 |
 | GET | `/api/server-status/processes` | 같음 | 200 `ServerProcess[]`: 상주 메모리(`VmRSS`)가 큰 프로세스 10개(사용자 계정 이름·`comm` 이름·바이트), 요청할 때 `/proc`에서 읽는다. 명령줄 인자는 읽지 않는다. 소유자가 아닌 계정 403 |
-| POST | `/api/discord/interactions` | 세션 없음. Discord 서명(`X-Signature-Ed25519`·`X-Signature-Timestamp`, `DISCORD_APP_PUBLIC_KEY`) | 디스코드 봇이 켜졌을 때만 있다(꺼지면 404). 서명이 없거나 틀리거나 타임스탬프가 서버 시각과 5분 넘게 다르면 401, 본문 64KiB. PING에 `{"type":1}`, `/status` 명령에 메시지 응답(type 4, 항상 ephemeral): `DISCORD_OWNER_USER_ID`면 서버 상태 요약, 다른 사용자는 거절 문구. 그 밖의 형식 400 |
+| POST | `/api/discord/interactions` | 세션 없음. Discord 서명(`X-Signature-Ed25519`·`X-Signature-Timestamp`, `DISCORD_APP_PUBLIC_KEY`) | 디스코드 봇이 켜졌을 때만 있다(꺼지면 404). 서명이 없거나 틀리거나 타임스탬프가 서버 시각과 5분 넘게 다르면 401, 본문 64KiB. PING에 `{"type":1}`, `/status`·`/contest [id]` 명령에 메시지 응답(type 4, 항상 ephemeral): `DISCORD_OWNER_USER_ID`면 서버 상태 요약·공모전 하네스 목록이나 한 건, 다른 사용자는 거절 문구. 그 밖의 형식 400 |
 | GET | `/api/meals?dorm=kb` | `dorm`은 `kb`·`sunglim`·`surim`(기본 `kb`) | 200 `DormMenu`, 생활관 사이트(`/livng/dining/?foodtype=`)의 이번 주 식단. 서버가 학사별로 30분 캐시한다. `dorm` 오류 400, 상위 실패·구조 변경(식단 행 없음) 502 |
 | GET | `/api/mail/gmail` | 세션 쿠키 | 200 `GmailAccount[] { id, email }`, 이 계정이 연결한 Gmail(연결 순). `id`는 Google 계정 id(`sub`, 숫자) |
 | GET | `/api/mail/gmail/connect` | 세션 쿠키 | state·PKCE를 `__Host-dashboard_gmail_oauth`(10분)에 두고 Google 동의 화면(`openid email https://www.googleapis.com/auth/gmail.readonly`, `access_type=offline`, `prompt=select_account consent`)으로 303. redirect URI는 `GOOGLE_REDIRECT_URL`과 같은 출처의 `/api/mail/gmail/callback` |
@@ -147,7 +148,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 
 `/`은 홈페이지를 제공하며 미구현 `/api/*`는 404다. 제거된 `/api/layout`은 410 Gone으로 응답해 구버전 탭이 이를 정상 빈 배치로 해석하지 않게 한다. 배치 읽기·쓰기 기능은 제공하지 않는다. Todo 입력은 본문 1MiB 제한을 포함해 오류 시 400, 없음 404다.
 
-화면은 주소의 해시로 고른다(`web/src/lib/route.ts`). 공모전 화면의 탭은 각자 해시를 가진다: 신청 `#/hackathons`, 러너 `#/hackathons/runner`, 현황 `#/hackathons/briefs`(모르는 하위 주소는 신청). 탭 막대는 `layout/PageTabs.tsx`다. 탭을 바꾸면 기록이 하나 쌓여 브라우저 뒤로가기가 앞 탭으로 가고, 첫 탭에서 한 번 더 누르면 대시보드로 나간다. 서버 상태 위젯에서 들어가는 자세히 보기는 `#/server`다. 옛 주식 주소(`#/stocks…`)는 주식 서비스로 넘긴다('주식 서비스'). 해시는 서버로 가지 않으므로 새로 고침·직접 링크도 `/` 하나로 열린다.
+화면은 주소의 해시로 고른다(`web/src/lib/route.ts`). 공모전 화면의 탭은 각자 해시를 가진다: 신청 `#/hackathons`, 진행 `#/hackathons/progress`, 확인 필요 `#/hackathons/attention`, 러너 `#/hackathons/runner`, 현황 `#/hackathons/briefs`(모르는 하위 주소는 신청). 탭 막대는 `layout/PageTabs.tsx`다. 탭을 바꾸면 기록이 하나 쌓여 브라우저 뒤로가기가 앞 탭으로 가고, 첫 탭에서 한 번 더 누르면 대시보드로 나간다. 서버 상태 위젯에서 들어가는 자세히 보기는 `#/server`다. 옛 주식 주소(`#/stocks…`)는 주식 서비스로 넘긴다('주식 서비스'). 해시는 서버로 가지 않으므로 새로 고침·직접 링크도 `/` 하나로 열린다.
 
 
 - 수집 실패와 달리 검증된 빈 시간표 저장은 유효하다. 단순한 기본값으로 서버는 미저장 학기와 저장된 빈 학기를 구분하지 않고 `[]`를 반환한다. 별도 학기 상태 테이블은 만들지 않으며, 수집 실패는 배열이 아니라 오류로 전달한다.
@@ -190,6 +191,8 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | `DASHBOARD_STATUS_UNITS` | 선택. 감시할 서비스, 쉼표 구분. 항목은 `[이름표=]유닛`(시스템 유닛, `systemctl show`), `[이름표=]user:유닛`(대시보드가 도는 계정의 사용자 유닛, `systemctl --user show`), `[이름표=]user:계정/유닛`(다른 계정의 사용자 유닛, 접미사가 없으면 `.service`), `[이름표=]podman:계정/컨테이너`(다른 계정의 rootless Podman 컨테이너), `[이름표=]proc:이름`(그 `comm` 이름의 프로세스가 도는지). `계정/` 항목은 그 계정에 상태 보고(`deploy/status-report`)를 설치해야 읽힌다('서버 상태' 절). 이름표가 없으면 유닛·컨테이너·프로세스 이름이 이름표다(계정이 달라도 이름이 같으면 이름표를 붙인다). 예: `web=web.service,user:tunnel,backup.timer,user:pods/notes,blog=podman:pods/blog,vault=proc:vault`. 형식이 틀린 항목은 몇 번째인지만 로그에 남기고 건너뛴다. 실제 목록은 저장소에 넣지 않고 ser8 `server.env`에만 둔다 |
 | `DASHBOARD_STATUS_CPU`, `DASHBOARD_STATUS_MEMORY`, `DASHBOARD_STATUS_DISK`, `DASHBOARD_STATUS_TEMPERATURE` | 선택. 판정 기준 `주의,문제`(퍼센트, 온도는 °C). 비우면 85,95(온도 80,90). `0 < 주의 ≤ 문제`가 아니면 변수 이름만 로그에 남기고 기본값을 쓴다 |
 | `DISCORD_BOT_TOKEN`, `DISCORD_APP_PUBLIC_KEY`, `DISCORD_APP_ID`, `DISCORD_CHANNEL_ID`, `DISCORD_GUILD_ID`, `DISCORD_OWNER_USER_ID` | 선택. 디스코드 봇('디스코드 봇' 절): 봇 토큰, 애플리케이션 공개 키(hex), 애플리케이션 ID, 알림 채널, 명령을 등록할 서버(guild), `/status`를 쓸 수 있는 사용자. 모두 비우면 봇이 꺼진다(로그 한 줄). 일부만 있거나 ID가 숫자가 아니거나 공개 키가 32바이트 hex가 아니어도 꺼지고 변수 이름만 로그에 남긴다. 토큰은 Discord API 요청 헤더로만 보낸다 |
+| `DISCORD_CONTEST_CHANNEL_ID` | 선택. 공모전 하네스 알림을 보낼 채널. 비었거나 Discord ID가 아니면 `DISCORD_CHANNEL_ID`로 보낸다(아니면 변수 이름만 로그) |
+| `DASHBOARD_CONTEST_EXPORT_HOST`, `DASHBOARD_CONTEST_EXPORT_KEY`, `DASHBOARD_CONTEST_EXPORT_KNOWN_HOSTS` | 선택. 공모전 하네스('공모전 하네스' 절): VM의 주소(호스트 이름이나 IP, `-`로 시작하거나 `@`가 있으면 안 됨), `dashboard` 계정의 ssh 개인 키와 고정한 호스트 키 파일의 절대 경로(공백·`%`·`~`·따옴표 없이). 셋 다 비우면 꺼지고, 일부만 있거나 형식이 틀려도 꺼지며 변수 이름만 로그에 남긴다 |
 | `DISCORD_API_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://discord.com/api/v10` |
 | `DASHBOARD_WEB_DIR` | 정적 웹 빌드 경로. 비어 있으면 `web/dist` |
 | `DORM_MEAL_BASE_URL` | 생활관 사이트 주소 재정의(테스트용). 비어 있으면 `https://housing.seoultech.ac.kr` |
@@ -279,13 +282,38 @@ OAuth 앱은 Google 심사 없이 '프로덕션'으로 게시한다. 민감한 �
 - 알림: 봇이 켜져 있으면(`DISCORD_*`, '디스코드 봇' 절) `collect`가 읽을 때마다 `alerts.go`가 감시 서비스의 꺼짐·다시 켜짐과 판정(감시 서비스 꺼짐을 뺀 이유들로 다시 낸 것: 서비스 꺼짐은 따로 알리므로)의 정상→주의·문제, 주의→문제, 정상으로 돌아옴을 채널에 보낸다. 새 상태가 서비스는 2번(약 2분), 판정은 3번(약 3분) 연속 읽혀야 보내고, 나쁜 소식을 보낸 항목은 30분 동안 같은 수준의 나쁜 소식을 다시 보내지 않는다(더 나빠지면 보낸다). 정상으로 돌아옴은 나쁜 소식을 보낸 항목에만 한 번 간다. 서비스를 읽지 못한 읽기는 세지 않는다. 알림 상태는 메모리에만 있고 모든 항목이 '정상이라고 말한 상태'에서 시작하므로, 재시작 직후에는 켜짐·정상 알림이 없고 그때 꺼져 있는 서비스만 2분 뒤 한 번 알린다. 보내지 못한 알림은 다음 읽기에 다시 보낸다. 메시지는 한두 줄: 무엇이, 지금 값(서비스 상태, 수치와 기준), 서울 시각, `#/server` 링크(로그인 redirect URL의 origin)다.
 - 확인: 배포 뒤 `systemctl is-active dashboard`, 서버 로그에 `server status units:`가 없는지, 소유자 계정으로 `#/server`를 열어 감시 서비스가 모두 켜짐이고 '상태 보고'가 모두 '받음'인지 본다. 로그인 없이 `/api/server-status`는 401이다. 상태 보고는 그 계정에서 `systemctl --user status dashboard-status-report`로 본다.
 
+## 공모전 하네스
+
+공모전 하네스(Autocontest-Harness)는 ser8이 아닌 VM에서 돈다(`Eno74/harness`의 `docs/contest-harness.md`). 대시보드는 보고를 받지 않고 직접 읽는다(`internal/hackathons/harness*.go`): 5분마다 `dashboard` 계정으로 ssh를 한 번 열면 VM의 `contest-export` 계정에 걸린 강제 명령이 JSON 하나를 출력하고 끝난다. 그 키로는 이 명령 하나만 실행되고, VM 쪽 계정·명령·키 등록은 `Eno74/harness`의 '대시보드 내보내기'가 맡는다.
+
+- 명령: `ssh -F none -i <키> -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<고정한 known_hosts> -o GlobalKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o IdentityAgent=none … -T -- contest-export@<호스트>`. 설정 파일·에이전트·포워딩 없이, 고정한 호스트 키가 아니면 접속하지 않는다. 원격 명령은 보내지 않는다. 최소 환경(`PATH`, `LC_ALL=C`, `HOME`)으로 실행해 서버 환경의 비밀값을 넘기지 않는다. 60초 안에 끝나지 않거나 1MB를 넘게 출력하면 프로세스 그룹째 끝낸다. 표준 오류는 버린다.
+- 자료(version 1): `{"version":1,"generated_at":RFC3339,"counts":{상태:수},"entries":[{id,title,organizer,url,deadline,state,type,level,priority,questions,reasons,latest_score,updated_at}],"attention":[{id,code,next}]}`, 실패하면 종료 코드 1과 `{"version":1,"error":"<코드>"}`(겹친 호출은 `busy`), ssh 자체가 실패하면 빈 출력과 255. `attention.code`는 막힘 코드를 `, `로 이은 것(없으면 `none`), `next`는 다음 조치 코드(`user_submit_approval` 등)다.
+- 검사: 자료는 남의 공고를 읽는 에이전트가 쓸 수 있으므로 믿지 않는다. 알 수 없는 필드·빠진 필드·뒤에 남는 데이터·잘못된 UTF-8이 있거나 한 필드라도 규칙을 어기면 자료 전체를 버린다(고치지 않는다). 규칙: `id`는 `[a-z0-9-]+` 128자 이하이고 겹치지 않음, `url`은 `''` 또는 공백·따옴표·`<>`·백슬래시가 없는 `http(s)` 주소(2000바이트, 사용자 정보 없음), `title` 300자·`organizer` 200자(제어 문자·줄 바꿈·양방향 재정렬 문자 없음), `state`는 `[a-z_]` 40자, `deadline`·`updated_at`은 날짜(+시각·오프셋), `generated_at`은 RFC 3339, `level` 0~9 정수, `priority` ±10억, 질문·이유 각 20개·1000자, 점수 ±100만, 막힘 코드 `[a-z0-9_:]` 64자 16개까지, 다음 조치 `[a-z0-9_.-]` 64자, 항목 5000개. 어떤 값도 셸 명령에 들어가지 않고 SQL은 매개변수로만 쓴다.
+- 저장: 검사를 통과한 자료만 `harness_export.snapshot`에 두고, 공모전마다 지금 상태와 그 상태를 처음 본 시각을 `harness_states`에 둔다([데이터 모델](data-model.md) 3절). 받기가 실패하면 마지막 정상 자료를 그대로 두고 실패 코드를 적는다. 코드: `ssh_failed`(종료 255: 연결·키·호스트 키), `remote:<코드>`(하네스의 오류, 예 `remote:busy`), `timeout`, `too_large`, `exit_status`, `unavailable`(ssh를 실행하지 못함), `not_json`, `bad_version`, `invalid_utf8`, `invalid:<필드>`(예 `invalid:entries[3].url`). 로그에는 `contest harness pull: <코드>`만 남는다. 한 번의 실패(예 `busy`)는 다음 5분 받기에서 저절로 풀린다.
+- 화면: 공모전 화면의 진행(`#/hackathons/progress`: 게이트 통과·배정·진행·계획 검수·제출 승인 대기, 마감 순, 레벨·우선순위·최근 점수·다음 조치)과 확인 필요(`#/hackathons/attention`: 제출 승인·계획 검수·보류 질문과 막힘 코드) 탭. 받은 시각과 지난 시간, 마지막 받기 실패 코드와 시작 시각, 상태별 수를 보인다. 모든 글은 텍스트로만 그리고 링크는 `http(s)`만 `rel="noopener noreferrer"`로 연다. 로그인한 모든 계정이 같은 자료를 본다(러너 상태와 같다).
+- 알림: 디스코드 봇이 켜져 있으면 받기마다 앞 자료와 비교해 바뀐 것을 한 메시지로 보낸다(5분에 많아야 하나, 바뀐 것이 없으면 없음): 새로 게이트 통과(제목·마감·레벨·우선순위), 새로 보류(질문 3개까지), 계획 검수 대기, 제출 승인 대기(점수), 새 막힘 코드(다음 조치), 1시간 넘게 이어진 받기 실패(한 번)와 그 뒤 회복(한 번). 연동을 켠 뒤 첫 자료는 기준으로만 두고 알리지 않으며, 봇을 나중에 켜도 저장된 자료부터 비교한다. 보내지 못한 줄은 다음 메시지에 붙는다(메모리, 50줄). 메시지 안의 하네스 글은 공백을 한 칸으로 줄이고 Discord 마크다운 문자를 모두 escape해 굵게·링크·멘션·코드 블록이 되지 않는다. 채널은 `DISCORD_CONTEST_CHANNEL_ID`, 없으면 `DISCORD_CHANNEL_ID`.
+- `/contest`: 소유자만, 답은 본인에게만. 인자가 없으면 게이트 통과·진행 중 공모전을 마감 순으로 10개, `id`를 주면 그 공모전의 상태·마감·점수·질문·이유·막힘 코드·공고 링크. 보기만 한다. 승인·제출 명령은 없다.
+
+### 켜기 (소유자)
+
+ser8에서 한다. 호스트 주소와 키는 `server.env`와 `dashboard` 계정 홈에만 둔다. 저장소·채팅·로그에 붙여 넣지 않는다.
+
+1. 키(이미 있으면 건너뛴다): `sudo -u dashboard ssh-keygen -t ed25519 -N '' -C dashboard-contest-export -f /home/dashboard/.ssh/contest-export`. 공개 키 `/home/dashboard/.ssh/contest-export.pub` 한 줄을 VM에 넣는 것은 `Eno74/harness`의 절차(`setup.sh --export-key`)다. 개인 키는 `dashboard` 계정 밖으로 옮기지 않는다.
+2. 호스트 키 고정: VM에서 `ssh contest-vm cat /etc/ssh/ssh_host_ed25519_key.pub`로 공개 키를 받아, 앞에 `DASHBOARD_CONTEST_EXPORT_HOST`와 똑같은 호스트 이름(또는 주소)을 붙인 한 줄(`<호스트> ssh-ed25519 AAAA…`)을 `/home/dashboard/.ssh/contest-export.known_hosts`에 쓴다(`dashboard` 소유, 600). `ssh-keyscan`으로 받았다면 `ssh-keygen -lf`의 지문이 VM에서 본 것과 같을 때만 쓴다.
+3. 손으로 한 번: `sudo -u dashboard ssh -F none -i /home/dashboard/.ssh/contest-export -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/home/dashboard/.ssh/contest-export.known_hosts contest-export@<호스트> | head -c 100` → `{"version":1,"generated_at":…`.
+4. `server.env`: `DASHBOARD_CONTEST_EXPORT_HOST=<호스트>`, `DASHBOARD_CONTEST_EXPORT_KEY=/home/dashboard/.ssh/contest-export`, `DASHBOARD_CONTEST_EXPORT_KNOWN_HOSTS=/home/dashboard/.ssh/contest-export.known_hosts`, 알림 채널을 따로 쓰려면 `DISCORD_CONTEST_CHANNEL_ID`.
+5. `sudo systemctl restart dashboard`. 로그(`journalctl -u dashboard`)에 `contest harness off:`가 없어야 하고, `contest harness pull: <코드>`가 이어지면 위 코드를 본다. `#/hackathons/progress`에 받은 시각이 보이고, 디스코드에서 `/contest`가 목록을 답한다(봇이 명령을 다시 등록하므로 재시작 뒤 바로 보인다). 첫 자료는 알리지 않으므로 알림은 다음 변화부터 온다.
+
+끄려면 세 키를 비우고 재시작한다. 화면에는 "연동이 꺼져 있음"과 마지막으로 받은 자료가 남는다. 키를 없애려면 VM 쪽에서 `setup.sh --no-export-key`(`Eno74/harness`)를 하고 `dashboard`의 두 파일을 지운다.
+
 ## 디스코드 봇
 
-서버 상태 알림과 `/status` 명령은 대시보드 서버 안에서 처리한다(`internal/discord`). 따로 프로세스나 gateway(웹소켓) 연결이 없다. 알림은 Discord REST API(`POST /channels/{채널}/messages`, 봇 토큰)로 보내고, `/status`는 Discord가 HTTP Interactions로 `POST /api/discord/interactions`에 보낸다. 이 경로는 로그인 없이 열려 있으므로 모든 요청을 애플리케이션 공개 키로 Ed25519 서명 검증(`X-Signature-Timestamp` + 본문)하고, 틀리면 401이다. 메시지에는 누구도 멘션되지 않게(`allowed_mentions`) 보내고, `/status` 답은 명령을 쓴 사람에게만 보인다(ephemeral).
+서버 상태·공모전 하네스 알림과 `/status`·`/contest` 명령은 대시보드 서버 안에서 처리한다(`internal/discord`). 따로 프로세스나 gateway(웹소켓) 연결이 없다. 알림은 Discord REST API(`POST /channels/{채널}/messages`, 봇 토큰)로 보내고, 명령은 Discord가 HTTP Interactions로 `POST /api/discord/interactions`에 보낸다. 이 경로는 로그인 없이 열려 있으므로 모든 요청을 애플리케이션 공개 키로 Ed25519 서명 검증(`X-Signature-Timestamp` + 본문)하고, 틀리면 401이다. 메시지에는 누구도 멘션되지 않게(`allowed_mentions`) 보내고, 명령의 답은 명령을 쓴 사람에게만 보인다(ephemeral).
 
-- 명령 등록: 서버가 시작할 때마다 `PUT /applications/{앱}/guilds/{서버}/commands`로 `/status` 하나를 덮어쓴다. 같은 내용을 덮어쓰는 것이라 여러 번 해도 같고, guild 명령이라 바로 보인다. 실패하면 `discord commands: discord PUT: status <코드>`만 로그에 남고 알림은 그대로 동작한다.
-- 권한: `/status`의 요약은 `DISCORD_OWNER_USER_ID` 사용자에게만 답한다. 다른 사용자는 "이 명령은 서버 소유자만 쓸 수 있습니다."를 받는다.
-- 로그: 토큰·서명·요청 본문·Discord 응답은 남기지 않는다. 보내기 실패는 `server status alert: discord POST: status <코드>`(또는 `unreachable`)다.
+- 명령 등록: 서버가 시작할 때마다 `PUT /applications/{앱}/guilds/{서버}/commands`로 `/status`와 `/contest`(선택 문자열 인자 `id`)를 덮어쓴다. 같은 내용을 덮어쓰는 것이라 여러 번 해도 같고, guild 명령이라 바로 보인다. 실패하면 `discord commands: discord PUT: status <코드>`만 로그에 남고 알림은 그대로 동작한다.
+- 권한: `/status`·`/contest`는 `DISCORD_OWNER_USER_ID` 사용자에게만 답한다. 다른 사용자는 "이 명령은 서버 소유자만 쓸 수 있습니다."를 받는다. `/contest`는 공모전 하네스가 꺼져 있으면 그렇다고 답한다('공모전 하네스' 절).
+- 채널: 서버 상태 알림은 `DISCORD_CHANNEL_ID`, 공모전 하네스 알림은 `DISCORD_CONTEST_CHANNEL_ID`(선택, 없으면 `DISCORD_CHANNEL_ID`). 따로 쓰려면 그 채널에도 봇에게 보기·보내기를 허용한다.
+- 로그: 토큰·서명·요청 본문·Discord 응답은 남기지 않는다. 보내기 실패는 `server status alert: discord POST: status <코드>`·`contest harness alert: …`(또는 `unreachable`)다.
 
 ### 소유자 체크리스트
 

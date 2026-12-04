@@ -90,7 +90,7 @@ func signed(key ed25519.PrivateKey, ts time.Time, body string) *http.Request {
 
 func serve(b *Bot, status func() string, req *http.Request) *httptest.ResponseRecorder {
 	mux := http.NewServeMux()
-	b.Register(mux, status)
+	b.Register(mux, Answers{Status: status, Contest: func(id string) string { return "contest:" + id }})
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	return rec
@@ -195,6 +195,30 @@ func TestStatusCommandOwnerOnly(t *testing.T) {
 	}
 }
 
+// /contest is owner-only too and passes the id option, trimmed, to the contest answer.
+func TestContestCommand(t *testing.T) {
+	b, key := newBot(t, "")
+	status := func() string { t.Fatal("status read"); return "" }
+	withOption := func(user string, options any) string {
+		body, _ := json.Marshal(map[string]any{"type": 2, "member": map[string]any{"user": map[string]string{"id": user}},
+			"data": map[string]any{"name": "contest", "options": options}})
+		return string(body)
+	}
+	for _, tc := range []struct{ name, body, want string }{
+		{"list", commandBody("contest", testOwner, ""), "contest:"},
+		{"one", withOption(testOwner, []map[string]any{{"name": "id", "type": 3, "value": " data-challenge "}}), "contest:data-challenge"},
+		{"number value", withOption(testOwner, []map[string]any{{"name": "id", "type": 4, "value": 7}}), "contest:"},
+		{"other option", withOption(testOwner, []map[string]any{{"name": "x", "type": 3, "value": "a"}}), "contest:"},
+		{"another member", withOption(testOther, []map[string]any{{"name": "id", "type": 3, "value": "a"}}), refusal},
+	} {
+		rec := serve(b, status, signed(key, testNow, tc.body))
+		var got response
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Data.Content != tc.want || got.Data.Flags != flagEphemeral {
+			t.Errorf("%s = %d %s", tc.name, rec.Code, rec.Body)
+		}
+	}
+}
+
 // Post and RegisterCommands send the bot token to the API and report only the status on failure.
 func TestRESTCalls(t *testing.T) {
 	type call struct{ method, path, auth, body string }
@@ -235,7 +259,8 @@ func TestRESTCalls(t *testing.T) {
 		t.Fatalf("register = %+v", put)
 	}
 	var cmds []command
-	if err := json.Unmarshal([]byte(put.body), &cmds); err != nil || len(cmds) != 1 || cmds[0].Name != "status" || cmds[0].Type != 1 {
+	if err := json.Unmarshal([]byte(put.body), &cmds); err != nil || len(cmds) != 2 || cmds[0].Name != "status" || cmds[0].Type != 1 ||
+		cmds[1].Name != "contest" || len(cmds[1].Options) != 1 || cmds[1].Options[0].Name != "id" || cmds[1].Options[0].Required {
 		t.Fatalf("commands = %s", put.body)
 	}
 
@@ -243,5 +268,28 @@ func TestRESTCalls(t *testing.T) {
 	err := b.Post(context.Background(), "hi")
 	if err == nil || !strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), testToken) {
 		t.Fatalf("failed post = %v", err)
+	}
+}
+
+// Contest messages go to DISCORD_CONTEST_CHANNEL_ID when it is a Discord ID, else to the alert channel.
+func TestPostContestChannel(t *testing.T) {
+	var paths []string
+	api := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { paths = append(paths, r.URL.Path) }))
+	defer api.Close()
+	const contestChannel = "100000000000000006"
+	for _, tc := range []struct{ env, want string }{
+		{"", testChannel},
+		{"not-an-id", testChannel},
+		{contestChannel, contestChannel},
+	} {
+		t.Setenv(contestChannelEnv, tc.env)
+		b, _ := newBot(t, api.URL)
+		paths = nil
+		if err := b.PostContest(context.Background(), "hi"); err != nil {
+			t.Fatal(err)
+		}
+		if len(paths) != 1 || paths[0] != "/channels/"+tc.want+"/messages" {
+			t.Errorf("%q: paths = %v", tc.env, paths)
+		}
 	}
 }

@@ -122,11 +122,11 @@ export function stocksServiceHref(origin: string, hash: string): string {
   return `${origin}/#/${tab}`;
 }
 
-export type HackathonsTab = 'apply' | 'runner' | 'briefs';
+export type HackathonsTab = 'apply' | 'progress' | 'attention' | 'runner' | 'briefs';
 
-const HACKATHONS_TABS: readonly HackathonsTab[] = ['runner', 'briefs'];
+const HACKATHONS_TABS: readonly HackathonsTab[] = ['progress', 'attention', 'runner', 'briefs'];
 
-/** '#/hackathons' is the contest list (apply), '#/hackathons/runner' and '#/hackathons/briefs' the other tabs. */
+/** '#/hackathons' is the contest list (apply); '#/hackathons/<tab>' the other tabs. */
 export function hackathonsTabOf(hash: string): HackathonsTab {
   const tab = hash.slice(HACKATHONS_HASH.length + 1);
   return pageHash(hash) === HACKATHONS_HASH && HACKATHONS_TABS.includes(tab as HackathonsTab) ? tab as HackathonsTab : 'apply';

@@ -4,6 +4,7 @@ import { LoginPanel } from '../dashboard/LoginPanel.tsx';
 import { WidgetFrame } from '../dashboard/WidgetFrame.tsx';
 import { BriefsLayout } from '../hackathons/BriefsTab.tsx';
 import { HackathonsBoard } from '../hackathons/HackathonsPage.tsx';
+import { HarnessAttentionLayout, HarnessProgressLayout } from '../hackathons/HarnessTab.tsx';
 import { RunnerLayout } from '../hackathons/RunnerTab.tsx';
 import {
   BREAKPOINTS,
@@ -112,6 +113,10 @@ function gridPreview(page: GridPageId, accountId: number | null): ReactNode {
   switch (page) {
     case 'hackathons':
       return <HackathonsBoard />;
+    case 'hackathonsProgress':
+      return <HarnessProgressLayout />;
+    case 'hackathonsAttention':
+      return <HarnessAttentionLayout />;
     case 'hackathonsRunner':
       return <RunnerLayout />;
     case 'hackathonsBriefs':
@@ -124,6 +129,8 @@ function gridPreview(page: GridPageId, accountId: number | null): ReactNode {
 /** Page class each preview sits in, for that page's colour tokens and rules. */
 const PAGE_CLASS: Record<GridPageId, string> = {
   hackathons: 'hackathons',
+  hackathonsProgress: 'hackathons',
+  hackathonsAttention: 'hackathons',
   hackathonsRunner: 'hackathons',
   hackathonsBriefs: 'hackathons',
   mail: 'mail-page',
