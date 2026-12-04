@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -21,8 +22,9 @@ import (
 
 // The contest harness (Autocontest-Harness on its own VM) is shown on the contests page and in
 // Discord from the export it prints to one ssh login (docs/architecture.md '공모전 하네스'). The
-// dashboard pulls it every 5 minutes, keeps the latest valid snapshot and each contest's state
-// in SQLite, and reports what changed between two snapshots.
+// dashboard pulls it every 5 minutes (sooner when the contest bot's panel asks, at most once a
+// minute), keeps the latest valid snapshot and each contest's state in SQLite, and reports what
+// changed between two snapshots.
 
 const (
 	harnessHostEnv       = "DASHBOARD_CONTEST_EXPORT_HOST"
@@ -30,10 +32,14 @@ const (
 	harnessKnownHostsEnv = "DASHBOARD_CONTEST_EXPORT_KNOWN_HOSTS"
 	// harnessUser is the VM account whose forced command prints the export.
 	harnessUser = "contest-export"
+	// harnessSSH is run by its absolute path, not looked up in PATH.
+	harnessSSH = "/usr/bin/ssh"
 
 	harnessInterval  = 5 * time.Minute
 	harnessTimeout   = 60 * time.Second
 	maxHarnessOutput = 1 << 20
+	// harnessPullSoonAfter is how long after a pull started PullHarnessSoon may start another.
+	harnessPullSoonAfter = time.Minute
 )
 
 // harnessHostRe is a host name or IP address; it cannot start with '-' and has no user part.
@@ -42,15 +48,22 @@ var harnessHostRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$`)
 // harnessPuller is the ssh setting and the alert state of the export pull.
 type harnessPuller struct {
 	host, key, knownHosts string
-	command               string        // "ssh"; tests point it at a fake
+	command               string        // harnessSSH; tests point it at a fake
 	timeout               time.Duration // harnessTimeout
 	now                   func() time.Time
 
-	// Set by SendHarnessAlerts; send nil: no alerts.
-	page string
-	send func(ctx context.Context, text string) error
+	// Set by SendHarnessAlerts; send nil: no alerts, panel nil: no panel.
+	page  string
+	send  func(ctx context.Context, text string) error
+	panel func(ctx context.Context)
 	// Lines a failed send left for the next message; only the pull goroutine touches it.
 	pending []string
+
+	// wake asks the pull loop for a pull now (PullHarnessSoon); last is when the latest pull
+	// started or was asked for.
+	wake chan struct{}
+	mu   sync.Mutex
+	last time.Time
 }
 
 // loadHarness reads the DASHBOARD_CONTEST_EXPORT_* settings once. All unset: the pull is off and
@@ -76,7 +89,8 @@ func loadHarness() *harnessPuller {
 		log.Printf("contest harness off: %s unset or malformed", strings.Join(bad, ", "))
 		return nil
 	}
-	return &harnessPuller{host: host, key: key, knownHosts: known, command: "ssh", timeout: harnessTimeout, now: time.Now}
+	return &harnessPuller{host: host, key: key, knownHosts: known, command: harnessSSH, timeout: harnessTimeout, now: time.Now,
+		wake: make(chan struct{}, 1)}
 }
 
 // args are the ssh arguments: no config file, only the given key and pinned host key, no
@@ -157,22 +171,47 @@ func (h *harnessPuller) fetch(ctx context.Context) ([]byte, *harnessFailure) {
 }
 
 // SendHarnessAlerts makes every pull after this call report the changes it finds through send,
-// linking to page (the dashboard's harness tab). Call it before RunHarness.
-func (s *Server) SendHarnessAlerts(page string, send func(ctx context.Context, text string) error) {
+// linking to page (the dashboard's harness tab), and then call panel (the contest bot's panel
+// update; nil for none) to show the pull's result. Call it before RunHarness.
+func (s *Server) SendHarnessAlerts(page string, send func(ctx context.Context, text string) error, panel func(ctx context.Context)) {
 	if s.harness != nil {
-		s.harness.page, s.harness.send = page, send
+		s.harness.page, s.harness.send, s.harness.panel = page, send, panel
 	}
 }
 
-// RunHarness pulls the export at once and then every 5 minutes. With the pull off it returns at
-// once; otherwise it never returns.
+// RunHarness pulls the export at once and then every 5 minutes, or sooner when PullHarnessSoon
+// asks. With the pull off it returns at once; otherwise it never returns.
 func (s *Server) RunHarness() {
-	if s.harness == nil {
+	h := s.harness
+	if h == nil {
 		return
 	}
 	for {
 		s.pullHarness(context.Background())
-		time.Sleep(harnessInterval)
+		wait := time.NewTimer(harnessInterval)
+		select {
+		case <-wait.C:
+		case <-h.wake:
+			wait.Stop()
+		}
+	}
+}
+
+// PullHarnessSoon asks RunHarness for a pull now (the panel's 새로고침) unless a pull started or
+// was asked for in the last minute, so pressing it again and again opens ssh at most once a minute.
+func (s *Server) PullHarnessSoon() {
+	h := s.harness
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if now := h.now(); now.Sub(h.last) >= harnessPullSoonAfter {
+		h.last = now
+		select {
+		case h.wake <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -181,6 +220,9 @@ func (s *Server) RunHarness() {
 func (s *Server) pullHarness(ctx context.Context) {
 	h := s.harness
 	now := h.now()
+	h.mu.Lock()
+	h.last = now
+	h.mu.Unlock()
 	out, fail := h.fetch(ctx)
 	var snap *HarnessSnapshot
 	if fail == nil {
@@ -215,6 +257,9 @@ func (s *Server) pullHarness(ctx context.Context) {
 	}
 	if h.send != nil {
 		h.notify(ctx, lines)
+	}
+	if h.panel != nil {
+		h.panel(ctx)
 	}
 }
 

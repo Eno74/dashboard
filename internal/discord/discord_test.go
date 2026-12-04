@@ -10,8 +10,11 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"dashboard/internal/ratelimit"
 )
 
 // Fake IDs and tokens: nothing here is a real Discord value.
@@ -134,12 +137,20 @@ func signed(b *Bot, key ed25519.PrivateKey, ts time.Time, body string) *http.Req
 // serve sends req to a mux holding every bot given, each answering with answers.
 func serve(answers Answers, req *http.Request, bots ...*Bot) *httptest.ResponseRecorder {
 	mux := http.NewServeMux()
+	limit := ratelimit.New(1000, time.Minute)
 	for _, b := range bots {
-		b.Register(mux, answers)
+		b.Register(mux, limit, answers)
 	}
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	return rec
+}
+
+var lastInteraction atomic.Int64
+
+// interactionID is a fresh fake interaction id: Discord gives each interaction its own.
+func interactionID() string {
+	return strconv.FormatInt(200000000000000000+lastInteraction.Add(1), 10)
 }
 
 // noAnswers fails the test when a command is answered.
@@ -246,7 +257,7 @@ type response struct {
 }
 
 func commandBody(name, member, user string) string {
-	in := map[string]any{"type": 2, "data": map[string]string{"name": name}}
+	in := map[string]any{"id": interactionID(), "type": 2, "data": map[string]string{"name": name}}
 	if member != "" {
 		in["member"] = map[string]any{"user": map[string]string{"id": member}}
 	}
@@ -289,25 +300,30 @@ func TestStatusCommandOwnerOnly(t *testing.T) {
 	}
 }
 
-// /contest is owner-only too and passes the id option, trimmed, to the contest answer.
+// /contest is owner-only too, answers in the channel for everyone there (the refusal stays with
+// the one who asked) and passes the id option, trimmed, to the contest answer.
 func TestContestCommand(t *testing.T) {
 	b, key := newBot(t, &contestApp, "")
 	answers := Answers{Contest: func(id string) string { return "contest:" + id }}
 	withOption := func(user string, options any) string {
-		body, _ := json.Marshal(map[string]any{"type": 2, "member": map[string]any{"user": map[string]string{"id": user}},
+		body, _ := json.Marshal(map[string]any{"id": interactionID(), "type": 2, "member": map[string]any{"user": map[string]string{"id": user}},
 			"data": map[string]any{"name": "contest", "options": options}})
 		return string(body)
 	}
-	for _, tc := range []struct{ name, body, want string }{
-		{"list", commandBody("contest", testOwner, ""), "contest:"},
-		{"one", withOption(testOwner, []map[string]any{{"name": "id", "type": 3, "value": " data-challenge "}}), "contest:data-challenge"},
-		{"number value", withOption(testOwner, []map[string]any{{"name": "id", "type": 4, "value": 7}}), "contest:"},
-		{"other option", withOption(testOwner, []map[string]any{{"name": "x", "type": 3, "value": "a"}}), "contest:"},
-		{"another member", withOption(testOther, []map[string]any{{"name": "id", "type": 3, "value": "a"}}), refusal},
+	for _, tc := range []struct {
+		name, body, want string
+		flags            int
+	}{
+		{"list", commandBody("contest", testOwner, ""), "contest:", 0},
+		{"one", withOption(testOwner, []map[string]any{{"name": "id", "type": 3, "value": " data-challenge "}}), "contest:data-challenge", 0},
+		{"number value", withOption(testOwner, []map[string]any{{"name": "id", "type": 4, "value": 7}}), "contest:", 0},
+		{"other option", withOption(testOwner, []map[string]any{{"name": "x", "type": 3, "value": "a"}}), "contest:", 0},
+		{"another member", withOption(testOther, []map[string]any{{"name": "id", "type": 3, "value": "a"}}), refusal, flagEphemeral},
 	} {
 		rec := serve(answers, signed(b, key, testNow, tc.body), b)
 		var got response
-		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Data.Content != tc.want || got.Data.Flags != flagEphemeral {
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Type != responseMessage || got.Data.Content != tc.want ||
+			got.Data.Flags != tc.flags || got.Data.AllowedMentions["parse"] == nil {
 			t.Errorf("%s = %d %s", tc.name, rec.Code, rec.Body)
 		}
 	}

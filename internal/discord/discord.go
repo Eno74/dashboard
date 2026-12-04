@@ -2,9 +2,10 @@
 // contest bot, each with its own token, name and icon. A bot posts messages to its channel through
 // the REST API (bot token), registers its guild slash commands and answers them on its own HTTP
 // Interactions endpoint whose requests it checks against its application's Ed25519 public key.
-// What the messages and answers say is the caller's: main.go passes the server status and contest
-// harness texts in. Bot tokens never leave this package and nothing here logs a token, a
-// signature or a body.
+// The contest bot also keeps one panel message in its channel (panel.go). What the messages,
+// answers and panel say is the caller's: main.go passes the server status and contest harness
+// texts in. Bot tokens never leave this package and nothing here logs a token, a signature or a
+// body.
 package discord
 
 import (
@@ -13,6 +14,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -36,11 +38,14 @@ const (
 	requestTimeout = 10 * time.Second
 	// maxContent is Discord's limit on a message's text, in characters.
 	maxContent = 2000
+	// maxAnswer bounds what the bot reads of a Discord API answer.
+	maxAnswer = 1 << 20
 )
 
 // app is one Discord application the dashboard runs as: the settings it reads, where Discord
-// sends its interactions and the slash commands it owns.
+// sends its interactions, the slash commands it owns and its panel's view buttons.
 type app struct {
+	key          string // its row in discord_panels
 	name         string // in log lines
 	envs         string // the pattern of its own settings, in log lines
 	tokenEnv     string
@@ -49,24 +54,31 @@ type app struct {
 	channelEnv   string
 	path         string // Interactions Endpoint URL path
 	commands     []command
+	// publicAnswers posts command answers in the channel; otherwise only the user who asked sees them.
+	publicAnswers bool
+	// views are the panel's view buttons, the first the default; none: the bot keeps no panel.
+	views []panelView
 }
 
 var (
-	// statusApp posts the server status alerts and answers /status.
+	// statusApp posts the server status alerts and answers /status only to the owner.
 	statusApp = app{
-		name: "discord bot", envs: "DISCORD_*",
+		key: "status", name: "discord bot", envs: "DISCORD_*",
 		tokenEnv: "DISCORD_BOT_TOKEN", publicKeyEnv: "DISCORD_APP_PUBLIC_KEY", appIDEnv: "DISCORD_APP_ID", channelEnv: "DISCORD_CHANNEL_ID",
 		path:     "/api/discord/interactions",
 		commands: []command{{Name: statusCommand, Type: 1, Description: "서버 상태 요약"}},
 	}
-	// contestApp posts the contest harness alerts and answers /contest.
+	// contestApp posts the contest harness alerts, answers /contest in the channel and keeps the
+	// harness panel. The view ids are the ones hackathons.HarnessPanel writes.
 	contestApp = app{
-		name: "discord contest bot", envs: "DISCORD_CONTEST_*",
+		key: "contest", name: "discord contest bot", envs: "DISCORD_CONTEST_*",
 		tokenEnv: "DISCORD_CONTEST_BOT_TOKEN", publicKeyEnv: "DISCORD_CONTEST_APP_PUBLIC_KEY", appIDEnv: "DISCORD_CONTEST_APP_ID",
 		channelEnv: "DISCORD_CONTEST_CHANNEL_ID",
 		path:       "/api/discord/contest/interactions",
 		commands: []command{{Name: contestCommand, Type: 1, Description: "공모전 하네스: 게이트 통과·진행 중인 공모전, 또는 id 하나",
 			Options: []commandOption{{Name: contestIDOption, Type: 3, Description: "공모전 id (비우면 목록)"}}}},
+		publicAnswers: true,
+		views:         []panelView{{"progress", "진행"}, {"attention", "확인 필요"}, {"soon", "마감 임박"}, {"passed", "통과 목록"}},
 	}
 )
 
@@ -85,6 +97,9 @@ type Bot struct {
 	baseURL   string
 	client    *http.Client
 	now       func() time.Time
+
+	panel *Panel  // set by KeepPanel; nil: button presses are refused
+	seen  *replay // interactions already answered
 }
 
 // LoadStatus reads the server status bot's settings (DISCORD_BOT_TOKEN, DISCORD_APP_PUBLIC_KEY,
@@ -144,6 +159,7 @@ func load(a *app) *Bot {
 		baseURL:   shared.EnvOr(baseURLEnv, defaultBaseURL),
 		client:    &http.Client{Timeout: requestTimeout},
 		now:       time.Now,
+		seen:      &replay{until: map[string]time.Time{}},
 	}
 }
 
@@ -152,11 +168,11 @@ var noMentions = map[string][]string{"parse": {}}
 
 // Post sends content to the bot's channel (DISCORD_CHANNEL_ID or DISCORD_CONTEST_CHANNEL_ID).
 func (b *Bot) Post(ctx context.Context, content string) error {
-	body, err := json.Marshal(map[string]any{"content": clip(content), "allowed_mentions": noMentions})
+	body, err := json.Marshal(map[string]any{"content": cut(content, maxContent), "allowed_mentions": noMentions})
 	if err != nil {
 		return err
 	}
-	return b.call(ctx, http.MethodPost, "/channels/"+b.channelID+"/messages", body)
+	return b.call(ctx, http.MethodPost, "/channels/"+b.channelID+"/messages", body, nil)
 }
 
 // command is one application command in the bulk overwrite request.
@@ -182,12 +198,26 @@ func (b *Bot) RegisterCommands(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return b.call(ctx, http.MethodPut, "/applications/"+b.appID+"/guilds/"+b.guildID+"/commands", body)
+	return b.call(ctx, http.MethodPut, "/applications/"+b.appID+"/guilds/"+b.guildID+"/commands", body, nil)
 }
 
-// call sends one authenticated request. Errors carry the status code only: Discord's answer and
-// the request (with its token header) stay out of the logs.
-func (b *Bot) call(ctx context.Context, method, path string, body []byte) error {
+// statusError is a Discord API answer outside 2xx. It carries the status code only: Discord's
+// answer and the request (with its token header) stay out of the logs.
+type statusError struct {
+	method string
+	code   int
+}
+
+func (e *statusError) Error() string { return fmt.Sprintf("discord %s: status %d", e.method, e.code) }
+
+// isStatus reports whether err is a Discord answer with the given status code.
+func isStatus(err error, code int) bool {
+	var s *statusError
+	return errors.As(err, &s) && s.code == code
+}
+
+// call sends one authenticated request and decodes a successful answer into out (nil: ignored).
+func (b *Bot) call(ctx context.Context, method, path string, body []byte, out any) error {
 	req, err := http.NewRequestWithContext(ctx, method, b.baseURL+path, bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("discord %s request: %w", method, err)
@@ -200,21 +230,26 @@ func (b *Bot) call(ctx context.Context, method, path string, body []byte) error 
 		return fmt.Errorf("discord %s: unreachable", method)
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	answer := io.LimitReader(resp.Body, maxAnswer)
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("discord %s: status %d", method, resp.StatusCode)
+		_, _ = io.Copy(io.Discard, answer)
+		return &statusError{method, resp.StatusCode}
 	}
+	if out != nil && json.NewDecoder(answer).Decode(out) != nil {
+		return fmt.Errorf("discord %s: unreadable answer", method)
+	}
+	_, _ = io.Copy(io.Discard, answer)
 	return nil
 }
 
-// clip cuts content to Discord's message limit.
-func clip(content string) string {
-	if len(content) <= maxContent {
-		return content // a character is at least a byte
+// cut shortens s to limit characters, ending it with "…" when it was longer.
+func cut(s string, limit int) string {
+	if len(s) <= limit {
+		return s // a character is at least a byte
 	}
-	runes := []rune(content)
-	if len(runes) <= maxContent {
-		return content
+	runes := []rune(s)
+	if len(runes) <= limit {
+		return s
 	}
-	return string(runes[:maxContent-1]) + "…"
+	return string(runes[:limit-1]) + "…"
 }
