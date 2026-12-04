@@ -87,6 +87,8 @@ var snowflakeRE = regexp.MustCompile(`^[0-9]{1,20}$`)
 
 // Bot holds the settings of one application the dashboard runs as.
 type Bot struct {
+	execute   func(context.Context, shared.Command) shared.CommandResult
+	gateNonce string
 	app       *app
 	token     string
 	publicKey ed25519.PublicKey

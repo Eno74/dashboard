@@ -1,0 +1,161 @@
+package discord
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"dashboard/internal/shared"
+)
+
+var contestButton = regexp.MustCompile(`^(act|note):([a-z0-9-]{1,65}):([0-9a-f]{16}):([0-9])$`)
+var contestKey = regexp.MustCompile(`^[a-z0-9-]{1,128}$`)
+
+func contestAlias(id string) string {
+	if len(id) <= 65 {
+		return id
+	}
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:])
+}
+
+func nonce() string { var b [8]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
+func pressUUID(seed string) string {
+	hash := sha256.Sum256([]byte(seed))
+	hash[6] = hash[6]&15 | 64
+	hash[8] = hash[8]&63 | 128
+	return fmt.Sprintf("%x-%x-%x-%x-%x", hash[:4], hash[4:6], hash[6:8], hash[8:10], hash[10:16])
+}
+
+func (b *Bot) EnableCommands(run func(context.Context, shared.Command) shared.CommandResult) {
+	b.execute = run
+	b.gateNonce = nonce()
+}
+
+func (b *Bot) ThreadAlert(ctx context.Context, id, content string, controls []shared.ContestControl, create bool) error {
+	if !contestKey.MatchString(id) {
+		return errors.New("invalid contest id")
+	}
+	var thread string
+	err := b.panel.db.QueryRowContext(ctx, "SELECT thread_id FROM contest_threads WHERE contest_id=?", id).Scan(&thread)
+	if errors.Is(err, sql.ErrNoRows) {
+		if !create {
+			return nil
+		}
+		var msg struct{ ID string }
+		body, _ := json.Marshal(map[string]any{"content": cut(content, 1900), "allowed_mentions": noMentions})
+		if err = b.call(ctx, "POST", "/channels/"+b.channelID+"/messages", body, &msg); err != nil {
+			return err
+		}
+		if !snowflakeRE.MatchString(msg.ID) {
+			return errors.New("invalid alert message id")
+		}
+		body, _ = json.Marshal(map[string]any{"name": cut(id, 100), "auto_archive_duration": 1440})
+		if err = b.call(ctx, "POST", "/channels/"+b.channelID+"/messages/"+msg.ID+"/threads", body, &msg); err != nil {
+			return err
+		}
+		thread = msg.ID
+	} else if err != nil {
+		return err
+	}
+	if !snowflakeRE.MatchString(thread) {
+		return errors.New("invalid thread id")
+	}
+	n := nonce()
+	saved, _ := json.Marshal(controls)
+	if _, err = b.panel.db.ExecContext(ctx, "INSERT INTO contest_threads(contest_id,thread_id,nonce,controls) VALUES(?,?,?,?) ON CONFLICT(contest_id) DO UPDATE SET nonce=excluded.nonce,controls=excluded.controls", id, thread, n, string(saved)); err != nil {
+		return err
+	}
+	var rows []component
+	for i, a := range controls {
+		if i%5 == 0 {
+			rows = append(rows, component{Type: componentRow})
+		}
+		row := &rows[len(rows)-1]
+		row.Components = append(row.Components, component{Type: componentButton, Style: buttonSecondary, Label: a.Label, CustomID: fmt.Sprintf("act:%s:%s:%d", contestAlias(id), n, i)})
+	}
+	body, _ := json.Marshal(map[string]any{"content": cut(content, 1900), "components": rows, "allowed_mentions": noMentions})
+	return b.call(ctx, "POST", "/channels/"+thread+"/messages", body, nil)
+}
+
+func (b *Bot) commandPress(w http.ResponseWriter, in *interaction) {
+	if in.userID() != b.ownerID {
+		reply(w, buttonRefusal, true)
+		return
+	}
+	m := contestButton.FindStringSubmatch(in.Data.CustomID)
+	if m == nil || !snowflakeRE.MatchString(in.ChannelID) || (m[1] == "note") != (in.Type == 5) {
+		http.Error(w, "invalid control", 400)
+		return
+	}
+	id := m[2]
+	var control shared.ContestControl
+	if id == "all" && in.ChannelID == b.channelID && m[3] == b.gateNonce && m[4] == "0" && in.Type == 3 {
+		control = shared.ContestControl{Action: "gate", Label: "게이트 돌리기"}
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		var stored, raw string
+		var actions []shared.ContestControl
+		idx, _ := strconv.Atoi(m[4])
+		err := b.panel.db.QueryRowContext(ctx, "SELECT contest_id,controls FROM contest_threads WHERE thread_id=? AND nonce=?", in.ChannelID, m[3]).Scan(&stored, &raw)
+		if err != nil || !contestKey.MatchString(stored) || contestAlias(stored) != id || json.Unmarshal([]byte(raw), &actions) != nil || idx >= len(actions) {
+			reply(w, "최신 알림의 버튼을 사용해 주세요.", true)
+			return
+		}
+		id, control = stored, actions[idx]
+	}
+	needsText := control.Action == "answer" || control.Action == "approve_plan" || control.Action == "approve_submit" || control.Action == "skip"
+	if needsText && in.Type == 3 {
+		input := map[string]any{"type": 4, "custom_id": "text", "style": 2, "label": "소유자 메시지", "required": true, "max_length": 4000}
+		shared.WriteJSON(w, 200, map[string]any{"type": 9, "data": map[string]any{"custom_id": "note:" + strings.TrimPrefix(in.Data.CustomID, "act:"), "title": control.Label, "components": []any{map[string]any{"type": 1, "components": []any{input}}}}})
+		return
+	}
+	c := shared.Command{ID: id, Action: control.Action, Concept: control.Concept, Expected: control.Expected, By: "discord:" + in.userID()}
+	if in.Type == 5 {
+		rows := in.Data.Components
+		if !needsText || len(rows) != 1 || len(rows[0].Components) != 1 || rows[0].Components[0].CustomID != "text" {
+			http.Error(w, "invalid modal", 400)
+			return
+		}
+		c.Text = rows[0].Components[0].Value
+	}
+	c.RequestID = pressUUID(in.ID + ":" + in.Data.CustomID)
+	shared.WriteJSON(w, 200, map[string]int{"type": 6})
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+	go func() {
+		result := b.execute(context.Background(), c)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		text := c.Text
+		if text != "" {
+			text += "\n"
+		}
+		text += result.Message + " (" + result.Code + ")"
+		// Escape markup and suppress mentions, including in owner-supplied text.
+		escape := strings.NewReplacer("\\", "\\\\", "*", "\\*", "_", "\\_", "~", "\\~", "`", "\\`", "|", "\\|", ">", "\\>", "[", "\\[", "<", "\\<", "#", "\\#", "@", "@\u200b")
+		runes := []rune(escape.Replace(text))
+		for len(runes) > 0 {
+			n := min(len(runes), 950)
+			body, _ := json.Marshal(map[string]any{"content": string(runes[:n]), "allowed_mentions": noMentions, "flags": 4})
+			if err := b.call(ctx, "POST", "/channels/"+in.ChannelID+"/messages", body, nil); err != nil {
+				log.Printf("contest command reply: %v", err)
+				return
+			}
+			runes = runes[n:]
+		}
+	}()
+}

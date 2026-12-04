@@ -197,7 +197,15 @@ export interface HarnessScore {
  * One contest of the contest harness export. Every text is an agent's, written after reading pages strangers wrote: it is
  * shown as text only, and `url` is linked only when it is http(s).
  */
+export interface ContestControl {
+  action: string;
+  label: string;
+  concept?: number;
+  expected_request?: string;
+}
+
 export interface HarnessEntry {
+  controls?: ContestControl[];
   /** `[a-z0-9-]+`. */
   id: string;
   title: string;
@@ -238,6 +246,7 @@ export interface HarnessSnapshot {
 
 /** GET /api/contest-harness: the latest valid export the server pulled and how the latest pull went. */
 export interface HarnessStatus {
+  canCommand?: boolean;
   /** The server has the DASHBOARD_CONTEST_EXPORT_* settings. */
   enabled: boolean;
   /** Unix ms of the pull that gave `snapshot`. */

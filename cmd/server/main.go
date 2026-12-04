@@ -175,6 +175,10 @@ func (s *server) startDiscord(redirectURL string) {
 		page := dashboardPage(redirectURL, "/hackathons/progress")
 		panel := s.contestBot.KeepPanel(s.db, page,
 			func(view string, e *discord.Embed) { s.hackathons.HarnessPanel(view, e) }, s.hackathons.PullHarnessSoon)
+		if s.hackathons.CommandsEnabled() {
+			s.contestBot.EnableCommands(s.hackathons.ExecuteCommand)
+			s.hackathons.SendThreadAlerts(s.contestBot.ThreadAlert)
+		}
 		s.hackathons.SendHarnessAlerts(page, s.contestBot.Post, panel.Update)
 		go registerCommands("discord contest commands", s.contestBot)
 	}

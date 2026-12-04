@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -276,6 +277,9 @@ func (p *Panel) buttons(view string) []component {
 		views[i] = component{Type: componentButton, Style: style, Label: v.label, CustomID: panelPrefix + v.id}
 	}
 	tools := []component{{Type: componentButton, Style: buttonSecondary, Label: refreshLabel, CustomID: refreshID}}
+	if p.bot.execute != nil {
+		tools = append(tools, component{Type: componentButton, Style: buttonSecondary, Label: "게이트 돌리기", CustomID: "act:all:" + p.bot.gateNonce + ":0"})
+	}
 	if p.link != "" {
 		tools = append(tools, component{Type: componentButton, Style: buttonLink, Label: linkLabel, URL: p.link})
 	}
@@ -305,7 +309,9 @@ func (p *Panel) press(view, messageID string) ([]byte, error) {
 		return body, err
 	}
 	if view != p.view {
-		if _, err := p.db.Exec(`UPDATE discord_panels SET view = ? WHERE bot = ?`, view, p.bot.app.key); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if _, err := p.db.ExecContext(ctx, `UPDATE discord_panels SET view = ? WHERE bot = ?`, view, p.bot.app.key); err != nil {
 			log.Printf("%s panel: %v", p.bot.app.name, err)
 		}
 	}

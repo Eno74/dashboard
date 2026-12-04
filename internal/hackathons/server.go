@@ -10,11 +10,15 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"net/http"
+	"os"
+	"strings"
 )
 
 // Server holds the database the contest list, marks and briefs use, the runner token's hash and
 // the harness pull.
 type Server struct {
+	commands  *commandChannel
+	owner     string
 	db        *sql.DB
 	runnerKey *[sha256.Size]byte // nil: runner API off (DASHBOARD_RUNNER_TOKEN unset or short)
 	harness   *harnessPuller     // nil: harness pull off (DASHBOARD_CONTEST_EXPORT_* unset or malformed)
@@ -22,7 +26,7 @@ type Server struct {
 
 // New reads DASHBOARD_RUNNER_TOKEN and the DASHBOARD_CONTEST_EXPORT_* settings once.
 func New(db *sql.DB) *Server {
-	return &Server{db: db, runnerKey: loadRunnerKey(), harness: loadHarness()}
+	return &Server{db: db, commands: loadCommand(), owner: strings.TrimSpace(os.Getenv("DASHBOARD_STATUS_EMAIL")), runnerKey: loadRunnerKey(), harness: loadHarness()}
 }
 
 // Register adds the contest routes to mux behind authed, the caller's session check. The runner
@@ -35,6 +39,7 @@ func (s *Server) Register(mux *http.ServeMux, authed func(func(http.ResponseWrit
 	mux.HandleFunc("GET /api/contest-briefs/brief", authed(s.getContestBrief))
 	mux.HandleFunc("POST /api/contest-briefs/requests", authed(s.requestContestBrief))
 	mux.HandleFunc("GET /api/contest-runner", authed(s.getRunnerStatus))
+	mux.HandleFunc("POST /api/contest-harness/commands", authed(s.postCommand))
 	mux.HandleFunc("GET /api/contest-harness", authed(s.getHarness))
 	mux.HandleFunc("GET /api/runner/contests", s.runnerAuthed(s.listRunnerContests))
 	mux.HandleFunc("PUT /api/runner/briefs", s.runnerAuthed(s.putRunnerBrief))

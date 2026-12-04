@@ -47,6 +47,8 @@ var harnessHostRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$`)
 
 // harnessPuller is the ssh setting and the alert state of the export pull.
 type harnessPuller struct {
+	pendingThreads        map[string]pendingThread
+	thread                threadAlert
 	host, key, knownHosts string
 	command               string        // harnessSSH; tests point it at a fake
 	timeout               time.Duration // harnessTimeout
@@ -61,9 +63,10 @@ type harnessPuller struct {
 
 	// wake asks the pull loop for a pull now (PullHarnessSoon); last is when the latest pull
 	// started or was asked for.
-	wake chan struct{}
-	mu   sync.Mutex
-	last time.Time
+	wake         chan struct{}
+	mu           sync.Mutex
+	last         time.Time
+	commandTimer *time.Timer
 }
 
 // loadHarness reads the DASHBOARD_CONTEST_EXPORT_* settings once. All unset: the pull is off and
@@ -96,9 +99,13 @@ func loadHarness() *harnessPuller {
 // args are the ssh arguments: no config file, only the given key and pinned host key, no
 // prompts, agent, forwarding or remote command (the VM's forced command prints the export).
 func (h *harnessPuller) args() []string {
+	return h.sshArgs(h.key, harnessUser)
+}
+
+func (h *harnessPuller) sshArgs(key, user string) []string {
 	return []string{
 		"-F", "none",
-		"-i", h.key,
+		"-i", key,
 		"-o", "BatchMode=yes",
 		"-o", "StrictHostKeyChecking=yes",
 		"-o", "UserKnownHostsFile=" + h.knownHosts,
@@ -114,7 +121,7 @@ func (h *harnessPuller) args() []string {
 		"-o", "PermitLocalCommand=no",
 		"-o", "LogLevel=ERROR",
 		"-T",
-		"--", harnessUser + "@" + h.host,
+		"--", user + "@" + h.host,
 	}
 }
 
@@ -253,7 +260,11 @@ func (s *Server) pullHarness(ctx context.Context) {
 		if told {
 			lines = append(lines, harnessRecoveredLine)
 		}
-		lines = append(lines, harnessEvents(prev, snap, now)...)
+		if h.thread != nil {
+			h.threadEvents(ctx, prev, snap)
+		} else {
+			lines = append(lines, harnessEvents(prev, snap, now)...)
+		}
 	}
 	if h.send != nil {
 		h.notify(ctx, lines)
@@ -331,6 +342,7 @@ func (s *Server) storeHarnessSnapshot(ctx context.Context, snap *HarnessSnapshot
 // HarnessView is GET /api/contest-harness: whether the pull is on, the latest valid snapshot with
 // when each contest entered its state, and how the latest pull went.
 type HarnessView struct {
+	CanCommand   bool                 `json:"canCommand,omitempty"`
 	Enabled      bool                 `json:"enabled"`
 	PulledAt     *int64               `json:"pulledAt"`
 	AttemptedAt  *int64               `json:"attemptedAt"`
@@ -350,7 +362,8 @@ type HarnessSnapshotView struct {
 // HarnessEntryView is an entry with the Unix ms the dashboard first saw it in its state.
 type HarnessEntryView struct {
 	HarnessEntry
-	Since *int64 `json:"since"`
+	Controls []shared.ContestControl `json:"controls,omitempty"`
+	Since    *int64                  `json:"since"`
 }
 
 // readHarness reads the stored pull state; Snapshot stays nil before the first valid export.
@@ -400,11 +413,42 @@ func (s *Server) readHarness(ctx context.Context) (HarnessView, error) {
 }
 
 // getHarness answers every signed-in account, as the runner status does.
-func (s *Server) getHarness(w http.ResponseWriter, r *http.Request, _ int64) {
+func (s *Server) getHarness(w http.ResponseWriter, r *http.Request, uid int64) {
 	view, err := s.readHarness(r.Context())
 	if err != nil {
 		shared.InternalError(w, "read contest harness", err)
 		return
 	}
+	view.CanCommand = s.commandOwner(r.Context(), uid) != ""
+	if view.Snapshot != nil {
+		attention := groupedAttention(&HarnessSnapshot{Attention: view.Snapshot.Attention})
+		for i := range view.Snapshot.Entries {
+			e := &view.Snapshot.Entries[i]
+			if view.CanCommand {
+				e.Controls = controls(e.HarnessEntry, attention[e.ID])
+			}
+			e.RequestToken = ""
+		}
+	}
 	shared.WriteJSON(w, http.StatusOK, view)
+}
+
+// refreshAfterCommand coalesces successful commands during the pull cooldown.
+func (s *Server) refreshAfterCommand() {
+	h := s.harness
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.commandTimer != nil {
+		return
+	}
+	delay := harnessPullSoonAfter - h.now().Sub(h.last)
+	if delay <= 0 {
+		h.last = h.now()
+		select {
+		case h.wake <- struct{}{}:
+		default:
+		}
+		return
+	}
+	h.commandTimer = time.AfterFunc(delay, func() { h.mu.Lock(); h.commandTimer = nil; h.mu.Unlock(); s.refreshAfterCommand() })
 }

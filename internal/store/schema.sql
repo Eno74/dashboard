@@ -243,3 +243,17 @@ CREATE TABLE IF NOT EXISTS server_unit_changes (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS server_unit_changes_unit ON server_unit_changes (unit, id);
+
+CREATE TABLE IF NOT EXISTS harness_commands (
+    request_id TEXT PRIMARY KEY,
+    contest_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    payload BLOB NOT NULL,
+    result TEXT
+);
+CREATE TABLE IF NOT EXISTS contest_threads (
+    contest_id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL UNIQUE,
+    nonce TEXT NOT NULL,
+    controls TEXT NOT NULL
+);

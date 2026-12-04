@@ -72,19 +72,21 @@ type HarnessSnapshot struct {
 // HarnessEntry is one contest of the harness. URL is "" or an http(s) link; Deadline and
 // UpdatedAt are the harness's own date text.
 type HarnessEntry struct {
-	ID          string        `json:"id"`
-	Title       string        `json:"title"`
-	Organizer   string        `json:"organizer"`
-	URL         string        `json:"url"`
-	Deadline    *string       `json:"deadline"`
-	State       string        `json:"state"`
-	Type        *string       `json:"type"`
-	Level       *int          `json:"level"`
-	Priority    *float64      `json:"priority"`
-	Questions   []string      `json:"questions"`
-	Reasons     []string      `json:"reasons"`
-	LatestScore *HarnessScore `json:"latestScore"`
-	UpdatedAt   *string       `json:"updatedAt"`
+	RequestToken     string        `json:"requestToken,omitempty"`
+	ApprovalEligible bool          `json:"approvalEligible,omitempty"`
+	ID               string        `json:"id"`
+	Title            string        `json:"title"`
+	Organizer        string        `json:"organizer"`
+	URL              string        `json:"url"`
+	Deadline         *string       `json:"deadline"`
+	State            string        `json:"state"`
+	Type             *string       `json:"type"`
+	Level            *int          `json:"level"`
+	Priority         *float64      `json:"priority"`
+	Questions        []string      `json:"questions"`
+	Reasons          []string      `json:"reasons"`
+	LatestScore      *HarnessScore `json:"latestScore"`
+	UpdatedAt        *string       `json:"updatedAt"`
 }
 
 // HarnessScore is the latest judge score of a contest.
@@ -207,19 +209,21 @@ func parseHarnessExport(out []byte) (*HarnessSnapshot, *harnessFailure) {
 
 func parseHarnessEntry(raw json.RawMessage) (HarnessEntry, string) {
 	var in struct {
-		ID          *string         `json:"id"`
-		Title       *string         `json:"title"`
-		Organizer   *string         `json:"organizer"`
-		URL         *string         `json:"url"`
-		Deadline    json.RawMessage `json:"deadline"`
-		State       *string         `json:"state"`
-		Type        json.RawMessage `json:"type"`
-		Level       json.RawMessage `json:"level"`
-		Priority    json.RawMessage `json:"priority"`
-		Questions   *[]string       `json:"questions"`
-		Reasons     *[]string       `json:"reasons"`
-		LatestScore json.RawMessage `json:"latest_score"`
-		UpdatedAt   json.RawMessage `json:"updated_at"`
+		RequestToken     *string         `json:"request_token"`
+		ApprovalEligible *bool           `json:"approval_eligible"`
+		ID               *string         `json:"id"`
+		Title            *string         `json:"title"`
+		Organizer        *string         `json:"organizer"`
+		URL              *string         `json:"url"`
+		Deadline         json.RawMessage `json:"deadline"`
+		State            *string         `json:"state"`
+		Type             json.RawMessage `json:"type"`
+		Level            json.RawMessage `json:"level"`
+		Priority         json.RawMessage `json:"priority"`
+		Questions        *[]string       `json:"questions"`
+		Reasons          *[]string       `json:"reasons"`
+		LatestScore      json.RawMessage `json:"latest_score"`
+		UpdatedAt        json.RawMessage `json:"updated_at"`
 	}
 	if strictJSON(raw, &in) != nil {
 		return HarnessEntry{}, "shape"
@@ -243,6 +247,18 @@ func parseHarnessEntry(raw json.RawMessage) (HarnessEntry, string) {
 		}
 	}
 	e.ID, e.Title, e.Organizer, e.URL, e.State = *in.ID, *in.Title, *in.Organizer, *in.URL, *in.State
+	if in.RequestToken != nil {
+		if e.State != "awaiting_approval" || !harnessText(*in.RequestToken, 1, 1024, false) {
+			return HarnessEntry{}, "request_token"
+		}
+		e.RequestToken = *in.RequestToken
+	}
+	if in.ApprovalEligible != nil {
+		if e.State != "awaiting_approval" || (*in.ApprovalEligible && e.RequestToken == "") {
+			return HarnessEntry{}, "approval_eligible"
+		}
+		e.ApprovalEligible = *in.ApprovalEligible
+	}
 	e.Questions, e.Reasons = *in.Questions, *in.Reasons
 
 	var deadline, kind, updated string
