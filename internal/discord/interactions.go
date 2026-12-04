@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"dashboard/internal/ratelimit"
 	"dashboard/internal/shared"
 )
 
@@ -23,29 +25,38 @@ const (
 	// maxInteractionBody bounds what an unauthenticated caller can make the server read.
 	maxInteractionBody = 64 << 10
 	// signatureWindow is how far X-Signature-Timestamp may be from the server clock: a captured
-	// request stops replaying after it.
+	// request stops replaying after it, and until then its interaction id is remembered.
 	signatureWindow = 5 * time.Minute
 
-	interactionPing    = 1
-	interactionCommand = 2
-	responsePong       = 1
-	responseMessage    = 4 // CHANNEL_MESSAGE_WITH_SOURCE
-	flagEphemeral      = 64
+	interactionPing      = 1
+	interactionCommand   = 2
+	interactionComponent = 3 // a button press
+	responsePong         = 1
+	responseMessage      = 4 // CHANNEL_MESSAGE_WITH_SOURCE
+	responseUpdate       = 7 // UPDATE_MESSAGE: redraws the message the button is on
+	flagEphemeral        = 64
 
-	refusal = "이 명령은 서버 소유자만 쓸 수 있습니다."
-	unknown = "모르는 명령입니다."
+	refusal       = "이 명령은 서버 소유자만 쓸 수 있습니다."
+	buttonRefusal = "권한 없음: 서버 소유자만 누를 수 있습니다."
+	unknown       = "모르는 명령입니다."
 )
 
 // interaction is the part of Discord's interaction payload the bot reads.
 type interaction struct {
-	Type int `json:"type"`
+	ID   string `json:"id"`
+	Type int    `json:"type"`
 	Data struct {
-		Name    string `json:"name"`
-		Options []struct {
+		Name     string `json:"name"`      // command
+		CustomID string `json:"custom_id"` // button
+		Options  []struct {
 			Name  string          `json:"name"`
 			Value json.RawMessage `json:"value"`
 		} `json:"options"`
 	} `json:"data"`
+	// Message is the message a pressed button is on.
+	Message *struct {
+		ID string `json:"id"`
+	} `json:"message"`
 	// Member is set in a guild, User in a direct message.
 	Member *struct {
 		User discordUser `json:"user"`
@@ -87,9 +98,10 @@ type Answers struct {
 
 // Register adds the application's Interactions Endpoint URL: POST /api/discord/interactions for
 // the status bot, POST /api/discord/contest/interactions for the contest bot. It has no session:
-// every request must carry Discord's signature made with this application's key.
-func (b *Bot) Register(mux *http.ServeMux, answers Answers) {
-	mux.HandleFunc("POST "+b.app.path, b.interactions(answers))
+// every request must carry Discord's signature made with this application's key, and limit counts
+// requests per client before anything is read.
+func (b *Bot) Register(mux *http.ServeMux, limit *ratelimit.Limiter, answers Answers) {
+	mux.HandleFunc("POST "+b.app.path, limit.Wrap(b.interactions(answers)))
 }
 
 // owns reports whether name is one of the application's commands.
@@ -102,10 +114,11 @@ func (b *Bot) owns(name string) bool {
 	return false
 }
 
-// interactions answers 401 to a request without a valid signature, a PONG to Discord's PING and
-// the application's commands to the owner (DISCORD_OWNER_USER_ID). Everyone else gets a refusal
-// only they see. Every answer is ephemeral: the answers name the server's services and the
-// owner's contests.
+// interactions answers 401 to a request without a valid signature or one already answered, a
+// PONG to Discord's PING, the application's commands and its panel's buttons. Only the owner
+// (DISCORD_OWNER_USER_ID) gets answers; everyone else gets a refusal only they see. The status
+// bot's answers are only the owner's to see too (they name the server's services); the contest
+// bot answers in the channel and redraws its panel in place.
 func (b *Bot) interactions(answers Answers) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxInteractionBody))
@@ -113,7 +126,8 @@ func (b *Bot) interactions(answers Answers) http.HandlerFunc {
 			http.Error(w, "unreadable interaction", http.StatusBadRequest)
 			return
 		}
-		if !b.verify(r.Header.Get("X-Signature-Ed25519"), r.Header.Get("X-Signature-Timestamp"), body) {
+		signedAt, ok := b.verify(r.Header.Get("X-Signature-Ed25519"), r.Header.Get("X-Signature-Timestamp"), body)
+		if !ok {
 			http.Error(w, "invalid request signature", http.StatusUnauthorized)
 			return
 		}
@@ -122,47 +136,109 @@ func (b *Bot) interactions(answers Answers) http.HandlerFunc {
 			http.Error(w, "malformed interaction", http.StatusBadRequest)
 			return
 		}
-		switch in.Type {
-		case interactionPing:
+		switch {
+		case in.Type == interactionPing:
 			shared.WriteJSON(w, http.StatusOK, map[string]int{"type": responsePong})
-		case interactionCommand:
-			switch name := in.Data.Name; {
-			case in.userID() != b.ownerID:
-				reply(w, refusal)
-			case !b.owns(name):
-				reply(w, unknown)
-			case name == statusCommand:
-				reply(w, answers.Status())
-			case name == contestCommand:
-				reply(w, answers.Contest(in.option(contestIDOption)))
-			}
-		default:
+			return
+		case in.Type != interactionCommand && (in.Type != interactionComponent || b.panel == nil):
 			http.Error(w, "unsupported interaction", http.StatusBadRequest)
+			return
+		case !snowflakeRE.MatchString(in.ID):
+			http.Error(w, "malformed interaction", http.StatusBadRequest)
+			return
+		case !b.seen.first(in.ID, signedAt.Add(signatureWindow), b.now()):
+			http.Error(w, "interaction already answered", http.StatusUnauthorized)
+			return
+		}
+		if in.Type == interactionCommand {
+			b.command(w, &in, answers)
+		} else {
+			b.button(w, &in)
 		}
 	}
 }
 
-// verify checks Discord's Ed25519 signature over timestamp + body with the application's public key.
-func (b *Bot) verify(signature, timestamp string, body []byte) bool {
+func (b *Bot) command(w http.ResponseWriter, in *interaction, answers Answers) {
+	private := !b.app.publicAnswers
+	switch name := in.Data.Name; {
+	case in.userID() != b.ownerID:
+		reply(w, refusal, true)
+	case !b.owns(name):
+		reply(w, unknown, true)
+	case name == statusCommand:
+		reply(w, answers.Status(), private)
+	case name == contestCommand:
+		reply(w, answers.Contest(in.option(contestIDOption)), private)
+	}
+}
+
+// button answers a press on one of the panel's buttons by redrawing the message it is on.
+func (b *Bot) button(w http.ResponseWriter, in *interaction) {
+	view, ok := b.app.panelAction(in.Data.CustomID)
+	switch {
+	case !ok || in.Message == nil:
+		http.Error(w, "unknown button", http.StatusBadRequest)
+	case in.userID() != b.ownerID:
+		reply(w, buttonRefusal, true)
+	default:
+		body, err := b.panel.press(view, in.Message.ID)
+		if err != nil {
+			shared.InternalError(w, "discord panel", err)
+			return
+		}
+		shared.WriteJSON(w, http.StatusOK, map[string]any{"type": responseUpdate, "data": json.RawMessage(body)})
+	}
+}
+
+// verify checks Discord's Ed25519 signature over timestamp + body with the application's public
+// key, and returns the signing time.
+func (b *Bot) verify(signature, timestamp string, body []byte) (time.Time, bool) {
 	sig, err := hex.DecodeString(signature)
 	if err != nil || len(sig) != ed25519.SignatureSize {
-		return false
+		return time.Time{}, false
 	}
 	sec, err := strconv.ParseInt(timestamp, 10, 64)
 	if err != nil {
-		return false
+		return time.Time{}, false
 	}
-	if d := b.now().Sub(time.Unix(sec, 0)); d > signatureWindow || d < -signatureWindow {
-		return false
+	at := time.Unix(sec, 0)
+	if d := b.now().Sub(at); d > signatureWindow || d < -signatureWindow {
+		return time.Time{}, false
 	}
 	msg := make([]byte, 0, len(timestamp)+len(body))
 	msg = append(append(msg, timestamp...), body...)
-	return ed25519.Verify(b.publicKey, msg, sig)
+	return at, ed25519.Verify(b.publicKey, msg, sig)
 }
 
-func reply(w http.ResponseWriter, content string) {
-	shared.WriteJSON(w, http.StatusOK, map[string]any{
-		"type": responseMessage,
-		"data": map[string]any{"content": clip(content), "flags": flagEphemeral, "allowed_mentions": noMentions},
-	})
+// replay remembers the ids of the interactions answered until their signature stops being
+// accepted, so a captured request is answered once.
+type replay struct {
+	mu    sync.Mutex
+	until map[string]time.Time
+}
+
+// first records id until then and reports whether it is new. Only signed requests reach it, so
+// the map holds no more than Discord sent in the last 10 minutes.
+func (r *replay) first(id string, until, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for seen, end := range r.until {
+		if !now.Before(end) {
+			delete(r.until, seen)
+		}
+	}
+	if _, ok := r.until[id]; ok {
+		return false
+	}
+	r.until[id] = until
+	return true
+}
+
+// reply answers with a message in the channel; an ephemeral one only the user who asked sees.
+func reply(w http.ResponseWriter, content string, ephemeral bool) {
+	data := map[string]any{"content": cut(content, maxContent), "allowed_mentions": noMentions}
+	if ephemeral {
+		data["flags"] = flagEphemeral
+	}
+	shared.WriteJSON(w, http.StatusOK, map[string]any{"type": responseMessage, "data": data})
 }

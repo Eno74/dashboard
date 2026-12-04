@@ -189,6 +189,17 @@ CREATE TABLE IF NOT EXISTS harness_states (
   since      INTEGER NOT NULL
 ) STRICT;
 
+-- The panel message a Discord bot keeps in its channel (internal/discord/panel.go): one row per bot
+-- that has one ('contest'). channel_id: the channel it was posted in (a changed channel setting
+-- posts a new panel there); message_id: the message the bot edits; view: the view button the
+-- owner pressed last on it.
+CREATE TABLE IF NOT EXISTS discord_panels (
+  bot        TEXT PRIMARY KEY,
+  channel_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  view       TEXT NOT NULL
+) STRICT;
+
 -- Microsoft Graph (Mail.ReadBasic) grant of an account, for the mail widget.
 -- refresh_token: AES-256-GCM nonce(12) || ciphertext, AAD 'microsoft_tokens:<user_id>'. Replaced whenever Microsoft rotates it.
 CREATE TABLE IF NOT EXISTS microsoft_tokens (

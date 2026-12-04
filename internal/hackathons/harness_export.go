@@ -53,9 +53,10 @@ var (
 	// A date with an optional time and offset, as the harness writes deadlines ("2026-12-20",
 	// "2026-12-20T18:00+09:00", "2026-12-20 24:00").
 	harnessTimeRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9]{2}(?::[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,9})?)?)?)?(?:Z|[+-][0-9]{2}:?[0-9]{2})?$`)
-	// A link Discord can show inside <…>: http(s) and printable ASCII without spaces, quotes,
-	// angle brackets, backslashes, backticks, braces or pipes. Other valid links (non-ASCII paths)
-	// are kept for the page and left out of Discord messages.
+	// A link Discord can show inside <…>: http(s) and then printable ASCII except spaces, double
+	// quotes, angle brackets, backslashes, carets, backticks, braces and pipes (single quotes are
+	// allowed). Other valid links (non-ASCII paths, those characters) are kept for the page and
+	// left out of Discord messages.
 	discordURLRe = regexp.MustCompile("^https?://[!#-;=?-\\[\\]_a-z~]+$")
 )
 

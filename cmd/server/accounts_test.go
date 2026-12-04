@@ -1,14 +1,18 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -357,6 +361,62 @@ func TestDiscordBots(t *testing.T) {
 	case put := <-puts:
 		t.Fatalf("unexpected registration %s", put)
 	default:
+	}
+}
+
+// The contest bot's panel is drawn by the contests package: the owner's signed button press
+// redraws it in place with the harness view (the pull is off here) and the dashboard link.
+func TestContestPanelWiring(t *testing.T) {
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			fmt.Fprint(w, `{"id":"700"}`)
+		}
+	}))
+	t.Cleanup(api.Close)
+	for name, v := range map[string]string{"DISCORD_API_BASE_URL": api.URL, "DISCORD_GUILD_ID": "3", "DISCORD_OWNER_USER_ID": "4",
+		"DISCORD_CONTEST_BOT_TOKEN": "test-contest-token", "DISCORD_CONTEST_APP_PUBLIC_KEY": hex.EncodeToString(pub),
+		"DISCORD_CONTEST_APP_ID": "5", "DISCORD_CONTEST_CHANNEL_ID": "6",
+		"DISCORD_BOT_TOKEN": "", "DISCORD_APP_PUBLIC_KEY": "", "DISCORD_APP_ID": "", "DISCORD_CHANNEL_ID": ""} {
+		t.Setenv(name, v)
+	}
+	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	s.startDiscord("https://dash.example.com/api/auth/callback")
+
+	body := `{"id":"800","type":3,"data":{"custom_id":"panel:attention","component_type":2},"message":{"id":"700"},"member":{"user":{"id":"4"}}}`
+	stamp := strconv.FormatInt(time.Now().Unix(), 10)
+	req := httptest.NewRequest(http.MethodPost, "/api/discord/contest/interactions", strings.NewReader(body))
+	req.Header.Set("X-Signature-Ed25519", hex.EncodeToString(ed25519.Sign(key, []byte(stamp+body))))
+	req.Header.Set("X-Signature-Timestamp", stamp)
+	rec := httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, req)
+	var got struct {
+		Type int `json:"type"`
+		Data struct {
+			Embeds []struct {
+				URL         string `json:"url"`
+				Description string `json:"description"`
+			} `json:"embeds"`
+			Components []struct {
+				Components []struct {
+					CustomID string `json:"custom_id"`
+					Style    int    `json:"style"`
+					URL      string `json:"url"`
+				} `json:"components"`
+			} `json:"components"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Type != 7 || len(got.Data.Embeds) != 1 || len(got.Data.Components) != 2 {
+		t.Fatalf("press = %d %s", rec.Code, rec.Body)
+	}
+	page := "https://dash.example.com/#/hackathons/progress"
+	views, tools := got.Data.Components[0].Components, got.Data.Components[1].Components
+	if got.Data.Embeds[0].Description != "공모전 하네스 연동이 꺼져 있습니다." || got.Data.Embeds[0].URL != page ||
+		views[1].CustomID != "panel:attention" || views[1].Style != 1 || tools[len(tools)-1].URL != page {
+		t.Fatalf("panel = %s", rec.Body)
 	}
 }
 

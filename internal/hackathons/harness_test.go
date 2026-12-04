@@ -23,12 +23,13 @@ const testHarnessPage = "https://dash.test/#/hackathons/progress"
 // fakeHarness stands in for ssh: a script that prints out.json and exits with the code in exit.
 // Nothing here reaches a real host.
 type fakeHarness struct {
-	t     *testing.T
-	s     *Server
-	dir   string
-	clock time.Time
-	sent  []string
-	fail  error // what the fake Discord answers; nil sends
+	t      *testing.T
+	s      *Server
+	dir    string
+	clock  time.Time
+	sent   []string
+	fail   error // what the fake Discord answers; nil sends
+	panels int   // panel updates asked for
 }
 
 func newFakeHarness(t *testing.T, alerts bool) (*fakeHarness, http.Handler) {
@@ -41,7 +42,7 @@ func newFakeHarness(t *testing.T, alerts bool) (*fakeHarness, http.Handler) {
 		t.Fatal(err)
 	}
 	s.harness = &harnessPuller{host: "vm.test", key: "/k", knownHosts: "/kh", command: script, timeout: 10 * time.Second,
-		now: func() time.Time { return f.clock }}
+		now: func() time.Time { return f.clock }, wake: make(chan struct{}, 1)}
 	if alerts {
 		s.SendHarnessAlerts(testHarnessPage, func(_ context.Context, text string) error {
 			if f.fail != nil {
@@ -49,7 +50,7 @@ func newFakeHarness(t *testing.T, alerts bool) (*fakeHarness, http.Handler) {
 			}
 			f.sent = append(f.sent, text)
 			return nil
-		})
+		}, func(context.Context) { f.panels++ })
 	}
 	return f, h
 }
@@ -254,7 +255,7 @@ func TestHarnessWithoutBot(t *testing.T) {
 	if v := readView(t, h); !v.Enabled || v.Snapshot == nil || v.Snapshot.Entries[1].State != "plan_review" {
 		t.Fatalf("view = %+v", v)
 	}
-	f.s.SendHarnessAlerts(testHarnessPage, func(_ context.Context, text string) error { f.sent = append(f.sent, text); return nil })
+	f.s.SendHarnessAlerts(testHarnessPage, func(_ context.Context, text string) error { f.sent = append(f.sent, text); return nil }, nil)
 	if sent := f.pull(5 * time.Minute); len(sent) != 0 {
 		t.Fatalf("enabling the bot sent %q", sent)
 	}
@@ -352,8 +353,8 @@ func TestLoadHarness(t *testing.T) {
 		}
 	}
 	h := set("vm.test", "/home/dashboard/.ssh/contest-export", "/home/dashboard/.ssh/contest-export.known_hosts")
-	if h == nil {
-		t.Fatal("off with every setting")
+	if h == nil || h.command != "/usr/bin/ssh" {
+		t.Fatalf("with every setting = %+v", h)
 	}
 	args := h.args()
 	for _, want := range []string{"BatchMode=yes", "StrictHostKeyChecking=yes", "UserKnownHostsFile=/home/dashboard/.ssh/contest-export.known_hosts"} {

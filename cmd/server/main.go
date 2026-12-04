@@ -36,7 +36,7 @@ type server struct {
 	hackathons   *hackathons.Server   // /api/hackathons, /api/contest-marks, /api/contest-harness and the runner API
 	serverStatus *serverstatus.Server // /api/server-status* (status owner only)
 	statusBot    *discord.Bot         // /api/discord/interactions; nil when the server status bot is off
-	contestBot   *discord.Bot         // /api/discord/contest/interactions; nil when the contest bot is off
+	contestBot   *discord.Bot         // /api/discord/contest/interactions and the harness panel; nil when the contest bot is off
 }
 
 func (s *server) routes() http.Handler {
@@ -48,9 +48,11 @@ func (s *server) routes() http.Handler {
 
 	// Public endpoints are limited per client (see ratelimit.clientIP). Sign-in is one login plus one
 	// callback per attempt; meals are cached, so normal page loads stay far below either limit.
-	// The mail OAuth callbacks share the sign-in limit.
+	// The mail OAuth callbacks share the sign-in limit. Discord's interactions (a command or a
+	// button press of the owner each) share one limit for both bots.
 	authLimit := ratelimit.New(20, time.Minute)
 	mealsLimit := ratelimit.New(60, time.Minute)
+	discordLimit := ratelimit.New(60, time.Minute)
 	s.auth.Register(mux, authLimit)
 	authed := s.auth.Authed
 
@@ -90,12 +92,12 @@ func (s *server) routes() http.Handler {
 	s.hackathons.Register(mux, authed)
 	// this machine's figures and watched services (status owner only)
 	s.serverStatus.Register(mux, authed)
-	// Discord's signed slash command requests (no session; each bot checks its own app's signature)
+	// Discord's signed commands and button presses (no session; each bot checks its own app's signature)
 	if s.statusBot != nil {
-		s.statusBot.Register(mux, discord.Answers{Status: s.serverStatus.Summary})
+		s.statusBot.Register(mux, discordLimit, discord.Answers{Status: s.serverStatus.Summary})
 	}
 	if s.contestBot != nil {
-		s.contestBot.Register(mux, discord.Answers{Contest: s.hackathons.HarnessAnswer})
+		s.contestBot.Register(mux, discordLimit, discord.Answers{Contest: s.hackathons.HarnessAnswer})
 	}
 	mux.HandleFunc("GET /api/meals", mealsLimit.Wrap(listMeals))
 
@@ -160,16 +162,20 @@ func main() {
 }
 
 // startDiscord loads the two Discord bots: the status bot carries the server status alerts and
-// /status, the contest bot the contest harness alerts and /contest. Either can be off on its own;
-// with the contest bot off nothing about contests reaches Discord. Each overwrites its guild
-// commands in the background, and a failure there leaves its alerts working.
+// /status, the contest bot the contest harness alerts, /contest and the harness panel it edits
+// after every pull. Either can be off on its own; with the contest bot off nothing about contests
+// reaches Discord. Each overwrites its guild commands in the background, and a failure there
+// leaves its alerts working.
 func (s *server) startDiscord(redirectURL string) {
 	if s.statusBot = discord.LoadStatus(); s.statusBot != nil {
 		s.serverStatus.SendAlerts(dashboardPage(redirectURL, "/server"), s.statusBot.Post)
 		go registerCommands("discord commands", s.statusBot)
 	}
 	if s.contestBot = discord.LoadContest(); s.contestBot != nil {
-		s.hackathons.SendHarnessAlerts(dashboardPage(redirectURL, "/hackathons/progress"), s.contestBot.Post)
+		page := dashboardPage(redirectURL, "/hackathons/progress")
+		panel := s.contestBot.KeepPanel(s.db, page,
+			func(view string, e *discord.Embed) { s.hackathons.HarnessPanel(view, e) }, s.hackathons.PullHarnessSoon)
+		s.hackathons.SendHarnessAlerts(page, s.contestBot.Post, panel.Update)
 		go registerCommands("discord contest commands", s.contestBot)
 	}
 }
