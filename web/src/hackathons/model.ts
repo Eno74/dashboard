@@ -246,6 +246,7 @@ export interface HarnessSnapshot {
 
 /** GET /api/contest-harness: the latest valid export the server pulled and how the latest pull went. */
 export interface HarnessStatus {
+  newWorkFrozen?: boolean | null;
   canCommand?: boolean;
   /** The server has the DASHBOARD_CONTEST_EXPORT_* settings. */
   enabled: boolean;

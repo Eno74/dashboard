@@ -347,13 +347,14 @@ func (s *Server) storeHarnessSnapshot(ctx context.Context, snap *HarnessSnapshot
 // HarnessView is GET /api/contest-harness: whether the pull is on, the latest valid snapshot with
 // when each contest entered its state, and how the latest pull went.
 type HarnessView struct {
-	CanCommand   bool                 `json:"canCommand,omitempty"`
-	Enabled      bool                 `json:"enabled"`
-	PulledAt     *int64               `json:"pulledAt"`
-	AttemptedAt  *int64               `json:"attemptedAt"`
-	Error        *string              `json:"error"`
-	FailingSince *int64               `json:"failingSince"`
-	Snapshot     *HarnessSnapshotView `json:"snapshot"`
+	NewWorkFrozen *bool                `json:"newWorkFrozen"`
+	CanCommand    bool                 `json:"canCommand,omitempty"`
+	Enabled       bool                 `json:"enabled"`
+	PulledAt      *int64               `json:"pulledAt"`
+	AttemptedAt   *int64               `json:"attemptedAt"`
+	Error         *string              `json:"error"`
+	FailingSince  *int64               `json:"failingSince"`
+	Snapshot      *HarnessSnapshotView `json:"snapshot"`
 }
 
 // HarnessSnapshotView is a stored snapshot whose entries carry Since.
@@ -374,6 +375,11 @@ type HarnessEntryView struct {
 // readHarness reads the stored pull state; Snapshot stays nil before the first valid export.
 func (s *Server) readHarness(ctx context.Context) (HarnessView, error) {
 	view := HarnessView{Enabled: s.harness != nil}
+	if err := s.db.QueryRowContext(ctx, `SELECT action='stop_all' FROM harness_commands
+		WHERE contest_id='all' AND action IN ('stop_all','resume_all') AND json_extract(result,'$.ok')=1
+		ORDER BY finished_at DESC, rowid DESC LIMIT 1`).Scan(&view.NewWorkFrozen); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return view, err
+	}
 	var snapshot sql.NullString
 	err := s.db.QueryRowContext(ctx,
 		`SELECT snapshot, pulled_at, attempted_at, error, failing_since FROM harness_export WHERE id = 1`).
@@ -387,6 +393,9 @@ func (s *Server) readHarness(ctx context.Context) (HarnessView, error) {
 	var snap HarnessSnapshot
 	if err := json.Unmarshal([]byte(snapshot.String), &snap); err != nil {
 		return view, err
+	}
+	if snap.NewWorkFrozen != nil {
+		view.NewWorkFrozen = snap.NewWorkFrozen
 	}
 	since := map[string]int64{}
 	rows, err := s.db.QueryContext(ctx, `SELECT contest_id, since FROM harness_states`)

@@ -105,7 +105,7 @@ function CommandButtons({ id, controls }: { id: string; controls: ContestControl
       key={control.action + (control.concept ?? '')} onClick={() => {
         if (['answer', 'approve_plan', 'approve_submit', 'skip'].includes(control.action)) {
           setSelected(control); setText('');
-        } else void run(control, '');
+        } else if (control.action !== 'resume_all' || window.confirm('새 작업 동결을 해제할까요?')) void run(control, '');
       }}>{control.label}</button>)}
     {selected && <form onSubmit={(e) => { e.preventDefault(); void run(selected, text); }}>
       <label>{selected.label} 메시지<textarea required maxLength={4000} value={text}
@@ -165,7 +165,12 @@ export function HarnessProgressLayout() {
       cards={{
         status: (
           <Card title="공모전 하네스" meta={snap !== null && <span className="hackathons-sub">진행 {entries.length}개</span>}>
-            {status?.canCommand && <CommandButtons id="all" controls={[{ action: 'gate', label: '게이트 돌리기' }]} />}
+            {status && <p>새 작업 동결 · {status.newWorkFrozen == null ? '확인 전' : status.newWorkFrozen ? '동결 중' : '해제'}</p>}
+            {status?.canCommand && <>
+              <CommandButtons id="all" controls={[{ action: 'gate', label: '게이트 돌리기' }]} />
+              <CommandButtons id="all" controls={[{ action: 'stop_all', label: '전부 정지' }]} />
+              <CommandButtons id="all" controls={[{ action: 'resume_all', label: '동결 해제' }]} />
+            </>}
             <PullStatus status={status} error={error} now={now} />
           </Card>
         ),
@@ -189,6 +194,7 @@ export function HarnessProgressLayout() {
                       {next !== null && <><dt>다음</dt><dd>{next}</dd></>}
                       {entry.since !== null && <><dt>상태 시작</dt><dd>{formatTime(entry.since)}</dd></>}
                     </dl>
+                    {status?.canCommand && entry.state === 'running' && <CommandButtons id={entry.id} controls={[{ action: 'stop', label: '중지' }]} />}
                   </article>
                 );
               })}

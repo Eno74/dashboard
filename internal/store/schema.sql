@@ -259,6 +259,7 @@ CREATE TABLE IF NOT EXISTS harness_commands (
     contest_id TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     finished_at INTEGER,
+    action TEXT,
     payload BLOB NOT NULL,
     result TEXT
 );

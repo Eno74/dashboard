@@ -87,7 +87,15 @@ func (s *Server) HarnessPanel(view string, card HarnessCard) {
 		card.SetDescription("공모전 하네스 자료를 읽지 못했습니다.")
 		return
 	}
-	var head []string
+	freeze := "확인 전"
+	if v.NewWorkFrozen != nil {
+		if *v.NewWorkFrozen {
+			freeze = "동결 중"
+		} else {
+			freeze = "해제"
+		}
+	}
+	head := []string{"새 작업 동결 · " + freeze}
 	if v.PulledAt == nil {
 		head = append(head, "아직 공모전 하네스 자료를 받지 못했습니다.")
 	} else {

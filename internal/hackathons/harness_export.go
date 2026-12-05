@@ -64,11 +64,12 @@ var (
 // holds, the contests it lists and what needs the owner. host is the export's unchecked host value
 // (parseHarnessHost); it is not stored with the snapshot.
 type HarnessSnapshot struct {
-	GeneratedAt string             `json:"generatedAt"`
-	Counts      map[string]int     `json:"counts"`
-	Entries     []HarnessEntry     `json:"entries"`
-	Attention   []HarnessAttention `json:"attention"`
-	host        json.RawMessage
+	NewWorkFrozen *bool              `json:"newWorkFrozen,omitempty"`
+	GeneratedAt   string             `json:"generatedAt"`
+	Counts        map[string]int     `json:"counts"`
+	Entries       []HarnessEntry     `json:"entries"`
+	Attention     []HarnessAttention `json:"attention"`
+	host          json.RawMessage
 }
 
 // HarnessEntry is one contest of the harness. URL is "" or an http(s) link; Deadline and
@@ -170,12 +171,13 @@ func parseHarnessExport(out []byte) (snap *HarnessSnapshot, fail *harnessFailure
 		return nil, failure("invalid:error")
 	}
 	var in struct {
-		Version     int                `json:"version"`
-		GeneratedAt *string            `json:"generated_at"`
-		Counts      *map[string]int    `json:"counts"`
-		Entries     *[]json.RawMessage `json:"entries"`
-		Attention   *[]json.RawMessage `json:"attention"`
-		Host        json.RawMessage    `json:"host"`
+		Version       int                `json:"version"`
+		NewWorkFrozen *bool              `json:"new_work_frozen"`
+		GeneratedAt   *string            `json:"generated_at"`
+		Counts        *map[string]int    `json:"counts"`
+		Entries       *[]json.RawMessage `json:"entries"`
+		Attention     *[]json.RawMessage `json:"attention"`
+		Host          json.RawMessage    `json:"host"`
 	}
 	if err := strictJSON(out, &in); err != nil {
 		return nil, failure("invalid:shape")
@@ -200,7 +202,7 @@ func parseHarnessExport(out []byte) (snap *HarnessSnapshot, fail *harnessFailure
 			return nil, failure("invalid:counts")
 		}
 	}
-	snap = &HarnessSnapshot{GeneratedAt: *in.GeneratedAt, Counts: *in.Counts, host: in.Host,
+	snap = &HarnessSnapshot{NewWorkFrozen: in.NewWorkFrozen, GeneratedAt: *in.GeneratedAt, Counts: *in.Counts, host: in.Host,
 		Entries: make([]HarnessEntry, 0, len(*in.Entries)), Attention: make([]HarnessAttention, 0, len(*in.Attention))}
 	seen := make(map[string]bool, len(*in.Entries))
 	for i, raw := range *in.Entries {

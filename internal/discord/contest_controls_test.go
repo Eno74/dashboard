@@ -148,3 +148,41 @@ func TestThreadRecovery(t *testing.T) {
 		})
 	}
 }
+
+func TestGlobalStopControls(t *testing.T) {
+	posted := make(chan struct{}, 2)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { posted <- struct{}{} }))
+	defer api.Close()
+	b, _ := newBot(t, &contestApp, api.URL)
+	commands := make(chan shared.Command, 2)
+	b.EnableCommands(func(_ context.Context, c shared.Command) shared.CommandResult {
+		commands <- c
+		return shared.CommandResult{Code: "ok", Message: "완료"}
+	})
+	press := func(idx int, user string) string {
+		in := interaction{ID: interactionID(), Type: 3, ChannelID: b.channelID}
+		in.User = &discordUser{ID: user}
+		in.Data.CustomID = fmt.Sprintf("act:all:%s:%d", b.gateNonce, idx)
+		w := httptest.NewRecorder()
+		b.commandPress(w, &in)
+		return w.Body.String()
+	}
+	for _, idx := range []int{1, 2, 9} {
+		if !strings.Contains(press(idx, testOther), buttonRefusal) {
+			t.Fatal("nonowner accepted")
+		}
+	}
+	if !strings.Contains(press(2, testOwner), "해제 확인") || len(commands) != 0 {
+		t.Fatal("missing confirmation")
+	}
+	for idx, action := range map[int]string{1: "stop_all", 9: "resume_all"} {
+		if !strings.Contains(press(idx, testOwner), `"type":6`) {
+			t.Fatal("missing deferral")
+		}
+		c := <-commands
+		if c.ID != "all" || c.Action != action || c.By != "discord:"+testOwner || c.RequestID == "" {
+			t.Fatal(c)
+		}
+		<-posted
+	}
+}

@@ -19,6 +19,12 @@ import (
 	"dashboard/internal/shared"
 )
 
+var globalControls = []shared.ContestControl{
+	{Action: "gate", Label: "게이트 돌리기"},
+	{Action: "stop_all", Label: "전부 정지"},
+	{Action: "resume_all", Label: "동결 해제"},
+}
+
 var contestButton = regexp.MustCompile(`^(act|note):([a-z0-9-]{1,65}):([0-9a-f]{16}):([0-9])$`)
 var contestKey = regexp.MustCompile(`^[a-z0-9-]{1,128}$`)
 
@@ -133,8 +139,21 @@ func (b *Bot) commandPress(w http.ResponseWriter, in *interaction) {
 	}
 	id := m[2]
 	var control shared.ContestControl
-	if id == "all" && in.ChannelID == b.channelID && m[3] == b.gateNonce && m[4] == "0" && in.Type == 3 {
-		control = shared.ContestControl{Action: "gate", Label: "게이트 돌리기"}
+	if id == "all" && in.ChannelID == b.channelID && m[3] == b.gateNonce && in.Type == 3 {
+		idx, _ := strconv.Atoi(m[4])
+		if idx == 9 { // Reserved for the private resume confirmation.
+			control = globalControls[2]
+		} else if idx < len(globalControls) {
+			control = globalControls[idx]
+			if control.Action == "resume_all" {
+				confirm := component{Type: componentButton, Style: buttonPrimary, Label: "해제 확인", CustomID: "act:all:" + b.gateNonce + ":9"}
+				shared.WriteJSON(w, 200, map[string]any{"type": 4, "data": map[string]any{"flags": 64, "content": "새 작업 동결을 해제할까요?", "components": []component{{Type: componentRow, Components: []component{confirm}}}}})
+				return
+			}
+		} else {
+			http.Error(w, "invalid control", 400)
+			return
+		}
 	} else {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
