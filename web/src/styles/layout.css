@@ -274,6 +274,9 @@
 .page-tab:hover { background: #ffffff12; color: #e6ecf5; }
 .page-tab[aria-selected='true'] { background: #ffffff1c; border-color: #dbe8ff40; color: #e6ecf5; }
 .page-tabpanel { min-width: 0; }
+.page-tab-dot { display: inline-block; width: 8px; height: 8px; margin-inline-start: 7px; border-radius: 50%; background: #8fe3b0; vertical-align: 1px; }
+.page-tab-dot[data-level='warn'] { background: #f6c177; }
+.page-tab-dot[data-level='problem'] { background: #ff7b7b; }
 @media (max-width: 640px) {
   .page-bar { padding: 8px 10px; }
   .page-tabs { min-width: 0; flex-wrap: nowrap; overflow-x: auto; }

@@ -135,3 +135,17 @@ export function hackathonsTabOf(hash: string): HackathonsTab {
 export function hackathonsHash(tab: HackathonsTab): string {
   return tab === 'apply' ? HACKATHONS_HASH : `${HACKATHONS_HASH}/${tab}`;
 }
+
+export type ServerTab = 'ser8' | 'oracle';
+
+const SERVER_TABS: readonly ServerTab[] = ['ser8', 'oracle'];
+
+/** '#/server/<tab>'; '#/server' and unknown sub-addresses are ser8. */
+export function serverTabOf(hash: string): ServerTab {
+  const tab = hash.slice(SERVER_STATUS_HASH.length + 1);
+  return pageHash(hash) === SERVER_STATUS_HASH && SERVER_TABS.includes(tab as ServerTab) ? tab as ServerTab : 'ser8';
+}
+
+export function serverHash(tab: ServerTab): string {
+  return `${SERVER_STATUS_HASH}/${tab}`;
+}

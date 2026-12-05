@@ -191,6 +191,13 @@ CREATE TABLE IF NOT EXISTS harness_host (
   received_at INTEGER NOT NULL
 ) STRICT;
 
+-- Each VM reading of the last 7 days for the server status page's 24-hour charts
+-- (internal/hackathons/harness_host.go): the same JSON as harness_host.reading. Pruned on insert.
+CREATE TABLE IF NOT EXISTS harness_host_samples (
+  at      INTEGER PRIMARY KEY,
+  reading TEXT    NOT NULL
+) STRICT;
+
 -- Each contest of the latest harness snapshot and since when the dashboard has seen it in its
 -- state (the first pull's time for a contest already there). Rows leave with their contest.
 CREATE TABLE IF NOT EXISTS harness_states (

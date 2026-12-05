@@ -1,96 +1,73 @@
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useEffect } from 'react';
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
 import { DivePage } from '../layout/DivePage.tsx';
 import { PageLayout } from '../layout/PageLayout.tsx';
+import { type PageTab, PageTabPanel, PageTabs } from '../layout/PageTabs.tsx';
 import { caches } from '../lib/cache.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
+import { type ServerTab, serverHash, serverTabOf, useShownHash } from '../lib/route.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CacheStatus, formatTime, RefreshButton } from '../widgets/CacheStatus.tsx';
 import { Card, CardState } from '../widgets/Card.tsx';
-import { errorMessage } from '../widgets/SaveStatus.tsx';
 import { StatusLevelBadge, StatusMeter } from '../widgets/StatusMeter.tsx';
-import { getServerHistory, getServerProcesses, getServerVm, STATUS_NOT_OWNER } from './api.ts';
-import type {
-  ServerProcess, ServerReporter, ServerSample, ServerStatus, ServerUnit, StatusLimit, StatusReason, StatusSection, StatusThresholds, VmStatus,
-} from './model.ts';
-import { agoText, chartPath, formatBytes, formatDuration, formatRate, limitLevel, reasonText } from './serverStatus.ts';
-
-const DETAILS_REFRESH_MS = 60_000;
-const DAY_MS = 24 * 60 * 60_000;
+import { getServerHistory, getServerProcesses, STATUS_NOT_OWNER } from './api.ts';
+import type { ServerProcess, ServerReporter, ServerSample, ServerStatus, ServerUnit, StatusLevel, StatusSection } from './model.ts';
+import { formatBytes, formatDuration, formatRate, LEVEL_NAMES, limitLevel } from './serverStatus.ts';
+import { HistoryCard, type Polled, Reasons, usePolled } from './StatusParts.tsx';
+import { useVm, VmBoard } from './VmBoard.tsx';
 
 const SECTION_NAMES: Readonly<Record<StatusSection, string>> = {
   uptime: '켜진 시간', cpu: 'CPU', load: '부하', memory: '메모리', disks: '디스크', network: '네트워크', temperatures: '온도', units: '서비스',
 };
 
-/** #/server: the server's machine in detail, opened from the server status widget. */
+function tabStatus(machine: string, level: StatusLevel | undefined): PageTab<ServerTab>['status'] {
+  return level === undefined ? undefined : { level, name: `${machine} ${LEVEL_NAMES[level]}` };
+}
+
+/**
+ * #/server: the machines the owner watches, one tab each: ser8 (#/server/ser8, also plain #/server), the
+ * dashboard's own server, and oracle (#/server/oracle), the contest VM. Each tab name carries its verdict.
+ */
 export function ServerStatusPage() {
   const { session, account } = useActiveAccount();
+  const tab = serverTabOf(useShownHash());
+  const ser8 = useCached(caches.serverStatus).data;
+  const vm = useVm(account !== null);
+  const signedIn = account !== null;
+  // ser8's status keeps refreshing on the oracle tab too, for its tab's dot.
+  useEffect(() => (signedIn ? trackRefreshTarget('serverStatus', {}) : undefined), [signedIn]);
+  const tabs: PageTab<ServerTab>[] = [
+    { id: 'ser8', label: 'ser8', hash: serverHash('ser8'), status: tabStatus('ser8', ser8?.level) },
+    { id: 'oracle', label: 'oracle', hash: serverHash('oracle'), status: tabStatus('oracle', vm.data?.enabled ? vm.data.level : undefined) },
+  ];
   return (
-    <DivePage className="server-status" bar={<h1>서버 상태</h1>}>
-      {account === null ? <LoginPanel session={session} /> : <ServerStatusBoard />}
+    <DivePage className="server-status" bar={account === null ? <h1>서버 상태</h1>
+      : <PageTabs name="server" label="서버 상태 화면" tabs={tabs} current={tab} />}>
+      {account === null ? <LoginPanel session={session} /> : (
+        <PageTabPanel name="server" current={tab}>
+          {tab === 'ser8' ? <ServerStatusBoard /> : <VmBoard vm={vm} />}
+        </PageTabPanel>
+      )}
     </DivePage>
   );
 }
 
 interface Details {
-  samples: ServerSample[] | null;
-  processes: ServerProcess[] | null;
-  /** When the samples were fetched: the right edge of the charts. */
-  at: number;
-  error: string | null;
+  samples: ServerSample[];
+  processes: ServerProcess[];
 }
 
-/** The 24-hour samples and the biggest processes, on mount and every minute while the page is open. */
-function useDetails(): Details {
-  const [details, setDetails] = useState<Details>({ samples: null, processes: null, at: Date.now(), error: null });
-  const load = useCallback(async () => {
-    try {
-      const [samples, processes] = await Promise.all([getServerHistory(), getServerProcesses()]);
-      setDetails({ samples, processes, at: Date.now(), error: null });
-    } catch (err) {
-      setDetails((current) => ({ ...current, error: errorMessage(err) }));
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(), DETAILS_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [load]);
-  return details;
+async function loadDetails(): Promise<Details> {
+  const [samples, processes] = await Promise.all([getServerHistory(), getServerProcesses()]);
+  return { samples, processes };
 }
 
-interface VmState {
-  vm: VmStatus | null;
-  /** When vm was fetched: what its age is counted from. */
-  at: number;
-  error: string | null;
-}
-
-/** The contest VM, on mount and every minute while the page is open (the VM reports every 5 minutes). */
-function useVm(): VmState {
-  const [state, setState] = useState<VmState>({ vm: null, at: Date.now(), error: null });
-  const load = useCallback(async () => {
-    try {
-      const vm = await getServerVm();
-      setState({ vm, at: Date.now(), error: null });
-    } catch (err) {
-      setState((current) => ({ ...current, error: errorMessage(err) }));
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(), DETAILS_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [load]);
-  return state;
-}
-
-/** Every card of the page; placement in layoutConfig.ts (GRID_PAGES.serverStatus). */
+/** ser8's cards; placement in layoutConfig.ts (GRID_PAGES.serverStatus). */
 export function ServerStatusBoard() {
   const cached = useCached(caches.serverStatus);
-  const details = useDetails();
-  const vm = useVm();
+  const details = usePolled(loadDetails);
 
   useEffect(() => {
     const stop = trackRefreshTarget('serverStatus', {});
@@ -155,10 +132,12 @@ export function ServerStatusBoard() {
             ))}
           </Card>
         ),
-        history: <History details={details} thresholds={thresholds} />,
+        history: (
+          <HistoryCard samples={details.data?.samples ?? null} at={details.at} error={details.error} thresholds={thresholds}
+            note="1분 간격 · 점선은 주의 기준, 디스크는 가장 찬 디스크" empty="아직 기록이 없습니다. 1분마다 쌓입니다." />
+        ),
         services: <Services units={status.units} reporters={status.reporters} />,
         processes: <Processes details={details} />,
-        vm: <VmCard state={vm} thresholds={thresholds} />,
         network: (
           <Card title="네트워크">
             {status.network.length === 0 ? <CardState kind="empty">트래픽이 있는 인터페이스가 없습니다.</CardState> : (
@@ -197,65 +176,6 @@ export function ServerStatusBoard() {
   );
 }
 
-function Reasons({ reasons }: { reasons: StatusReason[] }) {
-  return (
-    <ul className="server-status-reasons">
-      {reasons.map((reason) => (
-        <li key={`${reason.metric}:${reason.name}`} data-level={reason.level}>{reasonText(reason)}</li>
-      ))}
-    </ul>
-  );
-}
-
-const VM_TITLE = '공모전 VM';
-
-/** The contest VM: its own verdict, the figures of its latest reading and the harness container. */
-function VmCard({ state, thresholds }: { state: VmState; thresholds: StatusThresholds }) {
-  const { vm, at, error } = state;
-  if (vm === null) {
-    return (
-      <Card title={VM_TITLE}>
-        {error === null ? <CardState kind="loading">VM 상태를 불러오는 중입니다.</CardState> : <CardState kind="error">{error}</CardState>}
-      </Card>
-    );
-  }
-  if (!vm.enabled) {
-    return <Card title={VM_TITLE}><CardState kind="empty">공모전 하네스 연동이 꺼져 있어 VM 상태를 받지 않습니다.</CardState></Card>;
-  }
-  const { cpu, memory, disk, container } = vm;
-  return (
-    <Card title={VM_TITLE} meta={<span className="card-note">
-      {vm.receivedAt === null ? '받은 적 없음' : `${formatTime(vm.receivedAt)} 수신 · ${agoText(vm.receivedAt, at)}`} · 5분마다
-    </span>}>
-      {error !== null && <p className="card-note">새로 읽지 못했습니다: {error}</p>}
-      <div className="server-status-summary">
-        <StatusLevelBadge level={vm.level} />
-        <span className="server-status-vm-online" data-online={vm.online}>{vm.online ? '온라인' : '응답 없음'}</span>
-        {vm.reasons.length > 0 && <Reasons reasons={vm.reasons} />}
-      </div>
-      {vm.error !== null && <p className="card-note">마지막 받기 실패: <code>{vm.error}</code></p>}
-      <StatusMeter label="CPU" value={cpu?.percent ?? null} limit={thresholds.cpu}
-        detail={cpu === null ? undefined : `${cpu.cores}코어 · 부하 ${cpu.load.map((v) => v.toFixed(2)).join(' · ')}`} />
-      <StatusMeter label="메모리" value={memory?.percent ?? null} limit={thresholds.memory}
-        detail={memory === null ? undefined : `${formatBytes(memory.used)} / ${formatBytes(memory.total)}`} />
-      <StatusMeter label="디스크 /" value={disk?.percent ?? null} limit={thresholds.disk}
-        detail={disk === null ? undefined : `${formatBytes(disk.used)} / ${formatBytes(disk.total)}`} />
-      <p className="server-status-vm-container" data-up={container === null ? 'unknown' : String(container.up)}>
-        {container === null ? '하네스 컨테이너 상태를 읽지 못했습니다.' : (
-          <>
-            {container.name} <strong className="server-status-vm-state">{container.state}</strong>
-            {container.startedAt !== null && <span className="server-status-muted"> · {formatTime(container.startedAt)} 시작</span>}
-          </>
-        )}
-      </p>
-      <p className="card-note">
-        {vm.uptimeSeconds === null ? '켜진 시간을 읽지 못했습니다.' : `켜진 지 ${formatDuration(vm.uptimeSeconds)}`}
-        {cpu !== null && cpu.percent === null && ' · CPU는 다음 수신부터 보입니다.'}
-      </p>
-    </Card>
-  );
-}
-
 function Summary({ status, cached }: { status: ServerStatus; cached: ReactNode }) {
   return (
     <Card title="상태" meta={<span className="card-note">{formatTime(status.at)} 기준 · 1분마다 갱신</span>}
@@ -269,57 +189,6 @@ function Summary({ status, cached }: { status: ServerStatus; cached: ReactNode }
         {status.uptimeSeconds !== null && `켜진 지 ${formatDuration(status.uptimeSeconds)}`}
         {status.unavailable.length > 0 && ` · 읽지 못한 항목: ${status.unavailable.map((s) => SECTION_NAMES[s]).join(', ')}`}
       </p>
-    </Card>
-  );
-}
-
-const CHART_W = 720;
-const CHART_H = 120;
-
-function Chart({ label, samples, metric, limit, from, to }: {
-  label: string;
-  samples: ServerSample[];
-  metric: 'cpu' | 'memory' | 'disk';
-  limit: StatusLimit;
-  from: number;
-  to: number;
-}) {
-  const latest = samples.findLast((sample) => sample[metric] !== null)?.[metric] ?? null;
-  const y = (value: number) => CHART_H - (value / 100) * CHART_H;
-  return (
-    <figure className="server-status-chart">
-      <figcaption>
-        <span>{label}</span> <strong>{latest === null ? '—' : `${Math.round(latest)}%`}</strong>
-      </figcaption>
-      <svg viewBox={`0 0 ${CHART_W} ${CHART_H}`} preserveAspectRatio="none" role="img"
-        aria-label={`${label} 지난 24시간, 지금 ${latest === null ? '모름' : `${Math.round(latest)}%`}`}>
-        <line className="server-status-chart-grid" x1="0" x2={CHART_W} y1={y(50)} y2={y(50)} />
-        <line className="server-status-chart-limit" x1="0" x2={CHART_W} y1={y(limit.warn)} y2={y(limit.warn)} />
-        <path className="server-status-chart-line" d={chartPath(samples, metric, from, to, CHART_W, CHART_H)} />
-      </svg>
-      <div className="server-status-chart-axis" aria-hidden="true">
-        <span>24시간 전</span><span>12시간 전</span><span>지금</span>
-      </div>
-    </figure>
-  );
-}
-
-function History({ details, thresholds }: { details: Details; thresholds: ServerStatus['thresholds'] }) {
-  const { samples } = details;
-  const to = details.at;
-  const from = to - DAY_MS;
-  return (
-    <Card title="지난 24시간" meta={<span className="card-note">1분 간격 · 점선은 주의 기준, 디스크는 가장 찬 디스크</span>}>
-      {details.error !== null && <CardState kind="error">{details.error}</CardState>}
-      {samples === null && details.error === null && <CardState kind="loading">기록을 불러오는 중입니다.</CardState>}
-      {samples !== null && samples.length === 0 && <CardState kind="empty">아직 기록이 없습니다. 1분마다 쌓입니다.</CardState>}
-      {samples !== null && samples.length > 0 && (
-        <div className="server-status-charts">
-          <Chart label="CPU" samples={samples} metric="cpu" limit={thresholds.cpu} from={from} to={to} />
-          <Chart label="메모리" samples={samples} metric="memory" limit={thresholds.memory} from={from} to={to} />
-          <Chart label="디스크" samples={samples} metric="disk" limit={thresholds.disk} from={from} to={to} />
-        </div>
-      )}
     </Card>
   );
 }
@@ -359,8 +228,8 @@ function Services({ units, reporters }: { units: ServerUnit[]; reporters: Server
   );
 }
 
-function Processes({ details }: { details: Details }) {
-  const { processes } = details;
+function Processes({ details }: { details: Polled<Details> }) {
+  const processes = details.data?.processes ?? null;
   return (
     <Card title="메모리를 많이 쓰는 프로세스" meta={<span className="card-note">사용자 · 이름만 (명령줄은 보이지 않음)</span>}>
       {processes === null && details.error === null && <CardState kind="loading">불러오는 중입니다.</CardState>}

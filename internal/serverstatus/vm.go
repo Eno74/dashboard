@@ -22,12 +22,13 @@ const (
 )
 
 // VM is GET /api/server-status/vm. Enabled is false when the harness pull is off; the rest is then
-// empty. Online: the latest reading is at most vmStaleAfter old. Error is the latest pull's failure
-// code. The figures are the latest reading's, null when the VM could not read them.
+// empty but Thresholds. Online: the latest reading is at most vmStaleAfter old. Error is the latest
+// pull's failure code. The figures are the latest reading's, null when the VM could not read them.
 type VM struct {
 	Enabled     bool         `json:"enabled"`
 	Level       Level        `json:"level"`
 	Reasons     []Reason     `json:"reasons"`
+	Thresholds  Thresholds   `json:"thresholds"`
 	Online      bool         `json:"online"`
 	ReceivedAt  *int64       `json:"receivedAt"`
 	AttemptedAt *int64       `json:"attemptedAt"`
@@ -55,9 +56,11 @@ type VMContainer struct {
 	StartedAt *int64 `json:"startedAt"`
 }
 
-// WatchVM gives the status routes the contest VM's reading. Call it before serving.
-func (s *Server) WatchVM(read func(context.Context) (shared.VMReading, error)) {
-	s.vm = read
+// WatchVM gives the status routes the contest VM's latest reading and its stored readings since a
+// time. Call it before serving.
+func (s *Server) WatchVM(read func(context.Context) (shared.VMReading, error),
+	history func(context.Context, time.Time) ([]shared.VMSample, error)) {
+	s.vm, s.vmHistory = read, history
 }
 
 func (s *Server) getVM(w http.ResponseWriter, r *http.Request) {
@@ -72,11 +75,56 @@ func (s *Server) getVM(w http.ResponseWriter, r *http.Request) {
 	shared.WriteJSON(w, http.StatusOK, judgeVM(reading, s.limits, s.now()))
 }
 
+// getVMHistory is GET /api/server-status/vm/history: the VM's readings of the last 24 hours as
+// chart samples (about one every 5 minutes), oldest first; [] without a VM.
+func (s *Server) getVMHistory(w http.ResponseWriter, r *http.Request) {
+	samples := []Sample{}
+	if s.vmHistory != nil {
+		stored, err := s.vmHistory(r.Context(), s.now().Add(-historyWindow))
+		if err != nil {
+			shared.InternalError(w, "read contest vm samples", err)
+			return
+		}
+		for _, st := range stored {
+			sample := Sample{At: st.At}
+			if c := st.Host.CPU; c != nil && c.Percent != nil {
+				percent := round1(*c.Percent)
+				sample.CPU = &percent
+			}
+			if m := vmMemory(st.Host.Memory); m != nil {
+				sample.Memory = &m.Percent
+			}
+			if d := vmDisk(st.Host.Disk); d != nil {
+				sample.Disk = &d.Percent
+			}
+			samples = append(samples, sample)
+		}
+	}
+	shared.WriteJSON(w, http.StatusOK, samples)
+}
+
+func vmMemory(m *shared.VMMemory) *Memory {
+	if m == nil {
+		return nil
+	}
+	used := m.Total - m.Available
+	return &Memory{Total: m.Total, Used: used, Percent: percentOf(used, m.Total), SwapTotal: m.SwapTotal, SwapUsed: m.SwapTotal - m.SwapFree}
+}
+
+// vmDisk is the root disk as df shows it: used / (used + free to users).
+func vmDisk(d *shared.VMDisk) *Disk {
+	if d == nil {
+		return nil
+	}
+	used := d.Total - d.Free
+	return &Disk{Mount: "/", Total: d.Total, Used: used, Percent: percentOf(used, used+d.Available)}
+}
+
 // judgeVM turns a reading into the page's view and its verdict: no reading for vmStaleAfter is a
 // warning and for vmLostAfter (or never) a problem, the container down a problem and unreadable a
 // warning, and CPU, memory and the root disk are held to ser8's thresholds.
 func judgeVM(r shared.VMReading, t Thresholds, now time.Time) VM {
-	v := VM{Enabled: r.Enabled, Level: LevelOK, Reasons: []Reason{}}
+	v := VM{Enabled: r.Enabled, Level: LevelOK, Reasons: []Reason{}, Thresholds: t}
 	if !r.Enabled {
 		return v
 	}
@@ -107,15 +155,10 @@ func judgeVM(r shared.VMReading, t Thresholds, now time.Time) VM {
 				v.Reasons = appendOver(v.Reasons, "cpu", "", percent, t.CPU)
 			}
 		}
-		if m := h.Memory; m != nil {
-			used := m.Total - m.Available
-			v.Memory = &Memory{Total: m.Total, Used: used, Percent: percentOf(used, m.Total),
-				SwapTotal: m.SwapTotal, SwapUsed: m.SwapTotal - m.SwapFree}
+		if v.Memory = vmMemory(h.Memory); v.Memory != nil {
 			v.Reasons = appendOver(v.Reasons, "memory", "", v.Memory.Percent, t.Memory)
 		}
-		if d := h.Disk; d != nil {
-			used := d.Total - d.Free
-			v.Disk = &Disk{Mount: "/", Total: d.Total, Used: used, Percent: percentOf(used, used+d.Available)}
+		if v.Disk = vmDisk(h.Disk); v.Disk != nil {
 			v.Reasons = appendOver(v.Reasons, "disk", "/", v.Disk.Percent, t.Disk)
 		}
 		if c := h.Container; c == nil {

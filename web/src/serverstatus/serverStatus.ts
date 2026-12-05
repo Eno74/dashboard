@@ -79,12 +79,13 @@ export function agoText(at: number, now: number): string {
   return seconds < 60 ? '방금' : `${formatDuration(seconds)} 전`;
 }
 
-/** Samples further apart than this break the line (the server was down). */
-const GAP_MS = 3 * 60_000;
+/** Samples further apart than this break the line (the server was down); the VM's come every 5 minutes. */
+export const GAP_MS = 3 * 60_000;
+export const VM_GAP_MS = 12 * 60_000;
 
 /**
  * SVG path of one figure (0–100) over [from, to] in a width × height box, 100 at the top. A gap
- * in the samples or a null figure breaks the line; samples outside the window are left out.
+ * longer than gapMs in the samples or a null figure breaks the line; samples outside the window are left out.
  */
 export function chartPath(
   samples: readonly ServerSample[],
@@ -93,6 +94,7 @@ export function chartPath(
   to: number,
   width: number,
   height: number,
+  gapMs = GAP_MS,
 ): string {
   const parts: string[] = [];
   let lastAt: number | null = null;
@@ -104,7 +106,7 @@ export function chartPath(
     }
     const x = ((sample.at - from) / (to - from)) * width;
     const y = height - (Math.min(Math.max(value, 0), 100) / 100) * height;
-    const command = lastAt === null || sample.at - lastAt > GAP_MS ? 'M' : 'L';
+    const command = lastAt === null || sample.at - lastAt > gapMs ? 'M' : 'L';
     parts.push(`${command}${x.toFixed(1)} ${y.toFixed(1)}`);
     lastAt = sample.at;
   }

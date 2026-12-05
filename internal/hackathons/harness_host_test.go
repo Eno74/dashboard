@@ -100,6 +100,20 @@ func TestHarnessHostPulls(t *testing.T) {
 	if pct, _, _, _ := read(); pct != nil {
 		t.Fatalf("after reboot = %v", *pct)
 	}
+
+	// Every stored reading is a chart sample, oldest first; a week later only the new one is kept.
+	samples, err := f.s.VMHistory(ctx, time.Time{})
+	if err != nil || len(samples) != 6 || samples[0].At >= samples[5].At || samples[1].Host.CPU.Percent == nil || *samples[1].Host.CPU.Percent != 25 {
+		t.Fatalf("history = %+v, %v", samples, err)
+	}
+	if recent, err := f.s.VMHistory(ctx, f.clock.Add(-time.Minute)); err != nil || len(recent) != 1 {
+		t.Fatalf("last minute = %+v, %v", recent, err)
+	}
+	f.export(doc, 0)
+	f.pull(8 * 24 * time.Hour)
+	if samples, err := f.s.VMHistory(ctx, time.Time{}); err != nil || len(samples) != 1 || samples[0].At != f.clock.UnixMilli() {
+		t.Fatalf("after a week = %+v, %v", samples, err)
+	}
 }
 
 func TestHarnessHostRefused(t *testing.T) {
