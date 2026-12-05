@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Dashboard } from './dashboard/Dashboard.tsx';
 import { HackathonsPage } from './hackathons/HackathonsPage.tsx';
-import { LayoutPage } from './layout/LayoutPage.tsx';
 import { type Route, useRoute } from './lib/route.ts';
 import { useSpaceSky } from './space/useSpaceSky.ts';
 import { MailPage } from './mail/MailPage.tsx';
@@ -16,7 +15,6 @@ const TITLES = {
   hackathons: '공모전',
   mail: '메일',
   server: '서버 상태',
-  layout: '배치 미리보기',
 } as const;
 
 function view(route: Route) {
@@ -26,12 +24,11 @@ function view(route: Route) {
     case 'hackathons': return <HackathonsPage />;
     case 'mail': return <MailPage />;
     case 'server': return <ServerStatusPage />;
-    case 'layout': return <LayoutPage />;
     default: return <StartScreen />;
   }
 }
 
-/** One page, seven views; only the visible view is mounted, so hidden ones run no animation or timers. */
+/** One page, six views; only the visible view is mounted, so hidden ones run no animation or timers. */
 export default function App() {
   const route = useRoute();
   const nebula = useRef<HTMLCanvasElement>(null);

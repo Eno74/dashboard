@@ -282,31 +282,6 @@
   .page-tabs { min-width: 0; flex-wrap: nowrap; overflow-x: auto; }
 }
 
-/* ---- #/layout preview (LayoutPage) ---- */
-.layout-preview { gap: var(--space-6); }
-.layout-preview-section { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.layout-preview-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
-.layout-preview-head h2 { margin: 0; font-size: 1.1rem; }
-.layout-preview-head a, .layout-preview-head code { color: var(--card-muted); font-size: .8rem; }
-.layout-preview-page { display: flex; flex-direction: column; min-width: 0; }
-/* The mail panes fill a viewport-high frame, as on the mail page. */
-.layout-preview-page.mail-page { height: 80vh; }
-.layout-preview .widget > .card:not(.card-fill) { height: 100%; }
-/* Each slot names its config key. */
-.layout-preview [data-slot]::after {
-  content: attr(data-slot);
-  position: absolute;
-  right: var(--space-3);
-  bottom: var(--space-2);
-  z-index: 1;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: #000000a0;
-  color: var(--card-muted);
-  font: 11px/1.4 ui-monospace, monospace;
-  pointer-events: none;
-}
-
 @supports (corner-shape: squircle) {
   .card { corner-shape: squircle; border-radius: 38px; }
   .card-tile { border-radius: 20px; }

@@ -14,11 +14,6 @@ export function useVm(enabled: boolean): Polled<VmStatus> {
   return usePolled(getServerVm, enabled);
 }
 
-/** The oracle tab on its own, for the #/layout preview. */
-export function ServerVmBoard() {
-  return <VmBoard vm={useVm(true)} />;
-}
-
 /** #/server/oracle: the contest VM; placement in layoutConfig.ts (GRID_PAGES.serverStatusVm). */
 export function VmBoard({ vm: polled }: { vm: Polled<VmStatus> }) {
   const history = usePolled(getServerVmHistory);

@@ -1,8 +1,6 @@
 // Where every card sits: which cards each page shows, in what order and size.
 // Moving, resizing, removing a card or adding a planned placeholder is an edit
-// to this file only. README '배치와 위젯 자리' explains each step, and #/layout
-// previews every page from this file.
-import { DASHBOARD_HASH, HACKATHONS_HASH, hackathonsHash, MAIL_HASH, serverHash } from './route.ts';
+// to this file only. README '배치와 위젯 자리' explains each step.
 
 /** A feature that is not built yet: a dashed card with its name, a short note and its issue. */
 export interface PlannedSlot {
@@ -35,9 +33,6 @@ export interface Column<K extends string> {
 }
 
 export interface GridPage<K extends string> {
-  title: string;
-  /** Hash of the screen that shows this layout. */
-  hash: string;
   columns: readonly Column<K>[];
 }
 
@@ -55,11 +50,9 @@ export interface BoardPlace {
  * Dashboard entry in grid units: `w` of 12 columns, `h` rows of GRID_ROW_HEIGHT. Entries with `at`
  * make up the default dashboard; the others only give the size a widget starts at when added.
  */
-export type BoardSlot = ({ widget: string } | PlannedSlot) & { w: number; h: number; at?: BoardPlace };
+export type BoardSlot = { widget: string; w: number; h: number; at?: BoardPlace };
 
 export interface BoardPage {
-  title: string;
-  hash: string;
   slots: readonly BoardSlot[];
 }
 
@@ -85,12 +78,9 @@ export type CardKey<P extends GridPageId> = (typeof PAGE_CARDS)[P][number];
  * Default dashboard: the widgets with `at`, placed there; the rest of the registry is in the add
  * list at the size given here. Widget types are the keys in widgets/registry.ts. Each account and
  * device keeps its own arrangement once it is changed, so an edit here reaches only devices that
- * have not saved one. Planned slots show only on #/layout: the live dashboard holds what the user
- * placed.
+ * have not saved one.
  */
 export const DASHBOARD_LAYOUT: BoardPage = {
-  title: '대시보드',
-  hash: DASHBOARD_HASH,
   slots: [
     // Three columns: links over todos, the month calendar the height of both, mail over stocks.
     { widget: 'links', w: 4, h: 6, at: { x: 0, y: 0, order: 3 } },
@@ -109,39 +99,27 @@ export const DASHBOARD_LAYOUT: BoardPage = {
   ],
 };
 
-/** Pages built from cards on the 12-column page grid, in the order #/layout shows them. */
+/** Pages built from cards on the 12-column page grid. */
 export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = {
   hackathons: {
-    title: '공모전 · 신청',
-    hash: HACKATHONS_HASH,
     columns: [{ span: 12, slots: ['filters', 'status', 'contests'] }],
   },
   hackathonsProgress: {
-    title: '공모전 · 진행',
-    hash: hackathonsHash('progress'),
     columns: [{ span: 12, slots: ['status', 'entries'] }],
   },
   hackathonsAttention: {
-    title: '공모전 · 확인 필요',
-    hash: hackathonsHash('attention'),
     columns: [{ span: 12, slots: ['status', 'items'] }],
   },
   hackathonsRunner: {
-    title: '공모전 · 러너',
-    hash: hackathonsHash('runner'),
     columns: [
       { span: 5, slots: ['status'] },
       { span: 7, slots: ['runs'] },
     ],
   },
   hackathonsBriefs: {
-    title: '공모전 · 현황',
-    hash: hackathonsHash('briefs'),
     columns: [{ span: 12, slots: ['summary', 'briefs'] }],
   },
   mail: {
-    title: '메일',
-    hash: MAIL_HASH,
     columns: [
       { span: 2, slots: ['folders'] },
       { span: 3, slots: ['messages'] },
@@ -149,8 +127,6 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
     ],
   },
   serverStatus: {
-    title: '서버 상태 · ser8',
-    hash: serverHash('ser8'),
     columns: [
       { span: 12, slots: ['summary', { row: ['cpu', 'memory', 'disks'] }, 'history'] },
       { span: 7, slots: ['services', 'processes'] },
@@ -158,8 +134,6 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
     ],
   },
   serverStatusVm: {
-    title: '서버 상태 · oracle',
-    hash: serverHash('oracle'),
     columns: [
       { span: 12, slots: ['summary', { row: ['cpu', 'memory', 'disk'] }, 'container', 'history'] },
     ],
