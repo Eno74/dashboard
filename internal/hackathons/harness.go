@@ -235,6 +235,11 @@ func (s *Server) pullHarness(ctx context.Context) {
 	if fail == nil {
 		snap, fail = parseHarnessExport(out)
 	}
+	if fail != nil {
+		s.receiveHarnessHost(ctx, fail.host, now)
+	} else {
+		s.receiveHarnessHost(ctx, snap.host, now)
+	}
 	var lines []string
 	if fail != nil {
 		log.Printf("contest harness pull: %s", fail.code)

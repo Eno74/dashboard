@@ -74,7 +74,7 @@ export const PAGE_CARDS = {
   hackathonsRunner: ['status', 'runs'],
   hackathonsBriefs: ['summary', 'briefs'],
   mail: ['folders', 'messages', 'reader'],
-  serverStatus: ['summary', 'cpu', 'memory', 'disks', 'history', 'services', 'processes', 'network', 'temperatures'],
+  serverStatus: ['summary', 'cpu', 'memory', 'disks', 'history', 'services', 'processes', 'vm', 'network', 'temperatures'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type GridPageId = keyof typeof PAGE_CARDS;
@@ -153,7 +153,7 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
     columns: [
       { span: 12, slots: ['summary', { row: ['cpu', 'memory', 'disks'] }, 'history'] },
       { span: 7, slots: ['services', 'processes'] },
-      { span: 5, slots: ['network', 'temperatures'] },
+      { span: 5, slots: ['vm', 'network', 'temperatures'] },
     ],
   },
 };

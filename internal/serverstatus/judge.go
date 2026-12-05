@@ -42,8 +42,9 @@ var defaultThresholds = Thresholds{
 type Reason struct {
 	Level Level `json:"level"`
 	// Metric is cpu, memory, disk, temperature, unit (a watched service is down), unit-run (a
-	// watched timer's last run failed), unit-unknown (a watched service could not be read) or
-	// report (an account's status reporter did not answer).
+	// watched timer's last run failed), unit-unknown (a watched service could not be read), report
+	// (an account's status reporter did not answer) or, for the contest VM only, stale (no reading
+	// lately; Value and Limit are minutes, null when none ever came).
 	Metric string `json:"metric"`
 	// Name is the mount, sensor, service or account; "" for cpu and memory.
 	Name string `json:"name"`
@@ -58,16 +59,7 @@ type Reason struct {
 func Judge(st *Status, t Thresholds) (Level, []Reason) {
 	reasons := []Reason{}
 	check := func(metric, name string, value float64, limit Limit) {
-		level := LevelOK
-		threshold := limit.Warn
-		if value >= limit.Problem {
-			level, threshold = LevelProblem, limit.Problem
-		} else if value >= limit.Warn {
-			level = LevelWarn
-		}
-		if level != LevelOK {
-			reasons = append(reasons, Reason{Level: level, Metric: metric, Name: name, Value: &value, Limit: &threshold})
-		}
+		reasons = appendOver(reasons, metric, name, value, limit)
 	}
 	// A silent reporter is a problem, not its services down: they may well still run, but nothing
 	// watches them until it answers again (docs/architecture.md '서버 상태').
@@ -97,15 +89,34 @@ func Judge(st *Status, t Thresholds) (Level, []Reason) {
 	for _, temp := range st.Temperatures {
 		check("temperature", temp.Name, temp.Celsius, t.Temperature)
 	}
+	return worst(reasons), reasons
+}
+
+// appendOver adds a reason when value reached limit's warn or problem threshold.
+func appendOver(reasons []Reason, metric, name string, value float64, limit Limit) []Reason {
+	level := LevelOK
+	threshold := limit.Warn
+	if value >= limit.Problem {
+		level, threshold = LevelProblem, limit.Problem
+	} else if value >= limit.Warn {
+		level = LevelWarn
+	}
+	if level == LevelOK {
+		return reasons
+	}
+	return append(reasons, Reason{Level: level, Metric: metric, Name: name, Value: &value, Limit: &threshold})
+}
+
+// worst is the verdict of a list of reasons: ok without any.
+func worst(reasons []Reason) Level {
 	level := LevelOK
 	for _, r := range reasons {
 		if r.Level == LevelProblem {
-			level = LevelProblem
-			break
+			return LevelProblem
 		}
 		level = LevelWarn
 	}
-	return level, reasons
+	return level
 }
 
 // loadThresholds reads DASHBOARD_STATUS_CPU, _MEMORY, _DISK and _TEMPERATURE, each "warn,problem".

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getServerHistory, getServerProcesses, getServerStatus, STATUS_NOT_COLLECTED, STATUS_NOT_OWNER } from './api.ts';
-import type { ServerStatus } from './model.ts';
+import { getServerHistory, getServerProcesses, getServerStatus, getServerVm, STATUS_NOT_COLLECTED, STATUS_NOT_OWNER } from './api.ts';
+import type { ServerStatus, VmStatus } from './model.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -55,5 +55,41 @@ describe('server status API', () => {
       : [{ user: 'root', command: 'systemd', memoryBytes: 1024, cmdline: 'never' }])));
     expect(await getServerHistory()).toEqual([{ at: 1, cpu: 2, memory: null, disk: 4 }]);
     expect(await getServerProcesses()).toEqual([{ user: 'root', command: 'systemd', memoryBytes: 1024 }]);
+  });
+});
+
+/** The shape GET /api/server-status/vm answers. */
+const vm: VmStatus = {
+  enabled: true,
+  level: 'warn',
+  reasons: [{ level: 'warn', metric: 'stale', name: '', value: 20, limit: 15 }],
+  online: false,
+  receivedAt: 1_796_294_517_000,
+  attemptedAt: 1_796_295_717_000,
+  error: 'ssh_failed',
+  uptimeSeconds: 3600,
+  cpu: { cores: 1, percent: null, load: [0.5, 0.25, 0.1] },
+  memory: { total: 6, used: 1, percent: 16.7, swapTotal: 0, swapUsed: 0 },
+  disk: { mount: '/', total: 100, used: 12, percent: 12.4 },
+  container: { name: 'contest-harness', state: 'exited', up: false, startedAt: null },
+};
+
+describe('contest VM API', () => {
+  it('reads the VM the server answers, on or off', async () => {
+    const off: VmStatus = { ...vm, enabled: false, level: 'ok', reasons: [], online: false, receivedAt: null, attemptedAt: null,
+      error: null, uptimeSeconds: null, cpu: null, memory: null, disk: null, container: null };
+    for (const body of [vm, off]) {
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json(body)));
+      expect(await getServerVm()).toEqual(body);
+    }
+  });
+
+  it.each([
+    ['a container without up', { ...vm, container: { name: 'contest-harness', state: 'running' } }],
+    ['an unknown reason', { ...vm, reasons: [{ level: 'warn', metric: 'vm', name: '', value: null, limit: null }] }],
+    ['no load', { ...vm, cpu: { cores: 1, percent: 3, load: null } }],
+  ])('refuses %s', async (_name, body) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(body)));
+    await expect(getServerVm()).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');
   });
 });

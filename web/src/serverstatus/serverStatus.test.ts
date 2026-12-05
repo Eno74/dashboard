@@ -24,6 +24,9 @@ describe('server status display', () => {
     expect(reasonText({ level: 'problem', metric: 'unit', name: 'web', value: null, limit: null })).toBe('web 꺼짐');
     expect(reasonText({ level: 'warn', metric: 'unit-run', name: 'runner', value: null, limit: null })).toBe('runner 마지막 실행 실패');
     expect(reasonText({ level: 'problem', metric: 'report', name: 'apps', value: null, limit: null })).toBe('apps 계정 상태 보고 없음');
+    expect(reasonText({ level: 'warn', metric: 'stale', name: '', value: 20, limit: 15 })).toBe('마지막 수신 20분 전 (기준 15분)');
+    expect(reasonText({ level: 'problem', metric: 'stale', name: '', value: 72, limit: 60 })).toBe('마지막 수신 1시간 12분 전 (기준 1시간)');
+    expect(reasonText({ level: 'problem', metric: 'stale', name: '', value: null, limit: null })).toBe('VM 상태를 받은 적 없음');
   });
 
   it('draws a line that breaks at gaps and missing figures', () => {
