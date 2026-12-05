@@ -1,16 +1,17 @@
 // The server's view of the machine it runs on (internal/serverstatus), for the status owner only.
 // Errors carry only fixed text.
 import { BAD_SHAPE, JSON_HEADERS, readJson, request, ServerError } from '../lib/api.ts';
-import { isNum, isNumOrNull, isRecord } from '../lib/guards.ts';
+import { isNum, isNumOrNull, isRecord, isStrOrNull } from '../lib/guards.ts';
 import type {
-  ReasonMetric, ServerProcess, ServerSample, ServerStatus, StatusLevel, StatusLimit, StatusReason, StatusSection,
+  ReasonMetric, ServerDisk, ServerMemory, ServerProcess, ServerSample, ServerStatus, StatusLevel, StatusLimit, StatusReason,
+  StatusSection, VmStatus,
 } from './model.ts';
 
 export const STATUS_NOT_OWNER = '서버 상태는 상태 소유자 계정에만 보입니다.';
 export const STATUS_NOT_COLLECTED = '서버가 방금 시작해 아직 상태를 읽지 않았습니다. 잠시 뒤 다시 봅니다.';
 
 const LEVELS: readonly StatusLevel[] = ['ok', 'warn', 'problem'];
-const METRICS: readonly ReasonMetric[] = ['cpu', 'memory', 'disk', 'temperature', 'unit', 'unit-run', 'unit-unknown', 'report'];
+const METRICS: readonly ReasonMetric[] = ['cpu', 'memory', 'disk', 'temperature', 'unit', 'unit-run', 'unit-unknown', 'report', 'stale'];
 const SECTIONS: readonly StatusSection[] = ['uptime', 'cpu', 'load', 'memory', 'disks', 'network', 'temperatures', 'units'];
 
 function isLimit(v: unknown): v is StatusLimit {
@@ -26,6 +27,18 @@ function hasString(v: unknown, key: string): boolean {
   return isRecord(v) && typeof v[key] === 'string';
 }
 
+function isMemory(v: unknown): v is ServerMemory {
+  return isRecord(v) && isNum(v.total) && isNum(v.used) && isNum(v.percent) && isNum(v.swapTotal) && isNum(v.swapUsed);
+}
+
+function isDisk(v: unknown): v is ServerDisk {
+  return hasString(v, 'mount') && isRecord(v) && isNum(v.total) && isNum(v.used) && isNum(v.percent);
+}
+
+function isLoad(v: unknown): v is [number, number, number] {
+  return Array.isArray(v) && v.length === 3 && v.every(isNum);
+}
+
 /** Checks the shape the widget and the page read; also guards the cached copy. */
 export function isServerStatus(v: unknown): v is ServerStatus {
   if (!isRecord(v) || !isNum(v.at) || !LEVELS.includes(v.level as StatusLevel) || !Array.isArray(v.reasons) ||
@@ -33,10 +46,9 @@ export function isServerStatus(v: unknown): v is ServerStatus {
   const { thresholds: t, cpu, memory } = v;
   if (!isRecord(t) || !isLimit(t.cpu) || !isLimit(t.memory) || !isLimit(t.disk) || !isLimit(t.temperature)) return false;
   if (!isRecord(cpu) || !isNumOrNull(cpu.percent) || !Array.isArray(cpu.cores) || !cpu.cores.every(isNum) ||
-    !(cpu.load === null || (Array.isArray(cpu.load) && cpu.load.length === 3 && cpu.load.every(isNum)))) return false;
-  if (memory !== null && !(isRecord(memory) && isNum(memory.total) && isNum(memory.used) && isNum(memory.percent) &&
-    isNum(memory.swapTotal) && isNum(memory.swapUsed))) return false;
-  return Array.isArray(v.disks) && v.disks.every((d) => hasString(d, 'mount') && isNum(d.total) && isNum(d.used) && isNum(d.percent)) &&
+    !(cpu.load === null || isLoad(cpu.load))) return false;
+  if (memory !== null && !isMemory(memory)) return false;
+  return Array.isArray(v.disks) && v.disks.every(isDisk) &&
     Array.isArray(v.network) && v.network.every((n) => hasString(n, 'name') && isNumOrNull(n.rxRate) && isNumOrNull(n.txRate) &&
       isNum(n.rxTotal) && isNum(n.txTotal)) &&
     Array.isArray(v.temperatures) && v.temperatures.every((s) => hasString(s, 'name') && isNum(s.celsius)) &&
@@ -44,6 +56,16 @@ export function isServerStatus(v: unknown): v is ServerStatus {
       typeof u.state === 'string' && typeof u.lastRunFailed === 'boolean' && isNumOrNull(u.changedAt)) &&
     Array.isArray(v.reporters) && v.reporters.every((r) => hasString(r, 'account') && typeof r.answered === 'boolean') &&
     Array.isArray(v.unavailable) && v.unavailable.every((s) => SECTIONS.includes(s as StatusSection));
+}
+
+function isVmStatus(v: unknown): v is VmStatus {
+  if (!isRecord(v) || typeof v.enabled !== 'boolean' || !LEVELS.includes(v.level as StatusLevel) || !Array.isArray(v.reasons) ||
+    !v.reasons.every(isReason) || typeof v.online !== 'boolean' || !isNumOrNull(v.receivedAt) || !isNumOrNull(v.attemptedAt) ||
+    !isStrOrNull(v.error) || !isNumOrNull(v.uptimeSeconds)) return false;
+  const { cpu, memory, disk, container: c } = v;
+  return (cpu === null || (isRecord(cpu) && isNum(cpu.cores) && isNumOrNull(cpu.percent) && isLoad(cpu.load))) &&
+    (memory === null || isMemory(memory)) && (disk === null || isDisk(disk)) &&
+    (c === null || (hasString(c, 'name') && hasString(c, 'state') && isRecord(c) && typeof c.up === 'boolean' && isNumOrNull(c.startedAt)));
 }
 
 function isSample(v: unknown): v is ServerSample {
@@ -85,4 +107,11 @@ export async function getServerProcesses(): Promise<ServerProcess[]> {
   const body = await getJson('/api/server-status/processes');
   if (!Array.isArray(body) || !body.every(isProcess)) throw new Error(BAD_SHAPE);
   return body.map(({ user, command, memoryBytes }) => ({ user, command, memoryBytes }));
+}
+
+/** The contest VM as the harness export last reported it. */
+export async function getServerVm(): Promise<VmStatus> {
+  const body = await getJson('/api/server-status/vm');
+  if (!isVmStatus(body)) throw new Error(BAD_SHAPE);
+  return body;
 }

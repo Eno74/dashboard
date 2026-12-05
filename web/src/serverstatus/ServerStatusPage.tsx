@@ -10,9 +10,11 @@ import { CacheStatus, formatTime, RefreshButton } from '../widgets/CacheStatus.t
 import { Card, CardState } from '../widgets/Card.tsx';
 import { errorMessage } from '../widgets/SaveStatus.tsx';
 import { StatusLevelBadge, StatusMeter } from '../widgets/StatusMeter.tsx';
-import { getServerHistory, getServerProcesses, STATUS_NOT_OWNER } from './api.ts';
-import type { ServerProcess, ServerReporter, ServerSample, ServerStatus, ServerUnit, StatusLimit, StatusSection } from './model.ts';
-import { chartPath, formatBytes, formatDuration, formatRate, limitLevel, reasonText } from './serverStatus.ts';
+import { getServerHistory, getServerProcesses, getServerVm, STATUS_NOT_OWNER } from './api.ts';
+import type {
+  ServerProcess, ServerReporter, ServerSample, ServerStatus, ServerUnit, StatusLimit, StatusReason, StatusSection, StatusThresholds, VmStatus,
+} from './model.ts';
+import { agoText, chartPath, formatBytes, formatDuration, formatRate, limitLevel, reasonText } from './serverStatus.ts';
 
 const DETAILS_REFRESH_MS = 60_000;
 const DAY_MS = 24 * 60 * 60_000;
@@ -58,10 +60,37 @@ function useDetails(): Details {
   return details;
 }
 
+interface VmState {
+  vm: VmStatus | null;
+  /** When vm was fetched: what its age is counted from. */
+  at: number;
+  error: string | null;
+}
+
+/** The contest VM, on mount and every minute while the page is open (the VM reports every 5 minutes). */
+function useVm(): VmState {
+  const [state, setState] = useState<VmState>({ vm: null, at: Date.now(), error: null });
+  const load = useCallback(async () => {
+    try {
+      const vm = await getServerVm();
+      setState({ vm, at: Date.now(), error: null });
+    } catch (err) {
+      setState((current) => ({ ...current, error: errorMessage(err) }));
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => void load(), DETAILS_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [load]);
+  return state;
+}
+
 /** Every card of the page; placement in layoutConfig.ts (GRID_PAGES.serverStatus). */
 export function ServerStatusBoard() {
   const cached = useCached(caches.serverStatus);
   const details = useDetails();
+  const vm = useVm();
 
   useEffect(() => {
     const stop = trackRefreshTarget('serverStatus', {});
@@ -129,6 +158,7 @@ export function ServerStatusBoard() {
         history: <History details={details} thresholds={thresholds} />,
         services: <Services units={status.units} reporters={status.reporters} />,
         processes: <Processes details={details} />,
+        vm: <VmCard state={vm} thresholds={thresholds} />,
         network: (
           <Card title="네트워크">
             {status.network.length === 0 ? <CardState kind="empty">트래픽이 있는 인터페이스가 없습니다.</CardState> : (
@@ -167,6 +197,65 @@ export function ServerStatusBoard() {
   );
 }
 
+function Reasons({ reasons }: { reasons: StatusReason[] }) {
+  return (
+    <ul className="server-status-reasons">
+      {reasons.map((reason) => (
+        <li key={`${reason.metric}:${reason.name}`} data-level={reason.level}>{reasonText(reason)}</li>
+      ))}
+    </ul>
+  );
+}
+
+const VM_TITLE = '공모전 VM';
+
+/** The contest VM: its own verdict, the figures of its latest reading and the harness container. */
+function VmCard({ state, thresholds }: { state: VmState; thresholds: StatusThresholds }) {
+  const { vm, at, error } = state;
+  if (vm === null) {
+    return (
+      <Card title={VM_TITLE}>
+        {error === null ? <CardState kind="loading">VM 상태를 불러오는 중입니다.</CardState> : <CardState kind="error">{error}</CardState>}
+      </Card>
+    );
+  }
+  if (!vm.enabled) {
+    return <Card title={VM_TITLE}><CardState kind="empty">공모전 하네스 연동이 꺼져 있어 VM 상태를 받지 않습니다.</CardState></Card>;
+  }
+  const { cpu, memory, disk, container } = vm;
+  return (
+    <Card title={VM_TITLE} meta={<span className="card-note">
+      {vm.receivedAt === null ? '받은 적 없음' : `${formatTime(vm.receivedAt)} 수신 · ${agoText(vm.receivedAt, at)}`} · 5분마다
+    </span>}>
+      {error !== null && <p className="card-note">새로 읽지 못했습니다: {error}</p>}
+      <div className="server-status-summary">
+        <StatusLevelBadge level={vm.level} />
+        <span className="server-status-vm-online" data-online={vm.online}>{vm.online ? '온라인' : '응답 없음'}</span>
+        {vm.reasons.length > 0 && <Reasons reasons={vm.reasons} />}
+      </div>
+      {vm.error !== null && <p className="card-note">마지막 받기 실패: <code>{vm.error}</code></p>}
+      <StatusMeter label="CPU" value={cpu?.percent ?? null} limit={thresholds.cpu}
+        detail={cpu === null ? undefined : `${cpu.cores}코어 · 부하 ${cpu.load.map((v) => v.toFixed(2)).join(' · ')}`} />
+      <StatusMeter label="메모리" value={memory?.percent ?? null} limit={thresholds.memory}
+        detail={memory === null ? undefined : `${formatBytes(memory.used)} / ${formatBytes(memory.total)}`} />
+      <StatusMeter label="디스크 /" value={disk?.percent ?? null} limit={thresholds.disk}
+        detail={disk === null ? undefined : `${formatBytes(disk.used)} / ${formatBytes(disk.total)}`} />
+      <p className="server-status-vm-container" data-up={container === null ? 'unknown' : String(container.up)}>
+        {container === null ? '하네스 컨테이너 상태를 읽지 못했습니다.' : (
+          <>
+            {container.name} <strong className="server-status-vm-state">{container.state}</strong>
+            {container.startedAt !== null && <span className="server-status-muted"> · {formatTime(container.startedAt)} 시작</span>}
+          </>
+        )}
+      </p>
+      <p className="card-note">
+        {vm.uptimeSeconds === null ? '켜진 시간을 읽지 못했습니다.' : `켜진 지 ${formatDuration(vm.uptimeSeconds)}`}
+        {cpu !== null && cpu.percent === null && ' · CPU는 다음 수신부터 보입니다.'}
+      </p>
+    </Card>
+  );
+}
+
 function Summary({ status, cached }: { status: ServerStatus; cached: ReactNode }) {
   return (
     <Card title="상태" meta={<span className="card-note">{formatTime(status.at)} 기준 · 1분마다 갱신</span>}
@@ -174,13 +263,7 @@ function Summary({ status, cached }: { status: ServerStatus; cached: ReactNode }
       {cached}
       <div className="server-status-summary">
         <StatusLevelBadge level={status.level} />
-        {status.reasons.length === 0 ? <span>모든 항목이 기준 안에 있습니다.</span> : (
-          <ul className="server-status-reasons">
-            {status.reasons.map((reason) => (
-              <li key={`${reason.metric}:${reason.name}`} data-level={reason.level}>{reasonText(reason)}</li>
-            ))}
-          </ul>
-        )}
+        {status.reasons.length === 0 ? <span>모든 항목이 기준 안에 있습니다.</span> : <Reasons reasons={status.reasons} />}
       </div>
       <p className="card-note">
         {status.uptimeSeconds !== null && `켜진 지 ${formatDuration(status.uptimeSeconds)}`}

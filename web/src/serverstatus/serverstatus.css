@@ -49,3 +49,11 @@
 .server-status-sensors li span { color: #a7b4cc; }
 .server-status-sensors li[data-level='warn'] strong { color: #f6c177; }
 .server-status-sensors li[data-level='problem'] strong { color: #ff7b7b; }
+
+/* The contest VM card. */
+.server-status-vm-online { align-self: center; color: #8fe3b0; font-size: .85rem; }
+.server-status-vm-online[data-online='false'] { color: #ff7b7b; }
+.server-status-vm-container { margin: .5rem 0 0; font-size: .85rem; }
+.server-status-vm-state { color: #8fe3b0; font-weight: 500; }
+.server-status-vm-container[data-up='false'] .server-status-vm-state { color: #ff7b7b; }
+.server-status-vm-container[data-up='unknown'] { color: #f6c177; }

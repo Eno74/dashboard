@@ -62,7 +62,15 @@ export function reasonText(reason: StatusReason): string {
     case 'unit-run': return `${reason.name} 마지막 실행 실패`;
     case 'unit-unknown': return `${reason.name} 상태 확인 불가`;
     case 'report': return `${reason.name} 계정 상태 보고 없음`;
+    case 'stale': return reason.value === null || reason.limit === null ? 'VM 상태를 받은 적 없음'
+      : `마지막 수신 ${formatDuration(reason.value * 60)} 전 (기준 ${formatDuration(reason.limit * 60)})`;
   }
+}
+
+/** How long ago at was: '방금', '7분 전', '2시간 5분 전'. */
+export function agoText(at: number, now: number): string {
+  const seconds = Math.max(now - at, 0) / 1000;
+  return seconds < 60 ? '방금' : `${formatDuration(seconds)} 전`;
 }
 
 /** Samples further apart than this break the line (the server was down). */

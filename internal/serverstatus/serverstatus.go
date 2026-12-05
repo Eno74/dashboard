@@ -49,6 +49,8 @@ type Server struct {
 	now    func() time.Time
 	page   string   // the dashboard's #/server address for alert and /status links; set by SendAlerts
 	alerts *alerter // nil: no alerts
+	// vm reads the contest VM (vm.go); nil: no VM. Set by WatchVM.
+	vm func(context.Context) (shared.VMReading, error)
 
 	mu     sync.Mutex
 	latest *Status
@@ -99,6 +101,7 @@ func (s *Server) Register(mux *http.ServeMux, authed func(func(http.ResponseWrit
 	mux.HandleFunc("GET /api/server-status", authed(s.ownerOnly(s.getStatus)))
 	mux.HandleFunc("GET /api/server-status/history", authed(s.ownerOnly(s.getHistory)))
 	mux.HandleFunc("GET /api/server-status/processes", authed(s.ownerOnly(s.getProcesses)))
+	mux.HandleFunc("GET /api/server-status/vm", authed(s.ownerOnly(s.getVM)))
 }
 
 // Run collects a baseline at once, the first full reading firstDelay later, then one every

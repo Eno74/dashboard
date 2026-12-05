@@ -61,12 +61,14 @@ var (
 )
 
 // HarnessSnapshot is a validated export: when the harness wrote it, how many contests each state
-// holds, the contests it lists and what needs the owner.
+// holds, the contests it lists and what needs the owner. host is the export's unchecked host value
+// (parseHarnessHost); it is not stored with the snapshot.
 type HarnessSnapshot struct {
 	GeneratedAt string             `json:"generatedAt"`
 	Counts      map[string]int     `json:"counts"`
 	Entries     []HarnessEntry     `json:"entries"`
 	Attention   []HarnessAttention `json:"attention"`
+	host        json.RawMessage
 }
 
 // HarnessEntry is one contest of the harness. URL is "" or an http(s) link; Deadline and
@@ -114,8 +116,12 @@ func (a HarnessAttention) blockers() []string {
 }
 
 // harnessFailure is a pull that gave no snapshot. Code is what the page and Discord show; it is
-// built here from fixed words, field names and indexes, never from the export's own text.
-type harnessFailure struct{ code string }
+// built here from fixed words, field names and indexes, never from the export's own text. Host is
+// the error form's unchecked host value (parseHarnessHost), nil otherwise.
+type harnessFailure struct {
+	code string
+	host json.RawMessage
+}
 
 func (f *harnessFailure) Error() string { return f.code }
 
@@ -123,25 +129,30 @@ func failure(format string, args ...any) *harnessFailure {
 	return &harnessFailure{code: fmt.Sprintf(format, args...)}
 }
 
-// parseHarnessError reads the export's error form {"version":1,"error":"<code>"}, which comes with
-// a non-zero exit. A code of the wrong shape is reported as "remote:invalid".
+// parseHarnessError reads the export's error form {"version":1,"error":"<code>","host":{…}}, which
+// comes with a non-zero exit; host may be left out. A code of the wrong shape is reported as
+// "remote:invalid".
 func parseHarnessError(out []byte) (*harnessFailure, bool) {
 	var in struct {
-		Version *int    `json:"version"`
-		Error   *string `json:"error"`
+		Version *int            `json:"version"`
+		Error   *string         `json:"error"`
+		Host    json.RawMessage `json:"host"`
 	}
 	if strictJSON(out, &in) != nil || in.Version == nil || *in.Version != harnessVersion || in.Error == nil {
 		return nil, false
 	}
-	if !harnessCodeRe.MatchString(*in.Error) {
-		return failure("remote:invalid"), true
+	f := failure("remote:invalid")
+	if harnessCodeRe.MatchString(*in.Error) {
+		f = failure("remote:%s", *in.Error)
 	}
-	return failure("remote:%s", *in.Error), true
+	f.host = in.Host
+	return f, true
 }
 
 // parseHarnessExport validates a whole export. The failure names the first field that broke its
-// rule ("invalid:entries[3].url"), or the export's own error code.
-func parseHarnessExport(out []byte) (*HarnessSnapshot, *harnessFailure) {
+// rule ("invalid:entries[3].url"), or the export's own error code. The host value is left for
+// parseHarnessHost, on the snapshot or on the failure: a broken contest list does not hide the VM.
+func parseHarnessExport(out []byte) (snap *HarnessSnapshot, fail *harnessFailure) {
 	if !utf8.Valid(out) {
 		return nil, failure("invalid_utf8")
 	}
@@ -164,10 +175,16 @@ func parseHarnessExport(out []byte) (*HarnessSnapshot, *harnessFailure) {
 		Counts      *map[string]int    `json:"counts"`
 		Entries     *[]json.RawMessage `json:"entries"`
 		Attention   *[]json.RawMessage `json:"attention"`
+		Host        json.RawMessage    `json:"host"`
 	}
 	if err := strictJSON(out, &in); err != nil {
 		return nil, failure("invalid:shape")
 	}
+	defer func() {
+		if fail != nil {
+			fail.host = in.Host
+		}
+	}()
 	switch {
 	case in.GeneratedAt == nil || len(*in.GeneratedAt) > maxHarnessTime || !isRFC3339(*in.GeneratedAt):
 		return nil, failure("invalid:generated_at")
@@ -183,7 +200,7 @@ func parseHarnessExport(out []byte) (*HarnessSnapshot, *harnessFailure) {
 			return nil, failure("invalid:counts")
 		}
 	}
-	snap := &HarnessSnapshot{GeneratedAt: *in.GeneratedAt, Counts: *in.Counts,
+	snap = &HarnessSnapshot{GeneratedAt: *in.GeneratedAt, Counts: *in.Counts, host: in.Host,
 		Entries: make([]HarnessEntry, 0, len(*in.Entries)), Attention: make([]HarnessAttention, 0, len(*in.Attention))}
 	seen := make(map[string]bool, len(*in.Entries))
 	for i, raw := range *in.Entries {

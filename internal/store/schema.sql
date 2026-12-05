@@ -181,6 +181,16 @@ CREATE TABLE IF NOT EXISTS harness_export (
   failure_told  INTEGER NOT NULL DEFAULT 0 CHECK (failure_told IN (0, 1))
 ) STRICT;
 
+-- The contest VM's own machine as the harness export last reported it
+-- (internal/hackathons/harness_host.go); one row, id 1. reading: the validated reading
+-- (shared.VMHost, camelCase JSON) with the CPU use since the reading before; received_at: when
+-- the pull that carried it ran.
+CREATE TABLE IF NOT EXISTS harness_host (
+  id          INTEGER PRIMARY KEY CHECK (id = 1),
+  reading     TEXT    NOT NULL,
+  received_at INTEGER NOT NULL
+) STRICT;
+
 -- Each contest of the latest harness snapshot and since when the dashboard has seen it in its
 -- state (the first pull's time for a contest already there). Rows leave with their contest.
 CREATE TABLE IF NOT EXISTS harness_states (

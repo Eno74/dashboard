@@ -6,10 +6,11 @@ export type StatusLevel = 'ok' | 'warn' | 'problem';
 
 /**
  * What a reason is about: a figure over its limit, a watched service down (`unit`), a watched
- * timer whose last run failed (`unit-run`), a service that could not be read (`unit-unknown`) or
- * an account's status reporter that did not answer (`report`, `name` is the account).
+ * timer whose last run failed (`unit-run`), a service that could not be read (`unit-unknown`),
+ * an account's status reporter that did not answer (`report`, `name` is the account) or, for the
+ * contest VM only, no reading lately (`stale`, value and limit in minutes, null when none came).
  */
-export type ReasonMetric = 'cpu' | 'memory' | 'disk' | 'temperature' | 'unit' | 'unit-run' | 'unit-unknown' | 'report';
+export type ReasonMetric = 'cpu' | 'memory' | 'disk' | 'temperature' | 'unit' | 'unit-run' | 'unit-unknown' | 'report' | 'stale';
 
 /** One cause of a verdict worse than ok. `name` is the mount, sensor, service or account ('' for CPU and memory). */
 export interface StatusReason {
@@ -127,4 +128,41 @@ export interface ServerProcess {
   user: string;
   command: string;
   memoryBytes: number;
+}
+
+export interface VmCpu {
+  cores: number;
+  /** Use between the last two readings (about 5 minutes); null without two. */
+  percent: number | null;
+  /** 1, 5 and 15 minute load average. */
+  load: [number, number, number];
+}
+
+/** The harness container on the VM; `state` as the services table writes it ('running (healthy)', 'exited', 'not-found'). */
+export interface VmContainer {
+  name: string;
+  state: string;
+  up: boolean;
+  startedAt: number | null;
+}
+
+/**
+ * GET /api/server-status/vm (status owner only): the contest VM as the harness export (every 5
+ * minutes) last reported it, with a verdict of its own. With `enabled` false (the harness pull is
+ * off) the rest is empty. `online`: the latest reading is at most 15 minutes old. `error`: the
+ * latest pull's failure code. A figure is null when the VM could not read it.
+ */
+export interface VmStatus {
+  enabled: boolean;
+  level: StatusLevel;
+  reasons: StatusReason[];
+  online: boolean;
+  receivedAt: number | null;
+  attemptedAt: number | null;
+  error: string | null;
+  uptimeSeconds: number | null;
+  cpu: VmCpu | null;
+  memory: ServerMemory | null;
+  disk: ServerDisk | null;
+  container: VmContainer | null;
 }
