@@ -106,3 +106,42 @@ func TestGateCooldownAndResponseValidation(t *testing.T) {
 		t.Fatal("accepted mismatched response")
 	}
 }
+
+func TestStopCommands(t *testing.T) {
+	t.Setenv("DASHBOARD_CONTEST_COMMAND_KEY", "/test/command")
+	t.Setenv("DASHBOARD_STATUS_EMAIL", "a@example.com")
+	f, owner := newFakeHarness(t, false)
+	other := testutil.AsUser(f.s.routes(), testutil.AddUser(t, f.s.db, "other", "other@example.com"))
+	const endpoint = "/api/contest-harness/commands"
+	for i, action := range []string{"stop", "stop_all", "resume_all", "stop_all"} {
+		id := "all"
+		if action == "stop" {
+			id = "sample"
+		}
+		c := Command{ID: id, Action: action, RequestID: fmt.Sprintf("12345678-1234-4abc-8123-%012d", i)}
+		raw, _ := json.Marshal(c)
+		testutil.Expect(t, testutil.Do(other, "POST", endpoint, string(raw)), 403)
+		path := filepath.Join(f.dir, "wire")
+		reply := CommandResult{Version: 1, RequestID: c.RequestID, OK: true, Code: "ok", Message: "접수했습니다."}
+		out, _ := json.Marshal(reply)
+		if err := os.WriteFile(f.s.harness.command, []byte(fmt.Sprintf("#!/bin/sh\ncat > %q\necho '%s'\n", path, out)), 0755); err != nil {
+			t.Fatal(err)
+		}
+		var result CommandResult
+		if err := json.Unmarshal([]byte(testutil.Body(t, owner, "POST", endpoint, string(raw), 200)), &result); err != nil || !result.OK {
+			t.Fatal(result, err)
+		}
+		got, err := os.ReadFile(path)
+		var wire Command
+		c.Version, c.By = 1, "dashboard:a@example.com"
+		if err != nil || json.Unmarshal(got, &wire) != nil || wire != c {
+			t.Fatal("incorrect VM request", wire)
+		}
+		if action != "stop" {
+			view, err := f.s.readHarness(context.Background())
+			if err != nil || view.NewWorkFrozen == nil || *view.NewWorkFrozen != (action == "stop_all") {
+				t.Fatal("incorrect freeze status", err)
+			}
+		}
+	}
+}

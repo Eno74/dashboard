@@ -12,6 +12,8 @@ func (s *Server) CommandsEnabled() bool { return s.commands != nil && s.harness 
 func controls(e HarnessEntry, attention []HarnessAttention) []shared.ContestControl {
 	out := []shared.ContestControl{{Action: "answer", Label: "답하기"}}
 	switch e.State {
+	case "running":
+		out = append(out, shared.ContestControl{Action: "stop", Label: "중지"})
 	case "plan_review":
 		out = append(out, shared.ContestControl{Action: "approve_plan", Label: "계획 승인"})
 	case "awaiting_approval":
@@ -66,10 +68,12 @@ type pendingThread struct {
 }
 
 func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSnapshot) {
-	if prev == nil {
-		return
+	baseline := prev == nil
+	if baseline {
+		prev = &HarnessSnapshot{}
 	}
-	if h.pendingThreads == nil {
+	firstPull := h.pendingThreads == nil
+	if firstPull {
 		h.pendingThreads = map[string]pendingThread{}
 	}
 	old := map[string]HarnessEntry{}
@@ -89,10 +93,13 @@ func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSna
 	}
 	for _, e := range entries {
 		p := old[e.ID]
-		if p.State == e.State && p.RequestToken == e.RequestToken && p.ApprovalEligible == e.ApprovalEligible && reflect.DeepEqual(p.Questions, e.Questions) && reflect.DeepEqual(before[e.ID], after[e.ID]) {
+		if baseline && e.State != "running" {
 			continue
 		}
-		create := len(after[e.ID]) > 0 || e.State == "gate_pass" || e.State == "plan_review" || e.State == "awaiting_approval" || (e.State == "hold" && len(e.Questions) > 0)
+		if !(firstPull && e.State == "running") && p.State == e.State && p.RequestToken == e.RequestToken && p.ApprovalEligible == e.ApprovalEligible && reflect.DeepEqual(p.Questions, e.Questions) && reflect.DeepEqual(before[e.ID], after[e.ID]) {
+			continue
+		}
+		create := e.State == "running" || len(after[e.ID]) > 0 || e.State == "gate_pass" || e.State == "plan_review" || e.State == "awaiting_approval" || (e.State == "hold" && len(e.Questions) > 0)
 		line := entryName(e) + " · " + harnessStateName(e.State) + harnessItemLines("❓", e.Questions, harnessShownItems)
 		for _, a := range after[e.ID] {
 			line += "\n" + attentionText(a, e.Title, a.blockers())

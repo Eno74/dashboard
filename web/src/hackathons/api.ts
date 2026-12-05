@@ -238,7 +238,7 @@ function isHarnessSnapshot(v: unknown): v is HarnessSnapshot {
 }
 
 function isHarnessStatus(v: unknown): v is HarnessStatus {
-  return isRecord(v) && typeof v.enabled === 'boolean' && isNumOrNull(v.pulledAt) && isNumOrNull(v.attemptedAt) &&
+  return isRecord(v) && (v.newWorkFrozen == null || typeof v.newWorkFrozen === 'boolean') && typeof v.enabled === 'boolean' && isNumOrNull(v.pulledAt) && isNumOrNull(v.attemptedAt) &&
     isStrOrNull(v.error) && isNumOrNull(v.failingSince) && (v.snapshot === null || isHarnessSnapshot(v.snapshot));
 }
 

@@ -71,7 +71,7 @@ func (s *Server) postCommand(w http.ResponseWriter, r *http.Request, uid int64) 
 	shared.WriteJSON(w, 200, result)
 }
 func validCommand(c Command) bool {
-	if !requestUUID.MatchString(c.RequestID) || !isHarnessID(c.ID) || utf8.RuneCountInString(c.Text) > 4000 || (c.Action == "gate") != (c.ID == "all") {
+	if !requestUUID.MatchString(c.RequestID) || !isHarnessID(c.ID) || utf8.RuneCountInString(c.Text) > 4000 || (c.Action == "gate" || c.Action == "stop_all" || c.Action == "resume_all") != (c.ID == "all") {
 		return false
 	}
 	if (c.Action == "choose_concept" && (c.Concept < 1 || c.Concept > 3)) || (c.Action != "choose_concept" && c.Concept != 0) || (c.Action == "approve_submit") != (c.Expected != "") {
@@ -80,7 +80,7 @@ func validCommand(c Command) bool {
 	switch c.Action {
 	case "answer", "approve_plan", "approve_submit", "skip":
 		return strings.TrimSpace(c.Text) != ""
-	case "choose_concept", "launch", "gate":
+	case "choose_concept", "launch", "gate", "stop", "stop_all", "resume_all":
 		return true
 	}
 	return false
@@ -98,14 +98,18 @@ func (s *Server) ExecuteCommand(ctx context.Context, c Command) CommandResult {
 	if h == nil || ch == nil {
 		return fail("harness_error", "명령 연동이 꺼져 있습니다.")
 	}
+	lockID := c.ID
+	if c.Action == "gate" {
+		lockID = ":gate"
+	}
 	ch.mu.Lock()
-	if ch.active[c.ID] {
+	if ch.active[lockID] {
 		ch.mu.Unlock()
 		return fail("busy", "처리 중인 명령이 있습니다.")
 	}
-	ch.active[c.ID] = true
+	ch.active[lockID] = true
 	ch.mu.Unlock()
-	defer func() { ch.mu.Lock(); delete(ch.active, c.ID); ch.mu.Unlock() }()
+	defer func() { ch.mu.Lock(); delete(ch.active, lockID); ch.mu.Unlock() }()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
 	defer cancel()
 	// Hash the intent without the delivery UUID so rapid repeat presses can
@@ -131,7 +135,7 @@ func (s *Server) ExecuteCommand(ctx context.Context, c Command) CommandResult {
 	case !errors.Is(err, sql.ErrNoRows):
 		return fail("harness_error", "요청 기록을 읽지 못했습니다.")
 	}
-	if !same && c.Action != "gate" {
+	if !same && c.ID != "all" {
 		var previous string
 		err := s.db.QueryRowContext(ctx, "SELECT result FROM harness_commands WHERE contest_id=? AND payload=? AND finished_at>=? AND result IS NOT NULL ORDER BY finished_at DESC LIMIT 1", c.ID, fingerprint[:], time.Now().Add(-3*time.Second).UnixMilli()).Scan(&previous)
 		if err == nil {
@@ -152,7 +156,7 @@ func (s *Server) ExecuteCommand(ctx context.Context, c Command) CommandResult {
 	}
 	if !same && c.Action == "gate" {
 		var recent bool
-		if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_commands WHERE contest_id='all' AND created_at>?)", time.Now().Add(-10*time.Minute).UnixMilli()).Scan(&recent); err != nil {
+		if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM harness_commands WHERE contest_id='all' AND (action IS NULL OR action='gate') AND created_at>?)", time.Now().Add(-10*time.Minute).UnixMilli()).Scan(&recent); err != nil {
 			return fail("harness_error", "요청 기록을 읽지 못했습니다.")
 		}
 		if recent {
@@ -174,7 +178,7 @@ func (s *Server) ExecuteCommand(ctx context.Context, c Command) CommandResult {
 			return fail("stale_request", "승인 요청이 바뀌었습니다.")
 		}
 	}
-	if _, err = s.db.ExecContext(ctx, "INSERT INTO harness_commands(request_id,contest_id,created_at,payload) VALUES(?,?,?,?) ON CONFLICT(request_id) DO NOTHING", c.RequestID, c.ID, time.Now().UnixMilli(), fingerprint[:]); err != nil {
+	if _, err = s.db.ExecContext(ctx, "INSERT INTO harness_commands(request_id,contest_id,created_at,payload,action) VALUES(?,?,?,?,?) ON CONFLICT(request_id) DO NOTHING", c.RequestID, c.ID, time.Now().UnixMilli(), fingerprint[:], c.Action); err != nil {
 		return fail("harness_error", "요청을 기록하지 못했습니다.")
 	}
 	result := fail("harness_error", "명령 결과를 확인할 수 없습니다.")

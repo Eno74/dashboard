@@ -281,7 +281,9 @@ func (p *Panel) buttons(view string) []component {
 	}
 	tools := []component{{Type: componentButton, Style: buttonSecondary, Label: refreshLabel, CustomID: refreshID}}
 	if p.bot.execute != nil {
-		tools = append(tools, component{Type: componentButton, Style: buttonSecondary, Label: "게이트 돌리기", CustomID: "act:all:" + p.bot.gateNonce + ":0"})
+		for idx, c := range globalControls {
+			tools = append(tools, component{Type: componentButton, Style: buttonSecondary, Label: c.Label, CustomID: fmt.Sprintf("act:all:%s:%d", p.bot.gateNonce, idx)})
+		}
 	}
 	if p.link != "" {
 		tools = append(tools, component{Type: componentButton, Style: buttonLink, Label: linkLabel, URL: p.link})

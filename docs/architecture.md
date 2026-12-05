@@ -324,7 +324,7 @@ ser8에서 한다. 호스트 주소와 키는 `server.env`와 `dashboard` 계정
 
 ### 공모전 명령
 
-`DASHBOARD_CONTEST_COMMAND_KEY`를 설정하면 내보내기와 같은 호스트·known_hosts에서 별도 계정 `contest-command`의 강제 명령을 사용한다. 한 SSH 연결에 최대 16 KiB의 JSON 요청을 표준 입력으로 보내며 제한 시간은 90초다. 대시보드의 `POST /api/contest-harness/commands`는 세션과 origin 검사를 거쳐 `DASHBOARD_STATUS_EMAIL` 소유자만 사용할 수 있다. 진행 탭과 디스코드 패널의 **게이트 돌리기**는 두 진입점 합계 10분에 한 번이며 VM에서 사용량에 따라 `capacity`를 반환할 수 있다.
+`DASHBOARD_CONTEST_COMMAND_KEY`를 설정하면 내보내기와 같은 호스트·known_hosts에서 별도 계정 `contest-command`의 강제 명령을 사용한다. 한 SSH 연결에 최대 16 KiB의 JSON 요청을 표준 입력으로 보내며 제한 시간은 90초다. 대시보드의 `POST /api/contest-harness/commands`는 세션과 origin 검사를 거쳐 `DASHBOARD_STATUS_EMAIL` 소유자만 사용할 수 있다. 진행 탭과 디스코드 패널의 **게이트 돌리기**는 두 진입점 합계 10분에 한 번이며 VM에서 사용량에 따라 `capacity`를 반환할 수 있다. 진행 중인 공모전은 **중지**, 전체는 **전부 정지**로 정지한다. **동결 해제**는 소유자가 한 번 더 확인한다. 동결 상태는 내보내기의 `new_work_frozen`, 없으면 마지막으로 성공한 전체 정지·해제 결과에서 읽는다.
 
 확인 필요 탭과 공모전별 디스코드 스레드에서 상태에 맞는 행동을 고른다. 계획·제출 승인에는 소유자가 쓴 사유가 필요하고, 제출 승인에는 화면에 표시했던 요청 토큰도 일치해야 한다. 봇은 서명과 소유자 검사를 거쳐 버튼·모달만 처리한다. 처리 결과와 소유자의 글은 스레드 메시지로 남기며 멘션을 끈다. 성공 후 최근 자료를 다시 받는다.
 

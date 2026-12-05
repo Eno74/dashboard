@@ -67,10 +67,12 @@ func panelFixture(t *testing.T) map[string]any {
 // failed or not, asks for a panel update.
 func TestHarnessPanel(t *testing.T) {
 	f, _ := newFakeHarness(t, true)
-	if c := panelOf(f.s, HarnessViewProgress); c.description != "아직 공모전 하네스 자료를 받지 못했습니다." || c.color != panelGrey || len(c.fields) != 0 {
+	if c := panelOf(f.s, HarnessViewProgress); c.description != "새 작업 동결 · 확인 전\n아직 공모전 하네스 자료를 받지 못했습니다." || c.color != panelGrey || len(c.fields) != 0 {
 		t.Fatalf("before a pull = %+v", c)
 	}
-	f.export(panelFixture(t), 0)
+	doc := panelFixture(t)
+	doc["new_work_frozen"] = true
+	f.export(doc, 0)
 	f.pull(0)
 	if f.panels != 1 {
 		t.Fatalf("%d panel updates after a pull", f.panels)
@@ -78,7 +80,7 @@ func TestHarnessPanel(t *testing.T) {
 	at := f.clock.Unix()
 
 	progress := panelOf(f.s, HarnessViewProgress)
-	wantDescription := fmt.Sprintf("마지막 받기 <t:%d:t> (<t:%d:R>)\n게이트 통과 1 · 진행 중 1 · 제출 승인 대기 1 · 보류 1 · 새로 발견 12 · mystery\\_state 2", at, at)
+	wantDescription := fmt.Sprintf("새 작업 동결 · 동결 중\n마지막 받기 <t:%d:t> (<t:%d:R>)\n게이트 통과 1 · 진행 중 1 · 제출 승인 대기 1 · 보류 1 · 새로 발견 12 · mystery\\_state 2", at, at)
 	if progress.title != "🏁 공모전 하네스" || progress.description != wantDescription || progress.color != panelYellow || len(progress.fields) != 3 {
 		t.Fatalf("progress = %+v", progress)
 	}
@@ -129,12 +131,12 @@ func TestHarnessPanel(t *testing.T) {
 	failing := panelOf(f.s, HarnessViewProgress)
 	if f.panels != 2 || failing.color != panelRed ||
 		!strings.Contains(failing.description, fmt.Sprintf("\n⚠️ 받기 실패 `ssh_failed` · <t:%d:R>부터\n", f.clock.Unix())) ||
-		!strings.HasPrefix(failing.description, fmt.Sprintf("마지막 받기 <t:%d:t>", at)) || len(failing.fields) != 3 {
+		!strings.HasPrefix(failing.description, fmt.Sprintf("새 작업 동결 · 동결 중\n마지막 받기 <t:%d:t>", at)) || len(failing.fields) != 3 {
 		t.Fatalf("failing (%d updates) = %+v", f.panels, failing)
 	}
 
 	// With nothing to show the lists say so and the panel is green.
-	doc := harnessFixture(t)
+	doc = harnessFixture(t)
 	doc["entries"], doc["attention"] = []any{}, []any{}
 	f.export(doc, 0)
 	f.pull(5 * time.Minute)
