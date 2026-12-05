@@ -156,6 +156,8 @@ export interface VmStatus {
   enabled: boolean;
   level: StatusLevel;
   reasons: StatusReason[];
+  /** ser8's thresholds, which the VM is held to too. */
+  thresholds: StatusThresholds;
   online: boolean;
   receivedAt: number | null;
   attemptedAt: number | null;

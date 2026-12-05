@@ -56,3 +56,9 @@ type VMReading struct {
 	AttemptedAt *int64
 	Error       *string
 }
+
+// VMSample is one stored reading of the VM and when it came, for the 24-hour charts.
+type VMSample struct {
+	At   int64
+	Host VMHost
+}

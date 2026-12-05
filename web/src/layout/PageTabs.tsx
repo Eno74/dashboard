@@ -6,6 +6,8 @@ export interface PageTab<T extends string> {
   label: string;
   /** Hash of the tab; each tab is its own history entry. */
   hash: string;
+  /** A coloured dot after the label ('ok', 'warn', 'problem') and its spoken name. */
+  status?: { level: string; name: string };
 }
 
 interface TabsProps<T extends string> {
@@ -36,6 +38,9 @@ export function PageTabs<T extends string>({ name, label, tabs, current }: TabsP
           onClick={() => pushHash(tab.hash)}
         >
           {tab.label}
+          {tab.status !== undefined && (
+            <span className="page-tab-dot" data-level={tab.status.level} role="img" aria-label={tab.status.name} title={tab.status.name} />
+          )}
         </button>
       ))}
     </div>

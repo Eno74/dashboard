@@ -22,6 +22,7 @@ import { DASHBOARD_HASH } from '../lib/route.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { MailAccounts } from '../mail/MailPage.tsx';
 import { ServerStatusBoard } from '../serverstatus/ServerStatusPage.tsx';
+import { ServerVmBoard } from '../serverstatus/VmBoard.tsx';
 import { Card, CardState, PlannedCard } from '../widgets/Card.tsx';
 import { findWidget } from '../widgets/registry.ts';
 import { PageLayout } from './PageLayout.tsx';
@@ -123,6 +124,8 @@ function gridPreview(page: GridPageId, accountId: number | null): ReactNode {
       return <BriefsLayout />;
     case 'serverStatus':
       return <ServerStatusBoard />;
+    case 'serverStatusVm':
+      return <ServerVmBoard />;
   }
 }
 
@@ -135,6 +138,7 @@ const PAGE_CLASS: Record<GridPageId, string> = {
   hackathonsBriefs: 'hackathons',
   mail: 'mail-page',
   serverStatus: 'server-status',
+  serverStatusVm: 'server-status',
 };
 
 function Section({ id, title, hash, children }: { id: string; title: string; hash: string; children: ReactNode }) {

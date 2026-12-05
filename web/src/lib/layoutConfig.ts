@@ -2,7 +2,7 @@
 // Moving, resizing, removing a card or adding a planned placeholder is an edit
 // to this file only. README '배치와 위젯 자리' explains each step, and #/layout
 // previews every page from this file.
-import { DASHBOARD_HASH, HACKATHONS_HASH, hackathonsHash, MAIL_HASH, SERVER_STATUS_HASH } from './route.ts';
+import { DASHBOARD_HASH, HACKATHONS_HASH, hackathonsHash, MAIL_HASH, serverHash } from './route.ts';
 
 /** A feature that is not built yet: a dashed card with its name, a short note and its issue. */
 export interface PlannedSlot {
@@ -74,7 +74,8 @@ export const PAGE_CARDS = {
   hackathonsRunner: ['status', 'runs'],
   hackathonsBriefs: ['summary', 'briefs'],
   mail: ['folders', 'messages', 'reader'],
-  serverStatus: ['summary', 'cpu', 'memory', 'disks', 'history', 'services', 'processes', 'vm', 'network', 'temperatures'],
+  serverStatus: ['summary', 'cpu', 'memory', 'disks', 'history', 'services', 'processes', 'network', 'temperatures'],
+  serverStatusVm: ['summary', 'cpu', 'memory', 'disk', 'container', 'history'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type GridPageId = keyof typeof PAGE_CARDS;
@@ -148,12 +149,19 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
     ],
   },
   serverStatus: {
-    title: '서버 상태',
-    hash: SERVER_STATUS_HASH,
+    title: '서버 상태 · ser8',
+    hash: serverHash('ser8'),
     columns: [
       { span: 12, slots: ['summary', { row: ['cpu', 'memory', 'disks'] }, 'history'] },
       { span: 7, slots: ['services', 'processes'] },
-      { span: 5, slots: ['vm', 'network', 'temperatures'] },
+      { span: 5, slots: ['network', 'temperatures'] },
+    ],
+  },
+  serverStatusVm: {
+    title: '서버 상태 · oracle',
+    hash: serverHash('oracle'),
+    columns: [
+      { span: 12, slots: ['summary', { row: ['cpu', 'memory', 'disk'] }, 'container', 'history'] },
     ],
   },
 };

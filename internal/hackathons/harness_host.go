@@ -21,6 +21,8 @@ import (
 const (
 	// harnessCPUGap is the longest gap between two readings whose CPU counters are compared.
 	harnessCPUGap = 15 * time.Minute
+	// keepHostSamples is how long each reading stays in harness_host_samples for the charts.
+	keepHostSamples = 7 * 24 * time.Hour
 
 	maxHostCores   = 4096
 	maxHostUptime  = 1e10
@@ -145,10 +147,46 @@ func (s *Server) storeHarnessHost(ctx context.Context, host *shared.VMHost, now 
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	at := now.UnixMilli()
+	if _, err = tx.ExecContext(ctx,
 		`INSERT INTO harness_host (id, reading, received_at) VALUES (1, ?1, ?2)
-		 ON CONFLICT (id) DO UPDATE SET reading = ?1, received_at = ?2`, string(body), now.UnixMilli())
-	return err
+		 ON CONFLICT (id) DO UPDATE SET reading = ?1, received_at = ?2`, string(body), at); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO harness_host_samples (at, reading) VALUES (?, ?)`, at, string(body)); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM harness_host_samples WHERE at < ?`, now.Add(-keepHostSamples).UnixMilli()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// VMHistory is every stored reading since from, oldest first, for the server status page's charts.
+func (s *Server) VMHistory(ctx context.Context, from time.Time) ([]shared.VMSample, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT at, reading FROM harness_host_samples WHERE at >= ? ORDER BY at`, from.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	samples := []shared.VMSample{}
+	for rows.Next() {
+		var sample shared.VMSample
+		var body string
+		if err := rows.Scan(&sample.At, &body); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(body), &sample.Host); err != nil {
+			return nil, err
+		}
+		samples = append(samples, sample)
+	}
+	return samples, rows.Err()
 }
 
 // readHarnessHost reads the stored reading and when it came; nil before the first.

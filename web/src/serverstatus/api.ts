@@ -4,7 +4,7 @@ import { BAD_SHAPE, JSON_HEADERS, readJson, request, ServerError } from '../lib/
 import { isNum, isNumOrNull, isRecord, isStrOrNull } from '../lib/guards.ts';
 import type {
   ReasonMetric, ServerDisk, ServerMemory, ServerProcess, ServerSample, ServerStatus, StatusLevel, StatusLimit, StatusReason,
-  StatusSection, VmStatus,
+  StatusSection, StatusThresholds, VmStatus,
 } from './model.ts';
 
 export const STATUS_NOT_OWNER = '서버 상태는 상태 소유자 계정에만 보입니다.';
@@ -43,8 +43,8 @@ function isLoad(v: unknown): v is [number, number, number] {
 export function isServerStatus(v: unknown): v is ServerStatus {
   if (!isRecord(v) || !isNum(v.at) || !LEVELS.includes(v.level as StatusLevel) || !Array.isArray(v.reasons) ||
     !v.reasons.every(isReason) || !isNumOrNull(v.uptimeSeconds)) return false;
-  const { thresholds: t, cpu, memory } = v;
-  if (!isRecord(t) || !isLimit(t.cpu) || !isLimit(t.memory) || !isLimit(t.disk) || !isLimit(t.temperature)) return false;
+  const { thresholds, cpu, memory } = v;
+  if (!isThresholds(thresholds)) return false;
   if (!isRecord(cpu) || !isNumOrNull(cpu.percent) || !Array.isArray(cpu.cores) || !cpu.cores.every(isNum) ||
     !(cpu.load === null || isLoad(cpu.load))) return false;
   if (memory !== null && !isMemory(memory)) return false;
@@ -58,10 +58,14 @@ export function isServerStatus(v: unknown): v is ServerStatus {
     Array.isArray(v.unavailable) && v.unavailable.every((s) => SECTIONS.includes(s as StatusSection));
 }
 
+function isThresholds(t: unknown): t is StatusThresholds {
+  return isRecord(t) && isLimit(t.cpu) && isLimit(t.memory) && isLimit(t.disk) && isLimit(t.temperature);
+}
+
 function isVmStatus(v: unknown): v is VmStatus {
   if (!isRecord(v) || typeof v.enabled !== 'boolean' || !LEVELS.includes(v.level as StatusLevel) || !Array.isArray(v.reasons) ||
-    !v.reasons.every(isReason) || typeof v.online !== 'boolean' || !isNumOrNull(v.receivedAt) || !isNumOrNull(v.attemptedAt) ||
-    !isStrOrNull(v.error) || !isNumOrNull(v.uptimeSeconds)) return false;
+    !v.reasons.every(isReason) || !isThresholds(v.thresholds) || typeof v.online !== 'boolean' || !isNumOrNull(v.receivedAt) ||
+    !isNumOrNull(v.attemptedAt) || !isStrOrNull(v.error) || !isNumOrNull(v.uptimeSeconds)) return false;
   const { cpu, memory, disk, container: c } = v;
   return (cpu === null || (isRecord(cpu) && isNum(cpu.cores) && isNumOrNull(cpu.percent) && isLoad(cpu.load))) &&
     (memory === null || isMemory(memory)) && (disk === null || isDisk(disk)) &&
@@ -97,7 +101,16 @@ export async function getServerStatus(): Promise<ServerStatus> {
 
 /** The last 24 hours, a sample a minute, oldest first. */
 export async function getServerHistory(): Promise<ServerSample[]> {
-  const body = await getJson('/api/server-status/history');
+  return samplesFrom('/api/server-status/history');
+}
+
+/** The contest VM's last 24 hours, a sample about every 5 minutes, oldest first. */
+export async function getServerVmHistory(): Promise<ServerSample[]> {
+  return samplesFrom('/api/server-status/vm/history');
+}
+
+async function samplesFrom(path: string): Promise<ServerSample[]> {
+  const body = await getJson(path);
   if (!Array.isArray(body) || !body.every(isSample)) throw new Error(BAD_SHAPE);
   return body.map(({ at, cpu, memory, disk }) => ({ at, cpu, memory, disk }));
 }

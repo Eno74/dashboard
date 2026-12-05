@@ -133,7 +133,7 @@ func main() {
 		webDir = defaultWebDir
 	}
 	s := &server{db: db, webDir: webDir, hackathons: hackathons.New(db), serverStatus: serverstatus.Load(db)}
-	s.serverStatus.WatchVM(s.hackathons.VMReading)
+	s.serverStatus.WatchVM(s.hackathons.VMReading, s.hackathons.VMHistory)
 	s.calendar = calendar.New(db, google, tokens)
 	s.auth = auth.New(db, google, tokens, s.calendar.Forget)
 	if s.stocksLink, err = stockslink.Load(db); err != nil {

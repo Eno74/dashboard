@@ -63,6 +63,7 @@ const vm: VmStatus = {
   enabled: true,
   level: 'warn',
   reasons: [{ level: 'warn', metric: 'stale', name: '', value: 20, limit: 15 }],
+  thresholds: { cpu: { warn: 85, problem: 95 }, memory: { warn: 85, problem: 95 }, disk: { warn: 85, problem: 95 }, temperature: { warn: 80, problem: 90 } },
   online: false,
   receivedAt: 1_796_294_517_000,
   attemptedAt: 1_796_295_717_000,
@@ -88,6 +89,7 @@ describe('contest VM API', () => {
     ['a container without up', { ...vm, container: { name: 'contest-harness', state: 'running' } }],
     ['an unknown reason', { ...vm, reasons: [{ level: 'warn', metric: 'vm', name: '', value: null, limit: null }] }],
     ['no load', { ...vm, cpu: { cores: 1, percent: 3, load: null } }],
+    ['no thresholds', { ...vm, thresholds: undefined }],
   ])('refuses %s', async (_name, body) => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(body)));
     await expect(getServerVm()).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');

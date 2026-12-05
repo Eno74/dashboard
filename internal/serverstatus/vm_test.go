@@ -93,15 +93,31 @@ func TestJudgeVM(t *testing.T) {
 func TestVMRoute(t *testing.T) {
 	f := newFixture(t, "")
 	path := "/api/server-status/vm"
-	testutil.Expect(t, testutil.Do(f.anonymous, http.MethodGet, path, ""), http.StatusUnauthorized)
-	testutil.Expect(t, testutil.Do(f.other, http.MethodGet, path, ""), http.StatusForbidden)
-	if v := decode[VM](t, testutil.Body(t, f.owner, http.MethodGet, path, "", http.StatusOK)); v.Enabled {
+	for _, p := range []string{path, path + "/history"} {
+		testutil.Expect(t, testutil.Do(f.anonymous, http.MethodGet, p, ""), http.StatusUnauthorized)
+		testutil.Expect(t, testutil.Do(f.other, http.MethodGet, p, ""), http.StatusForbidden)
+	}
+	if v := decode[VM](t, testutil.Body(t, f.owner, http.MethodGet, path, "", http.StatusOK)); v.Enabled || v.Thresholds.CPU.Warn != 85 {
 		t.Fatalf("without WatchVM = %+v", v)
 	}
-	f.s.WatchVM(func(context.Context) (shared.VMReading, error) { return vmReading(f.now), nil })
+	if body := testutil.Body(t, f.owner, http.MethodGet, path+"/history", "", http.StatusOK); body != "[]" {
+		t.Fatalf("history without WatchVM = %q", body)
+	}
+	var from time.Time
+	history := func(_ context.Context, since time.Time) ([]shared.VMSample, error) {
+		from = since
+		r := vmReading(f.now)
+		return []shared.VMSample{{At: 1, Host: *r.Host}, {At: 2, Host: shared.VMHost{}}}, nil
+	}
+	f.s.WatchVM(func(context.Context) (shared.VMReading, error) { return vmReading(f.now), nil }, history)
 	if v := decode[VM](t, testutil.Body(t, f.owner, http.MethodGet, path, "", http.StatusOK)); !v.Online || v.Container == nil {
 		t.Fatalf("watched = %+v", v)
 	}
-	f.s.WatchVM(func(context.Context) (shared.VMReading, error) { return shared.VMReading{}, errors.New("db") })
+	samples := decode[[]Sample](t, testutil.Body(t, f.owner, http.MethodGet, path+"/history", "", http.StatusOK))
+	if !from.Equal(f.now.Add(-24*time.Hour)) || len(samples) != 2 || *samples[0].CPU != 40 || *samples[0].Memory != 75 ||
+		*samples[0].Disk != 50 || samples[1].CPU != nil || samples[1].Memory != nil || samples[1].Disk != nil {
+		t.Fatalf("history from %v = %+v", from, samples)
+	}
+	f.s.WatchVM(func(context.Context) (shared.VMReading, error) { return shared.VMReading{}, errors.New("db") }, history)
 	testutil.Expect(t, testutil.Do(f.owner, http.MethodGet, path, ""), http.StatusInternalServerError)
 }
