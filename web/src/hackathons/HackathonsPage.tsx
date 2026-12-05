@@ -72,7 +72,7 @@ export function HackathonsPage() {
 }
 
 /** Filters, status and contest cards; placement in layoutConfig.ts. */
-export function HackathonsBoard() {
+function HackathonsBoard() {
   const cached = useCached(caches.hackathons);
   const { hackathonFilter: filter } = useStore(settings);
   const [search, setSearch] = useState('');

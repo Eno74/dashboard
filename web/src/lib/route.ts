@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react';
 
-// One HTML page, seven views. The hash picks the view, so the server needs no
+// One HTML page, six views. The hash picks the view, so the server needs no
 // route table and the browser's back button returns to the previous view. A view
 // may have sub-pages under its hash ('#/hackathons/runner'); those stay on the view.
-export type Route = 'start' | 'dashboard' | 'stocks' | 'hackathons' | 'mail' | 'server' | 'layout';
+// Any other hash shows the start screen.
+export type Route = 'start' | 'dashboard' | 'stocks' | 'hackathons' | 'mail' | 'server';
 
 export const DASHBOARD_HASH = '#/dashboard';
 export const START_HASH = '#/';
@@ -13,8 +14,6 @@ export const HACKATHONS_HASH = '#/hackathons';
 export const MAIL_HASH = '#/mail';
 /** Details of the server's own machine, opened from the server status widget. */
 export const SERVER_STATUS_HASH = '#/server';
-/** Preview of every page's layout from lib/layoutConfig.ts. */
-export const LAYOUT_HASH = '#/layout';
 
 /** Hash of the view a hash belongs to: '#/hackathons/runner' → '#/hackathons'. */
 export function pageHash(hash: string): string {
@@ -29,7 +28,6 @@ export function routeOf(full: string): Route {
   if (hash === HACKATHONS_HASH) return 'hackathons';
   if (hash === MAIL_HASH) return 'mail';
   if (hash === SERVER_STATUS_HASH) return 'server';
-  if (hash === LAYOUT_HASH) return 'layout';
   return 'start';
 }
 

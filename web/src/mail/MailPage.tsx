@@ -69,7 +69,7 @@ export function MailPage() {
 }
 
 /** The three mail panes; placement in layoutConfig.ts. */
-export function MailAccounts({ accountId }: { accountId: number }) {
+function MailAccounts({ accountId }: { accountId: number }) {
   const store = mailAccountsStoreFor(accountId);
   const accounts = useStore(store);
   const [notice, setNotice] = useState<string | null>(null);
