@@ -63,8 +63,14 @@ export function reasonText(reason: StatusReason): string {
     case 'unit-unknown': return `${reason.name} 상태 확인 불가`;
     case 'report': return `${reason.name} 계정 상태 보고 없음`;
     case 'stale': return reason.value === null || reason.limit === null ? 'VM 상태를 받은 적 없음'
-      : `마지막 수신 ${formatDuration(reason.value * 60)} 전 (기준 ${formatDuration(reason.limit * 60)})`;
+      : `마지막 수신 ${minutesText(reason.value)} 전 (기준 ${minutesText(reason.limit)})`;
   }
+}
+
+/** 15 → '15분', 60 → '1시간', 72 → '1시간 12분'. */
+function minutesText(minutes: number): string {
+  if (minutes < 60) return `${minutes}분`;
+  return minutes % 60 === 0 && minutes < 1440 ? `${minutes / 60}시간` : formatDuration(minutes * 60);
 }
 
 /** How long ago at was: '방금', '7분 전', '2시간 5분 전'. */
