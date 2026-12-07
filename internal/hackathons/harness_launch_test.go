@@ -246,7 +246,7 @@ func TestAutoStartChoice(t *testing.T) {
 }
 
 // With auto-start on, a pull launches one approved contest and waits for it; the next goes after it
-// moves on. capacity waits for the next pull; an unexpected code turns auto-start off and tells the
+// moves on. capacity waits; an unexpected code turns auto-start off and tells the
 // channel once.
 func TestAutoStartRun(t *testing.T) {
 	f, owner := newLaunchHarness(t)
@@ -291,11 +291,9 @@ func TestAutoStartRun(t *testing.T) {
 	}
 
 	f.answer("unknown_id")
-	// The pulls run milliseconds apart here; a repeat within 3 seconds would get the stored answer.
-	if _, err := f.s.db.Exec(`UPDATE harness_commands SET finished_at = finished_at - 60000`); err != nil {
-		t.Fatal(err)
-	}
-	sent = f.pull(5 * time.Minute)
+	f.forgetRepeats()
+	// capacity pauses launches for 15 minutes.
+	sent = f.pull(16 * time.Minute)
 	if got := f.launches(); len(got) != 3 || got[2].ID != "b" {
 		t.Fatalf("launches = %+v", got)
 	}
@@ -312,5 +310,138 @@ func TestAutoStartRun(t *testing.T) {
 	testutil.Expect(t, testutil.Do(owner, http.MethodPut, "/api/contest-harness/auto-start", `{"enabled":true}`), http.StatusNoContent)
 	if v := readView(t, owner); !v.AutoStart.Enabled || v.AutoStart.StoppedCode != nil {
 		t.Fatalf("turned on again = %+v", v.AutoStart)
+	}
+}
+
+// forgetRepeats ages the stored commands: the pulls here run milliseconds apart, and a repeat
+// within 3 seconds would get the stored answer instead of reaching the fake command account.
+func (f *fakeHarness) forgetRepeats() {
+	f.t.Helper()
+	if _, err := f.s.db.Exec(`UPDATE harness_commands SET finished_at = finished_at - 60000`); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// pullLaunch pulls after step and returns the ids it launched.
+func (f *fakeHarness) pullLaunch(step time.Duration) []string {
+	f.t.Helper()
+	before := len(f.launches())
+	f.forgetRepeats()
+	f.pull(step)
+	var ids []string
+	for _, c := range f.launches()[before:] {
+		ids = append(ids, c.ID)
+	}
+	return ids
+}
+
+func startAuto(t *testing.T, f *fakeHarness, owner http.Handler, ids ...string) {
+	t.Helper()
+	f.pull(0)
+	for _, id := range ids {
+		approve(t, owner, id, true, http.StatusNoContent)
+	}
+	testutil.Expect(t, testutil.Do(owner, http.MethodPut, "/api/contest-harness/auto-start", `{"enabled":true}`), http.StatusNoContent)
+}
+
+// wrong_state holds that contest for an hour while the others go on, and three in a row drop its
+// approval with one line to the channel.
+func TestAutoStartWrongState(t *testing.T) {
+	f, owner := newLaunchHarness(t)
+	f.export(launchDoc(gateEntry("a", "2026-12-20", 1, 1), gateEntry("b", "2026-12-30", 1, 1)), 0)
+	startAuto(t, f, owner, "a", "b")
+	f.answer("wrong_state")
+	for i, step := range []struct {
+		after time.Duration
+		want  string
+	}{{0, "a"}, {5 * time.Minute, "b"}, {5 * time.Minute, ""}, {61 * time.Minute, "a"}, {61 * time.Minute, "a"}, {time.Minute, "b"}} {
+		before := len(f.sent)
+		if got := strings.Join(f.pullLaunch(step.after), ","); got != step.want {
+			t.Fatalf("pull %d launched %q, want %q", i, got, step.want)
+		}
+		sent := f.sent[before:]
+		if dropped := i == 4; dropped != (len(sent) == 1 && strings.Contains(sent[0], "보류로 되돌렸습니다")) {
+			t.Fatalf("pull %d sent %q", i, sent)
+		}
+	}
+	v := readView(t, owner)
+	if entryView(t, v, "a").Approved || !entryView(t, v, "b").Approved || !v.AutoStart.Enabled {
+		t.Fatalf("after three wrong_state: %+v", v)
+	}
+}
+
+// capacity and busy pause every launch, longer with each in a row; ok resets the pause.
+func TestAutoStartCapacityBackoff(t *testing.T) {
+	f, owner := newLaunchHarness(t)
+	f.export(launchDoc(gateEntry("a", "2026-12-20", 1, 1)), 0)
+	startAuto(t, f, owner, "a")
+	f.answer("capacity")
+	for i, step := range []struct {
+		after time.Duration
+		want  string
+	}{{0, "a"}, {14 * time.Minute, ""}, {2 * time.Minute, "a"}, {29 * time.Minute, ""}, {2 * time.Minute, "a"}, {59 * time.Minute, ""}, {2 * time.Minute, "a"}} {
+		if i == 6 {
+			f.answer("busy")
+		}
+		if got := strings.Join(f.pullLaunch(step.after), ","); got != step.want {
+			t.Fatalf("pull %d launched %q, want %q", i, got, step.want)
+		}
+	}
+	if v := readView(t, owner); !v.AutoStart.Enabled {
+		t.Fatal("capacity turned auto-start off")
+	}
+}
+
+// A write to contest_autostart that fails holds auto-start off in memory: no launch until it goes
+// through on a later pull.
+func TestAutoStartFailedWrite(t *testing.T) {
+	f, owner := newLaunchHarness(t)
+	doc := launchDoc(gateEntry("a", "2026-12-20", 1, 1), gateEntry("b", "2026-12-30", 1, 1))
+	f.export(doc, 0)
+	startAuto(t, f, owner, "a", "b")
+	block := func(on bool) {
+		t.Helper()
+		q := `DROP TRIGGER block_autostart`
+		if on {
+			q = `CREATE TRIGGER block_autostart BEFORE UPDATE ON contest_autostart BEGIN SELECT RAISE(ABORT, 'blocked'); END`
+		}
+		if _, err := f.s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The accepted launch is not recorded: without the hold the next pull would launch again.
+	block(true)
+	if got := f.pullLaunch(5 * time.Minute); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("launched %q", got)
+	}
+	if got := f.pullLaunch(5 * time.Minute); len(got) != 0 {
+		t.Fatalf("launched %q with the write failing", got)
+	}
+	block(false)
+	if got := f.pullLaunch(5 * time.Minute); len(got) != 0 {
+		t.Fatalf("launched %q while a waits", got)
+	}
+	if v := readView(t, owner); v.AutoStart.LaunchedID == nil || *v.AutoStart.LaunchedID != "a" {
+		t.Fatalf("launch not recorded: %+v", v.AutoStart)
+	}
+
+	// A stop that is not written still stops.
+	setState(doc, "a", "plan_review")
+	f.export(doc, 0)
+	f.answer("unknown_id")
+	block(true)
+	if got := f.pullLaunch(5 * time.Minute); len(got) != 1 || got[0] != "b" {
+		t.Fatalf("launched %q", got)
+	}
+	f.answer("ok")
+	if got := f.pullLaunch(5 * time.Minute); len(got) != 0 {
+		t.Fatalf("launched %q after a stop", got)
+	}
+	block(false)
+	if got := f.pullLaunch(5 * time.Minute); len(got) != 0 {
+		t.Fatalf("launched %q after a stop", got)
+	}
+	if v := readView(t, owner); v.AutoStart.Enabled || v.AutoStart.StoppedCode == nil || *v.AutoStart.StoppedCode != "unknown_id" {
+		t.Fatalf("stop not recorded: %+v", v.AutoStart)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -111,8 +112,11 @@ func (s *Server) SetAutoStart(ctx context.Context, on bool) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO contest_autostart (id, enabled) VALUES (1, ?1)
 		 ON CONFLICT (id) DO UPDATE SET enabled = ?1, stopped_code = NULL, stopped_at = NULL`, on)
-	if err == nil && on {
-		s.PullHarnessSoon()
+	if err == nil {
+		s.auto.clear.Store(true)
+		if on {
+			s.PullHarnessSoon()
+		}
 	}
 	return err
 }
@@ -234,15 +238,59 @@ func autoStartChoice(v HarnessView, approved map[string]bool, auto AutoStartView
 	return &first, ""
 }
 
+// The backoffs of auto-start: a contest the harness answered wrong_state is skipped for
+// wrongStateHold, and its approval dropped after wrongStateLimit such answers in a row; capacity
+// and busy pause every launch for capacityPause, doubling with each such answer in a row up to
+// capacityPauseMax.
+const (
+	wrongStateHold   = time.Hour
+	wrongStateLimit  = 3
+	capacityPause    = 15 * time.Minute
+	capacityPauseMax = 2 * time.Hour
+)
+
+// autoStartState is what auto-start keeps in memory between pulls. pending is a write to
+// contest_autostart that failed: until it goes through, auto-start counts as off and launches
+// nothing. Only the pull goroutine touches it; SetAutoStart (the owner) asks it to start afresh
+// through clear, so the owner never waits on a launch in flight.
+type autoStartState struct {
+	clear      atomic.Bool
+	pending    func(context.Context) error
+	pauseUntil time.Time
+	busyRun    int                  // capacity or busy answers in a row
+	holdUntil  map[string]time.Time // contest id → skipped until
+	wrongRun   map[string]int       // contest id → wrong_state answers in a row
+}
+
+func (a *autoStartState) reset() {
+	a.pending, a.pauseUntil, a.busyRun, a.holdUntil, a.wrongRun = nil, time.Time{}, 0, nil, nil
+}
+
 // autoStart runs auto-start after a stored pull and returns the line to tell the channel ("" for
-// none): the launch it sent, or why it stopped. capacity, busy and wrong_state wait for the next
-// pull; any other failure turns auto-start off with its code.
+// none): the launch it sent, or why it stopped. capacity and busy pause launches (growing), and
+// wrong_state holds that contest for an hour and drops its approval after three in a row; any
+// other failure turns auto-start off with its code.
 func (s *Server) autoStart(ctx context.Context) string {
+	a := &s.auto
+	if a.clear.Swap(false) {
+		a.reset()
+	}
+	now := s.harness.now()
+	if a.pending != nil {
+		if err := a.pending(ctx); err != nil {
+			log.Printf("contest auto-start: %v", err)
+			return ""
+		}
+		a.pending = nil
+	}
 	auto, err := s.readAutoStart(ctx)
 	if err != nil || !auto.Enabled {
 		if err != nil {
 			log.Printf("contest auto-start: %v", err)
 		}
+		return ""
+	}
+	if now.Before(a.pauseUntil) {
 		return ""
 	}
 	view, err := s.readHarness(ctx)
@@ -255,7 +303,14 @@ func (s *Server) autoStart(ctx context.Context) string {
 		log.Printf("contest auto-start: %v", err)
 		return ""
 	}
-	launch, stop := autoStartChoice(view, approved, auto, s.harness.now())
+	for id, until := range a.holdUntil {
+		if now.Before(until) {
+			delete(approved, id)
+		} else {
+			delete(a.holdUntil, id)
+		}
+	}
+	launch, stop := autoStartChoice(view, approved, auto, now)
 	if stop != "" {
 		s.stopAutoStart(ctx, stop)
 		return "⚠️ 자동 시작을 멈췄습니다: 시작을 보낸 공모전이 30분 동안 시작되지 않았습니다 (`" + stop + "`). 진행 탭에서 다시 켤 수 있습니다."
@@ -264,27 +319,60 @@ func (s *Server) autoStart(ctx context.Context) string {
 		return ""
 	}
 	r := s.ExecuteCommand(ctx, Command{RequestID: newRequestID(), ID: launch.ID, Action: "launch", By: autoStartBy})
+	if r.Code != "capacity" && r.Code != "busy" {
+		a.busyRun = 0
+	}
+	if r.Code != "wrong_state" {
+		delete(a.wrongRun, launch.ID)
+	}
 	switch r.Code {
 	case "ok", "duplicate":
-		if _, err := s.db.ExecContext(ctx, `UPDATE contest_autostart SET launched_id = ?, launched_at = ? WHERE id = 1`,
-			launch.ID, s.harness.now().UnixMilli()); err != nil {
-			log.Printf("contest auto-start: %v", err)
-		}
+		id, at := launch.ID, now.UnixMilli()
+		a.write(ctx, func(ctx context.Context) error {
+			_, err := s.db.ExecContext(ctx, `UPDATE contest_autostart SET launched_id = ?, launched_at = ? WHERE id = 1`, id, at)
+			return err
+		})
 		return "▶️ 자동 시작: " + entryName(*launch)
-	case "capacity", "busy", "wrong_state":
+	case "capacity", "busy":
+		a.busyRun++
+		a.pauseUntil = now.Add(min(capacityPause<<(a.busyRun-1), capacityPauseMax))
 		return ""
+	case "wrong_state":
+		if a.holdUntil == nil {
+			a.holdUntil, a.wrongRun = map[string]time.Time{}, map[string]int{}
+		}
+		a.holdUntil[launch.ID] = now.Add(wrongStateHold)
+		if a.wrongRun[launch.ID]++; a.wrongRun[launch.ID] < wrongStateLimit {
+			return ""
+		}
+		delete(a.wrongRun, launch.ID)
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM contest_approvals WHERE contest_id = ?`, launch.ID); err != nil {
+			log.Printf("contest auto-start: %v", err)
+			return ""
+		}
+		return fmt.Sprintf("⚠️ 자동 시작: %s 시작이 %d번 연속 `wrong_state`라 진행 선택을 보류로 되돌렸습니다.", entryName(*launch), wrongStateLimit)
 	}
 	s.stopAutoStart(ctx, r.Code)
 	return "⚠️ 자동 시작을 멈췄습니다: " + entryName(*launch) + " 시작 실패 (`" + r.Code + "`). 진행 탭에서 다시 켤 수 있습니다."
 }
 
+// write runs a write to contest_autostart; when it fails it is kept in pending, which holds
+// auto-start off until it goes through.
+func (a *autoStartState) write(ctx context.Context, w func(context.Context) error) {
+	if err := w(ctx); err != nil {
+		log.Printf("contest auto-start: %v", err)
+		a.pending = w
+	}
+}
+
 // stopAutoStart turns auto-start off with the code that stopped it.
 func (s *Server) stopAutoStart(ctx context.Context, code string) {
 	log.Printf("contest auto-start stopped: %s", code)
-	if _, err := s.db.ExecContext(ctx, `UPDATE contest_autostart SET enabled = 0, stopped_code = ?, stopped_at = ? WHERE id = 1`,
-		code, s.harness.now().UnixMilli()); err != nil {
-		log.Printf("contest auto-start: %v", err)
-	}
+	at := s.harness.now().UnixMilli()
+	s.auto.write(ctx, func(ctx context.Context) error {
+		_, err := s.db.ExecContext(ctx, `UPDATE contest_autostart SET enabled = 0, stopped_code = ?, stopped_at = ? WHERE id = 1`, code, at)
+		return err
+	})
 }
 
 // newRequestID is a random UUID v4, the request_id of a command.

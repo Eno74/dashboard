@@ -13,6 +13,7 @@ type Server struct {
 	commands *commandChannel
 	owner    string
 	db       *sql.DB
+	auto     autoStartState
 	harness  *harnessPuller // nil: harness pull off (DASHBOARD_CONTEST_EXPORT_* unset or malformed)
 }
 
