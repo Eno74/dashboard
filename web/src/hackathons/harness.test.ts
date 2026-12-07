@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  attentionItems, blockerCodes, harnessAgeText, harnessDday, harnessScoreText, nextStep, progressEntries,
+  attentionItems, blockerCodes, gatePassEntries, harnessAgeText, harnessDday, harnessScoreText, nextStep, progressEntries,
 } from './harness.ts';
 import type { HarnessEntry, HarnessSnapshot } from './model.ts';
 
@@ -19,7 +19,7 @@ function snapshot(entries: HarnessEntry[], attention: HarnessSnapshot['attention
 }
 
 describe('progressEntries', () => {
-  it('lists the gate-passed and running states by deadline, none last, then priority', () => {
+  it('lists the routed, running and owner-review states by deadline, none last, then priority; gate passes apart', () => {
     const snap = snapshot([
       entry('no-deadline', 'running'),
       entry('hold', 'hold', { deadline: '2026-12-05' }),
@@ -28,8 +28,11 @@ describe('progressEntries', () => {
       entry('soon-high', 'plan_review', { deadline: '2026-12-10', priority: 9 }),
       entry('routed', 'routed', { deadline: '2026-12-20T18:00+09:00' }),
       entry('discovered', 'discovered', { deadline: '2026-12-06' }),
+      entry('open', 'gate_pass'),
+      entry('soon', 'gate_pass', { deadline: '2026-12-08' }),
     ]);
-    expect(progressEntries(snap).map((e) => e.id)).toEqual(['soon-high', 'soon-low', 'routed', 'late', 'no-deadline']);
+    expect(progressEntries(snap).map((e) => e.id)).toEqual(['soon-high', 'soon-low', 'routed', 'no-deadline']);
+    expect(gatePassEntries(snap).map((e) => e.id)).toEqual(['soon', 'late', 'open']);
   });
 });
 

@@ -1,39 +1,38 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PageLayout } from '../layout/PageLayout.tsx';
 import { formatTime } from '../widgets/CacheStatus.tsx';
 import { Card, CardState } from '../widgets/Card.tsx';
 import { errorMessage } from '../widgets/SaveStatus.tsx';
-import { getHarnessStatus, sendContestCommand } from './api.ts';
+import { getHarnessStatus, putAutoStart, putContestApproval, sendContestCommand } from './api.ts';
 import { webUrl } from './briefText.ts';
 import { hackathonDateText } from './hackathons.ts';
 import {
-  attentionItems, blockerCodes, HARNESS_STALE_MS, harnessAgeText, harnessDday, harnessNextName, harnessRankText, harnessScoreText,
-  harnessStateName, nextStep, progressEntries,
+  attentionItems, blockerCodes, gatePassEntries, HARNESS_STALE_MS, harnessAgeText, harnessDday, harnessNextName, harnessRankText,
+  harnessScoreText, harnessStateName, nextStep, progressEntries,
 } from './harness.ts';
-import type { ContestControl, HarnessAttention, HarnessEntry, HarnessStatus } from './model.ts';
+import type { ContestControl, HarnessAttention, HarnessAutoStart, HarnessEntry, HarnessStatus } from './model.ts';
 
 const REFRESH_MS = 60_000;
 
-/** The server's pull state, read again every minute while a harness tab is open. */
+/** The server's pull state, read again every minute while a harness tab is open; reload reads it now. */
 function useHarnessStatus() {
   // undefined: not loaded yet.
   const [status, setStatus] = useState<HarnessStatus | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const live = useRef(true);
 
+  const reload = useCallback(() => getHarnessStatus().then(
+    (next) => { if (live.current) { setStatus(next); setError(null); setNow(Date.now()); } },
+    (err: unknown) => { if (live.current) { setError(errorMessage(err)); setNow(Date.now()); } },
+  ), []);
   useEffect(() => {
-    let live = true;
-    const load = () => {
-      getHarnessStatus().then(
-        (next) => { if (live) { setStatus(next); setError(null); setNow(Date.now()); } },
-        (err: unknown) => { if (live) { setError(errorMessage(err)); setNow(Date.now()); } },
-      );
-    };
-    load();
-    const timer = setInterval(load, REFRESH_MS);
-    return () => { live = false; clearInterval(timer); };
-  }, []);
-  return { status, error, now };
+    live.current = true;
+    void reload();
+    const timer = setInterval(() => void reload(), REFRESH_MS);
+    return () => { live.current = false; clearInterval(timer); };
+  }, [reload]);
+  return { status, error, now, reload };
 }
 
 /** Where the snapshot came from and how old it is, the latest pull's failure, and the count of each state. */
@@ -75,15 +74,15 @@ function PullStatus({ status, error, now }: { status: HarnessStatus | undefined;
   );
 }
 
-function CommandButtons({ id, controls }: { id: string; controls: ContestControl[] }) {
-  const [selected, setSelected] = useState<ContestControl | null>(null);
-  const [text, setText] = useState('');
+/** Sends contest commands one at a time; a retry of the same command reuses its request id. */
+function useContestCommand() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState('');
   const pending = useRef(false);
   const retry = useRef({ key: '', uuid: '' });
-  async function run(control: ContestControl, note: string) {
-    if (pending.current) return;
+  /** Resolves true when the server answered (with any code). */
+  async function run(id: string, control: ContestControl, note: string): Promise<boolean> {
+    if (pending.current) return false;
     pending.current = true;
     setBusy(true);
     const key = JSON.stringify([id, control, note]);
@@ -91,13 +90,26 @@ function CommandButtons({ id, controls }: { id: string; controls: ContestControl
     try {
       setResult(await sendContestCommand(id, control, note, retry.current.uuid));
       retry.current.key = '';
-      setSelected(null);
-      setText('');
+      return true;
     } catch (err) {
       setResult(errorMessage(err));
+      return false;
     } finally {
       pending.current = false;
       setBusy(false);
+    }
+  }
+  return { busy, result, run };
+}
+
+function CommandButtons({ id, controls }: { id: string; controls: ContestControl[] }) {
+  const [selected, setSelected] = useState<ContestControl | null>(null);
+  const [text, setText] = useState('');
+  const { busy, result, run } = useContestCommand();
+  async function send(control: ContestControl, note: string) {
+    if (await run(id, control, note)) {
+      setSelected(null);
+      setText('');
     }
   }
   return <div>
@@ -105,9 +117,9 @@ function CommandButtons({ id, controls }: { id: string; controls: ContestControl
       key={control.action + (control.concept ?? '')} onClick={() => {
         if (['answer', 'approve_plan', 'approve_submit', 'skip'].includes(control.action)) {
           setSelected(control); setText('');
-        } else if (control.action !== 'resume_all' || window.confirm('새 작업 동결을 해제할까요?')) void run(control, '');
+        } else if (control.action !== 'resume_all' || window.confirm('새 작업 동결을 해제할까요?')) void send(control, '');
       }}>{control.label}</button>)}
-    {selected && <form onSubmit={(e) => { e.preventDefault(); void run(selected, text); }}>
+    {selected && <form onSubmit={(e) => { e.preventDefault(); void send(selected, text); }}>
       <label>{selected.label} 메시지<textarea required maxLength={4000} value={text}
         onChange={(e) => setText(e.target.value)} /></label>
       <button type="submit" className="pill" disabled={busy || !text.trim()}>보내기</button>
@@ -115,6 +127,158 @@ function CommandButtons({ id, controls }: { id: string; controls: ContestControl
     </form>}
     <p role="status">{busy ? '처리 중…' : result}</p>
   </div>;
+}
+
+/** The note a skip from the 게이트 통과 section carries to the harness. */
+const SKIP_NOTE = '사용자: 진행 탭에서 건너뜀';
+
+/** The owner's auto-start switch, with the code that stopped it. */
+function AutoStartSwitch({ autoStart, reload }: { autoStart: HarnessAutoStart; reload: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function toggle(enabled: boolean) {
+    setBusy(true);
+    setError('');
+    try {
+      await putAutoStart(enabled);
+      await reload();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="hackathons-autostart">
+      <label>
+        <input type="checkbox" role="switch" aria-checked={autoStart.enabled} checked={autoStart.enabled} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
+        {' '}자동 시작 {autoStart.enabled ? '켜짐' : '꺼짐'}
+      </label>
+      <p className="hackathons-sub">
+        켜면 5분마다 자료를 받은 뒤, 배정·진행 중인 공모전이 없고 새 작업 동결이 해제되어 있으면 진행으로 고른 것 중 마감이 가장 가까운 하나를
+        시작합니다. 마감 빠듯은 건너뜁니다. 끄면 진행으로 고른 줄마다 시작 버튼이 있습니다.
+      </p>
+      {autoStart.stoppedCode !== null && (
+        <p className="hackathons-runner-warning" role="alert">
+          자동 시작이 멈췄습니다: <code className="hackathons-harness-code">{autoStart.stoppedCode}</code>
+          {autoStart.stoppedAt !== null && <> · {formatTime(autoStart.stoppedAt)}</>}. 확인한 뒤 다시 켜 주세요.
+        </p>
+      )}
+      {error && <p className="cache-error" role="status">{error}</p>}
+    </div>
+  );
+}
+
+type GateChoice = 'run' | 'hold' | 'skip';
+
+const GATE_CHOICES: readonly { value: GateChoice; label: string }[] = [
+  { value: 'run', label: '진행' }, { value: 'hold', label: '보류' }, { value: 'skip', label: '건너뛰기' },
+];
+
+/** One gate-passed contest: its facts, and for the owner the 진행/보류/건너뛰기 choice and, with auto-start off, 시작. */
+function GatePassRow({ entry, now, autoStart, reload }: {
+  entry: HarnessEntry; now: number; autoStart: HarnessAutoStart | undefined; reload: () => Promise<void>;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [skipped, setSkipped] = useState(false);
+  const [error, setError] = useState('');
+  const command = useContestCommand();
+  const title = entry.title || entry.id;
+  const href = webUrl(entry.url);
+  const busy = saving || command.busy;
+  const choice: GateChoice = skipped ? 'skip' : entry.approved ? 'run' : 'hold';
+  const dday = harnessDday(entry.deadline, now);
+
+  async function choose(next: GateChoice) {
+    if (next === choice) return;
+    setError('');
+    if (next === 'skip') {
+      if (!window.confirm(`'${title}'을(를) 건너뛸까요? 하네스에 건너뛰기를 보내며 되돌릴 수 없습니다.`)) return;
+      if (await command.run(entry.id, { action: 'skip', label: '건너뛰기' }, SKIP_NOTE)) setSkipped(true);
+      return;
+    }
+    setSaving(true);
+    try {
+      await putContestApproval(entry.id, next === 'run');
+      await reload();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function launch() {
+    if (entry.tight && !window.confirm(`마감이 빠듯합니다 (${dday}, L${entry.level ?? '-'}). 그래도 시작할까요?`)) return;
+    void command.run(entry.id, { action: 'launch', label: '시작' }, '');
+  }
+
+  return (
+    <li className="hackathons-gate-row">
+      <div className="hackathons-card-top">
+        <span className="hackathons-source">
+          {entry.tight && <span className="hackathons-badge" data-tight="true">마감 빠듯</span>}{' '}{entry.id}
+        </span>
+        <span className="hackathons-deadline">{dday}</span>
+      </div>
+      <h3>{href === null ? title : <a href={href} target="_blank" rel="noopener noreferrer">{title}</a>}</h3>
+      <dl className="hackathons-brief-facts">
+        {entry.organizer && <><dt>주최</dt><dd>{entry.organizer}</dd></>}
+        <dt>마감</dt>
+        <dd>{entry.deadline === null ? '없음' : `${Number.isNaN(Date.parse(entry.deadline)) ? entry.deadline : hackathonDateText(entry.deadline)} (${dday})`}</dd>
+        <dt>등급</dt><dd>{harnessRankText(entry)}{entry.type !== null && ` · ${entry.type}`}</dd>
+      </dl>
+      {entry.reasons.length > 0 && (
+        <details>
+          <summary className="hackathons-sub">통과 이유 {entry.reasons.length}개</summary>
+          <ul className="hackathons-harness-list">{entry.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+        </details>
+      )}
+      {autoStart !== undefined && (
+        <div className="hackathons-gate-actions">
+          <fieldset className="hackathons-gate-choice" disabled={busy || skipped}>
+            <legend className="hackathons-visually-hidden">{title} 진행 여부</legend>
+            {GATE_CHOICES.map(({ value, label }) => (
+              <label key={value}>
+                <input type="radio" name={`gate-${entry.id}`} value={value} checked={choice === value} onChange={() => void choose(value)} />
+                {' '}{label}
+              </label>
+            ))}
+          </fieldset>
+          {entry.approved && !skipped && (autoStart.enabled
+            ? <span className="hackathons-sub">
+              {autoStart.launchedId === entry.id && autoStart.launchedAt !== null
+                ? `자동 시작 보냄 · ${formatTime(autoStart.launchedAt)}`
+                : entry.tight ? '마감 빠듯이라 자동 시작에서 뺍니다' : '자동 시작 대기'}
+            </span>
+            : <button type="button" className="pill pill-primary" disabled={busy} onClick={launch}>시작</button>)}
+        </div>
+      )}
+      {(command.busy || command.result || error) && (
+        <p role="status" className={error ? 'cache-error' : 'hackathons-sub'}>{command.busy ? '처리 중…' : error || command.result}</p>
+      )}
+    </li>
+  );
+}
+
+/** Every gate-passed contest; the owner also gets the auto-start switch and a choice per contest. */
+function GatePassCard({ status, entries, now, reload }: {
+  status: HarnessStatus | undefined; entries: HarnessEntry[]; now: number; reload: () => Promise<void>;
+}) {
+  if (status?.snapshot == null) return null;
+  const autoStart = status.canCommand ? status.autoStart : undefined;
+  return (
+    <Card title={`게이트 통과 (${entries.length})`}>
+      {autoStart !== undefined && <AutoStartSwitch autoStart={autoStart} reload={reload} />}
+      {entries.length === 0
+        ? <CardState kind="empty">게이트를 통과한 공모전이 없습니다.</CardState>
+        : (
+          <ul className="hackathons-gate-list">
+            {entries.map((entry) => <GatePassRow key={entry.id} entry={entry} now={now} autoStart={autoStart} reload={reload} />)}
+          </ul>
+        )}
+    </Card>
+  );
 }
 
 /** Title as a link when the contest has an http(s) page (checked again here); every export text is rendered as text. */
@@ -152,13 +316,14 @@ function AttentionList({ items }: { items: HarnessAttention[] }) {
 }
 
 /**
- * Progress tab (#/hackathons/progress): the contest harness's contests that passed the gate or are under way, soonest
- * deadline first, with level, latest score and the next step.
+ * Progress tab (#/hackathons/progress): the contest harness's contests under way, soonest deadline first, with level,
+ * latest score and the next step; then the gate-passed ones, which the owner chooses to run.
  */
 export function HarnessProgressLayout() {
-  const { status, error, now } = useHarnessStatus();
+  const { status, error, now, reload } = useHarnessStatus();
   const snap = status?.snapshot ?? null;
   const entries = snap === null ? [] : progressEntries(snap);
+  const passed = snap === null ? [] : gatePassEntries(snap);
   return (
     <PageLayout
       page="hackathonsProgress"
@@ -176,7 +341,7 @@ export function HarnessProgressLayout() {
         ),
         entries: (
           <>
-            {snap !== null && entries.length === 0 && <Card><CardState kind="empty">게이트를 통과했거나 진행 중인 공모전이 없습니다.</CardState></Card>}
+            {snap !== null && entries.length === 0 && <Card><CardState kind="empty">배정됐거나 진행 중인 공모전이 없습니다.</CardState></Card>}
             <div className="hackathons-cards">
               {snap !== null && entries.map((entry) => {
                 const next = nextStep(snap, entry.id);
@@ -201,6 +366,7 @@ export function HarnessProgressLayout() {
             </div>
           </>
         ),
+        gatePass: <GatePassCard status={status} entries={passed} now={now} reload={reload} />,
       }}
     />
   );

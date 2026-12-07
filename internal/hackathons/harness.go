@@ -270,6 +270,11 @@ func (s *Server) pullHarness(ctx context.Context) {
 		} else {
 			lines = append(lines, harnessEvents(prev, snap, now)...)
 		}
+		if s.CommandsEnabled() {
+			if line := s.autoStart(ctx); line != "" {
+				lines = append(lines, line)
+			}
+		}
 	}
 	if h.send != nil {
 		h.notify(ctx, lines)
@@ -299,8 +304,16 @@ func (s *Server) storeHarnessSnapshot(ctx context.Context, snap *HarnessSnapshot
 		return nil, false, err
 	}
 	ids := make([]string, len(snap.Entries))
+	passed := []string{} // "[]", not null, so json_each lists nothing
 	for i, e := range snap.Entries {
 		ids[i] = e.ID
+		if e.State == "gate_pass" {
+			passed = append(passed, e.ID)
+		}
+	}
+	passedList, err := json.Marshal(passed)
+	if err != nil {
+		return nil, false, err
 	}
 	idList, err := json.Marshal(ids)
 	if err != nil {
@@ -333,6 +346,10 @@ func (s *Server) storeHarnessSnapshot(ctx context.Context, snap *HarnessSnapshot
 	if _, err = tx.ExecContext(ctx, `DELETE FROM harness_states WHERE contest_id NOT IN (SELECT value FROM json_each(?))`, string(idList)); err != nil {
 		return nil, false, err
 	}
+	// An approval lasts while its contest stays gate-passed.
+	if _, err = tx.ExecContext(ctx, `DELETE FROM contest_approvals WHERE contest_id NOT IN (SELECT value FROM json_each(?))`, string(passedList)); err != nil {
+		return nil, false, err
+	}
 	for _, e := range snap.Entries {
 		if _, err = tx.ExecContext(ctx,
 			`INSERT INTO harness_states (contest_id, state, since) VALUES (?1, ?2, ?3)
@@ -349,6 +366,7 @@ func (s *Server) storeHarnessSnapshot(ctx context.Context, snap *HarnessSnapshot
 type HarnessView struct {
 	NewWorkFrozen *bool                `json:"newWorkFrozen"`
 	CanCommand    bool                 `json:"canCommand,omitempty"`
+	AutoStart     *AutoStartView       `json:"autoStart,omitempty"` // the owner's only
 	Enabled       bool                 `json:"enabled"`
 	PulledAt      *int64               `json:"pulledAt"`
 	AttemptedAt   *int64               `json:"attemptedAt"`
@@ -365,11 +383,14 @@ type HarnessSnapshotView struct {
 	Attention   []HarnessAttention `json:"attention"`
 }
 
-// HarnessEntryView is an entry with the Unix ms the dashboard first saw it in its state.
+// HarnessEntryView is an entry with the Unix ms the dashboard first saw it in its state. A
+// gate-passed entry carries Tight (launchTight) and, for the owner, Approved (진행).
 type HarnessEntryView struct {
 	HarnessEntry
 	Controls []shared.ContestControl `json:"controls,omitempty"`
 	Since    *int64                  `json:"since"`
+	Approved bool                    `json:"approved,omitempty"`
+	Tight    bool                    `json:"tight,omitempty"`
 }
 
 // readHarness reads the stored pull state; Snapshot stays nil before the first valid export.
@@ -434,12 +455,31 @@ func (s *Server) getHarness(w http.ResponseWriter, r *http.Request, uid int64) {
 		return
 	}
 	view.CanCommand = s.commandOwner(r.Context(), uid) != ""
+	var approved map[string]bool
+	if view.CanCommand {
+		auto, err := s.readAutoStart(r.Context())
+		if err == nil {
+			approved, err = s.readApprovals(r.Context())
+		}
+		if err != nil {
+			shared.InternalError(w, "read contest auto-start", err)
+			return
+		}
+		view.AutoStart = &auto
+	}
 	if view.Snapshot != nil {
+		now := time.Now()
+		if s.harness != nil {
+			now = s.harness.now()
+		}
 		attention := groupedAttention(&HarnessSnapshot{Attention: view.Snapshot.Attention})
 		for i := range view.Snapshot.Entries {
 			e := &view.Snapshot.Entries[i]
 			if view.CanCommand {
 				e.Controls = controls(e.HarnessEntry, attention[e.ID])
+			}
+			if e.State == "gate_pass" {
+				e.Approved, e.Tight = approved[e.ID], launchTight(e.HarnessEntry, now)
 			}
 			e.RequestToken = ""
 		}

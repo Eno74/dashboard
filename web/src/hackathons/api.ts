@@ -14,6 +14,7 @@ import type {
   HackathonPlace,
   HackathonSource,
   HarnessAttention,
+  HarnessAutoStart,
   HarnessEntry,
   HarnessScore,
   HarnessSnapshot,
@@ -133,12 +134,30 @@ export async function sendContestCommand(id: string, control: ContestControl, te
   return `${result.message} (${result.code})`;
 }
 
+/** PUT /api/contest-harness/approvals/{id}: the owner marks a gate-passed contest to run (진행) or puts it on hold (보류). */
+export async function putContestApproval(id: string, approved: boolean): Promise<void> {
+  await request(`/api/contest-harness/approvals/${encodeURIComponent(id)}`, {
+    method: 'PUT', headers: JSON_BODY_HEADERS, body: JSON.stringify({ approved }),
+  });
+}
+
+/** PUT /api/contest-harness/auto-start: the owner turns contest auto-start on or off. */
+export async function putAutoStart(enabled: boolean): Promise<void> {
+  await request('/api/contest-harness/auto-start', { method: 'PUT', headers: JSON_BODY_HEADERS, body: JSON.stringify({ enabled }) });
+}
+
+function isAutoStart(v: unknown): v is HarnessAutoStart {
+  return isRecord(v) && typeof v.enabled === 'boolean' && isStrOrNull(v.stoppedCode) && isNumOrNull(v.stoppedAt) &&
+    isStrOrNull(v.launchedId) && isNumOrNull(v.launchedAt);
+}
+
 function isHarnessEntry(v: unknown): v is HarnessEntry {
   return isRecord(v) && typeof v.id === 'string' && typeof v.title === 'string' && typeof v.organizer === 'string' &&
     typeof v.url === 'string' && isStrOrNull(v.deadline) && typeof v.state === 'string' && isStrOrNull(v.type) &&
     isNumOrNull(v.level) && isNumOrNull(v.priority) && isStringArray(v.questions) && isStringArray(v.reasons) &&
     (v.latestScore === null || isHarnessScore(v.latestScore)) && isStrOrNull(v.updatedAt) && isNumOrNull(v.since) &&
-    (v.controls === undefined || (Array.isArray(v.controls) && v.controls.every(isControl)));
+    (v.controls === undefined || (Array.isArray(v.controls) && v.controls.every(isControl))) &&
+    (v.tight === undefined || typeof v.tight === 'boolean') && (v.approved === undefined || typeof v.approved === 'boolean');
 }
 
 function isHarnessAttention(v: unknown): v is HarnessAttention {
@@ -152,7 +171,8 @@ function isHarnessSnapshot(v: unknown): v is HarnessSnapshot {
 
 function isHarnessStatus(v: unknown): v is HarnessStatus {
   return isRecord(v) && (v.newWorkFrozen == null || typeof v.newWorkFrozen === 'boolean') && typeof v.enabled === 'boolean' && isNumOrNull(v.pulledAt) && isNumOrNull(v.attemptedAt) &&
-    isStrOrNull(v.error) && isNumOrNull(v.failingSince) && (v.snapshot === null || isHarnessSnapshot(v.snapshot));
+    isStrOrNull(v.error) && isNumOrNull(v.failingSince) && (v.snapshot === null || isHarnessSnapshot(v.snapshot)) &&
+    (v.autoStart === undefined || isAutoStart(v.autoStart));
 }
 
 /** GET /api/contest-harness: the contest harness's latest snapshot as the server pulled it. */
@@ -162,13 +182,19 @@ export async function getHarnessStatus(): Promise<HarnessStatus> {
   if (!isHarnessStatus(v)) throw new Error(BAD_SHAPE);
   const snap = v.snapshot;
   return {
-    canCommand: v.canCommand === true, enabled: v.enabled, pulledAt: v.pulledAt, attemptedAt: v.attemptedAt, error: v.error, failingSince: v.failingSince,
+    newWorkFrozen: v.newWorkFrozen ?? null, canCommand: v.canCommand === true, enabled: v.enabled, pulledAt: v.pulledAt, attemptedAt: v.attemptedAt,
+    error: v.error, failingSince: v.failingSince,
+    autoStart: v.autoStart && {
+      enabled: v.autoStart.enabled, stoppedCode: v.autoStart.stoppedCode, stoppedAt: v.autoStart.stoppedAt,
+      launchedId: v.autoStart.launchedId, launchedAt: v.autoStart.launchedAt,
+    },
     snapshot: snap === null ? null : {
       generatedAt: snap.generatedAt,
       counts: Object.fromEntries(Object.entries(snap.counts)),
       entries: snap.entries.map((e) => ({
         controls: e.controls, id: e.id, title: e.title, organizer: e.organizer, url: e.url, deadline: e.deadline, state: e.state, type: e.type,
         level: e.level, priority: e.priority, questions: [...e.questions], reasons: [...e.reasons], updatedAt: e.updatedAt, since: e.since,
+        tight: e.tight === true, approved: e.approved === true,
         latestScore: e.latestScore === null ? null
           : { stage: e.latestScore.stage, total: e.latestScore.total, target: e.latestScore.target, verdict: e.latestScore.verdict },
       })),

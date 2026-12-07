@@ -26,8 +26,8 @@ export function harnessStateName(state: string): string {
   return HARNESS_STATE_NAMES[state] ?? state;
 }
 
-/** States the progress tab lists, in the order of the harness pipeline. */
-export const PROGRESS_STATES: readonly string[] = ['gate_pass', 'routed', 'running', 'plan_review', 'awaiting_approval'];
+/** States the progress tab's main list shows, in the order of the harness pipeline; gate_pass has a section of its own. */
+export const PROGRESS_STATES: readonly string[] = ['routed', 'running', 'plan_review', 'awaiting_approval'];
 
 /** States that wait for the owner, most urgent first. */
 const OWNER_STATES: readonly string[] = ['awaiting_approval', 'plan_review', 'hold'];
@@ -42,9 +42,14 @@ function byDeadline(a: HarnessEntry, b: HarnessEntry): number {
   return (b.priority ?? -Infinity) - (a.priority ?? -Infinity) || a.title.localeCompare(b.title, 'ko');
 }
 
-/** The contests the progress tab lists: gate-passed, routed, running or waiting on review or approval, by deadline. */
+/** The contests the progress tab lists: routed, running or waiting on review or approval, by deadline. */
 export function progressEntries(snapshot: HarnessSnapshot): HarnessEntry[] {
   return snapshot.entries.filter((e) => PROGRESS_STATES.includes(e.state)).sort(byDeadline);
+}
+
+/** The gate-passed contests the progress tab's 게이트 통과 section lists, by deadline as auto-start takes them. */
+export function gatePassEntries(snapshot: HarnessSnapshot): HarnessEntry[] {
+  return snapshot.entries.filter((e) => e.state === 'gate_pass').sort(byDeadline);
 }
 
 /** The next step the harness gives for a contest: its first attention item's, by name. */

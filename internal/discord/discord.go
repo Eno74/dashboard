@@ -102,6 +102,10 @@ type Bot struct {
 
 	panel *Panel  // set by KeepPanel; nil: button presses are refused
 	seen  *replay // interactions already answered
+
+	// Set by EnableAutoStart; nil: the panel has no auto-start switch.
+	autoStart    func() bool
+	setAutoStart func(context.Context, bool) error
 }
 
 // LoadStatus reads the server status bot's settings (DISCORD_BOT_TOKEN, DISCORD_APP_PUBLIC_KEY,

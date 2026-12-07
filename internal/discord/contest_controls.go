@@ -49,6 +49,12 @@ func (b *Bot) EnableCommands(run func(context.Context, shared.Command) shared.Co
 	b.gateNonce = nonce()
 }
 
+// EnableAutoStart gives the panel a switch for contest auto-start: get reads whether it is on, set
+// turns it on or off. Only the owner can press it.
+func (b *Bot) EnableAutoStart(get func() bool, set func(context.Context, bool) error) {
+	b.autoStart, b.setAutoStart = get, set
+}
+
 func (b *Bot) ThreadAlert(ctx context.Context, id, content string, controls []shared.ContestControl, create bool) error {
 	if !contestKey.MatchString(id) {
 		return errors.New("invalid contest id")
