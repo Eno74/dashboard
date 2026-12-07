@@ -84,7 +84,7 @@ it('maps every dashboard stocks address, old bookmarks included, to the same sto
 });
 
 it('keeps the contest tabs on the contests view and reads each one back', () => {
-  for (const tab of ['apply', 'progress', 'attention', 'runner', 'briefs'] as const) {
+  for (const tab of ['apply', 'progress', 'attention'] as const) {
     expect(routeOf(hackathonsHash(tab))).toBe('hackathons');
     expect(hackathonsTabOf(hackathonsHash(tab))).toBe(tab);
   }

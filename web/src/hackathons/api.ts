@@ -1,12 +1,9 @@
-// Contest requests (/api/hackathons, /api/contest-marks, /api/contest-briefs) on the shared request helpers of lib/api.ts.
+// Contest requests (/api/hackathons, /api/contest-marks) on the shared request helpers of lib/api.ts.
 import { BAD_SHAPE, JSON_BODY_HEADERS, JSON_HEADERS, readJson, request } from '../lib/api.ts';
 import { isNum, isNumOrNull, isRecord, isStrOrNull, isStringArray } from '../lib/guards.ts';
 import { CONTEST_FIELDS, CONTEST_TARGETS, HACKATHON_SOURCES } from './hackathons.ts';
 import type {
   ContestControl,
-  ContestBrief,
-  ContestBriefFailure,
-  ContestBriefState,
   ContestField,
   ContestMark,
   ContestMarkStatus,
@@ -21,9 +18,6 @@ import type {
   HarnessScore,
   HarnessSnapshot,
   HarnessStatus,
-  RunnerFallbackReason,
-  RunnerRun,
-  RunnerStatus,
 } from './model.ts';
 
 export function isHackathonSource(value: unknown): value is HackathonSource {
@@ -118,87 +112,6 @@ export async function putContestMark(id: string, status: ContestMarkStatus | nul
   const url = new TextEncoder().encode(contest.url).length <= 1000 ? contest.url : '';
   const body = { id, status, title: [...contest.title].slice(0, 500).join(''), url, end: contest.end };
   await request('/api/contest-marks', { method: 'PUT', headers: JSON_BODY_HEADERS, body: JSON.stringify(body) });
-}
-
-function isContestBriefFailure(v: unknown): v is ContestBriefFailure {
-  return isRecord(v) && isNum(v.at) && typeof v.backend === 'string' && typeof v.model === 'string' && typeof v.error === 'string';
-}
-
-function isContestBriefState(v: unknown): v is ContestBriefState {
-  return isRecord(v) && typeof v.id === 'string' && (v.status === 'requested' || v.status === 'done') &&
-    typeof v.title === 'string' && typeof v.url === 'string' && isStrOrNull(v.end) &&
-    typeof v.requestedAt === 'number' && Number.isFinite(v.requestedAt) && isNumOrNull(v.storedAt) &&
-    isStrOrNull(v.backend) && isStrOrNull(v.model) && isNumOrNull(v.generatedAt) &&
-    (v.failure === null || isContestBriefFailure(v.failure));
-}
-
-/** GET /api/contest-briefs: every contest a brief was asked for, latest request first. */
-export async function getContestBriefs(): Promise<ContestBriefState[]> {
-  const response = await request('/api/contest-briefs', { headers: JSON_HEADERS });
-  const body = await readJson(response);
-  if (!Array.isArray(body) || !body.every(isContestBriefState)) throw new Error(BAD_SHAPE);
-  return body.map(({ id, status, title, url, end, requestedAt, storedAt, backend, model, generatedAt, failure }) => ({
-    id, status, title, url, end, requestedAt, storedAt, backend, model, generatedAt,
-    failure: failure === null ? null : { at: failure.at, backend: failure.backend, model: failure.model, error: failure.error },
-  }));
-}
-
-/**
- * POST /api/contest-briefs/requests asks the contest runner for a brief of the contest as shown; one already waiting
- * keeps its place. The title is cut to the server's 500 characters.
- */
-export async function requestContestBrief(id: string, contest: ContestMarkSnapshot): Promise<void> {
-  const body = { id, title: [...contest.title].slice(0, 500).join(''), url: contest.url, end: contest.end };
-  await request('/api/contest-briefs/requests', { method: 'POST', headers: JSON_BODY_HEADERS, body: JSON.stringify(body) });
-}
-
-/** GET /api/contest-briefs/brief: the stored brief of one contest (404 before one). */
-export async function getContestBrief(id: string): Promise<ContestBrief> {
-  const response = await request(`/api/contest-briefs/brief?${new URLSearchParams({ id })}`, { headers: JSON_HEADERS });
-  const v = await readJson(response);
-  if (!isRecord(v) || typeof v.id !== 'string' || typeof v.summaryMd !== 'string' || typeof v.eligibility !== 'string' ||
-    typeof v.deadline !== 'string' || !isStringArray(v.requirements) || typeof v.judging !== 'string' ||
-    typeof v.draftMd !== 'string' || !isStringArray(v.sourceUrls) || typeof v.backend !== 'string' || typeof v.model !== 'string' ||
-    typeof v.generatedAt !== 'number' || typeof v.storedAt !== 'number') {
-    throw new Error(BAD_SHAPE);
-  }
-  return {
-    id: v.id, summaryMd: v.summaryMd, eligibility: v.eligibility, deadline: v.deadline, requirements: [...v.requirements],
-    judging: v.judging, draftMd: v.draftMd, sourceUrls: [...v.sourceUrls], backend: v.backend, model: v.model,
-    generatedAt: v.generatedAt, storedAt: v.storedAt,
-  };
-}
-
-const RUNNER_RESULTS: readonly unknown[] = ['ok', 'failed', 'skipped'] satisfies RunnerRun['result'][];
-const RUNNER_STATES: readonly unknown[] = ['idle', 'running', 'error'] satisfies RunnerStatus['state'][];
-const FALLBACK_REASONS: readonly unknown[] = ['limit-reached', 'not-signed-in', 'error', 'other'] satisfies RunnerFallbackReason[];
-
-function isRunnerRun(v: unknown): v is RunnerRun {
-  return isRecord(v) && isNum(v.at) && isStrOrNull(v.contestId) && isStrOrNull(v.contestTitle) && RUNNER_RESULTS.includes(v.result) &&
-    typeof v.backend === 'string' && typeof v.model === 'string' && typeof v.error === 'string';
-}
-
-function isRunnerStatus(v: unknown): v is RunnerStatus {
-  return isRecord(v) && typeof v.backend === 'string' && typeof v.model === 'string' && RUNNER_STATES.includes(v.state) &&
-    isStrOrNull(v.contestId) && isStrOrNull(v.contestTitle) && typeof v.fallbackActive === 'boolean' &&
-    (v.fallbackReason === null || FALLBACK_REASONS.includes(v.fallbackReason)) &&
-    (typeof v.cliSignedIn === 'boolean' || v.cliSignedIn === null) && isNumOrNull(v.cliSignInExpiresAt) &&
-    typeof v.lastError === 'string' && isNum(v.receivedAt) && typeof v.stale === 'boolean' &&
-    Array.isArray(v.runs) && v.runs.every(isRunnerRun);
-}
-
-/** GET /api/contest-runner: the contest runner's latest report, null when it never reported. */
-export async function getRunnerStatus(): Promise<RunnerStatus | null> {
-  const response = await request('/api/contest-runner', { headers: JSON_HEADERS });
-  const v = await readJson(response);
-  if (v === null) return null;
-  if (!isRunnerStatus(v)) throw new Error(BAD_SHAPE);
-  return {
-    backend: v.backend, model: v.model, state: v.state, contestId: v.contestId, contestTitle: v.contestTitle,
-    fallbackActive: v.fallbackActive, fallbackReason: v.fallbackReason, cliSignedIn: v.cliSignedIn,
-    cliSignInExpiresAt: v.cliSignInExpiresAt, lastError: v.lastError, receivedAt: v.receivedAt, stale: v.stale,
-    runs: v.runs.map(({ at, contestId, contestTitle, result, backend, model, error }) => ({ at, contestId, contestTitle, result, backend, model, error })),
-  };
 }
 
 function isHarnessScore(v: unknown): v is HarnessScore {

@@ -2,10 +2,8 @@ import { type ReactNode, useMemo } from 'react';
 import { ResponsiveGridLayout, useContainerWidth } from 'react-grid-layout';
 import { LoginPanel } from '../dashboard/LoginPanel.tsx';
 import { WidgetFrame } from '../dashboard/WidgetFrame.tsx';
-import { BriefsLayout } from '../hackathons/BriefsTab.tsx';
 import { HackathonsBoard } from '../hackathons/HackathonsPage.tsx';
 import { HarnessAttentionLayout, HarnessProgressLayout } from '../hackathons/HarnessTab.tsx';
-import { RunnerLayout } from '../hackathons/RunnerTab.tsx';
 import {
   BREAKPOINTS,
   breakpointFor,
@@ -118,10 +116,6 @@ function gridPreview(page: GridPageId, accountId: number | null): ReactNode {
       return <HarnessProgressLayout />;
     case 'hackathonsAttention':
       return <HarnessAttentionLayout />;
-    case 'hackathonsRunner':
-      return <RunnerLayout />;
-    case 'hackathonsBriefs':
-      return <BriefsLayout />;
     case 'serverStatus':
       return <ServerStatusBoard />;
     case 'serverStatusVm':
@@ -134,8 +128,6 @@ const PAGE_CLASS: Record<GridPageId, string> = {
   hackathons: 'hackathons',
   hackathonsProgress: 'hackathons',
   hackathonsAttention: 'hackathons',
-  hackathonsRunner: 'hackathons',
-  hackathonsBriefs: 'hackathons',
   mail: 'mail-page',
   serverStatus: 'server-status',
   serverStatusVm: 'server-status',
