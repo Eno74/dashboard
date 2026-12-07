@@ -33,7 +33,7 @@ type server struct {
 	mail     *mail.Server     // /api/mail/*
 
 	stocksLink   *stockslink.Server   // /api/stocks-link and /api/stocks-summary
-	hackathons   *hackathons.Server   // /api/hackathons, /api/contest-marks, /api/contest-harness and the runner API
+	hackathons   *hackathons.Server   // /api/hackathons, /api/contest-marks and /api/contest-harness
 	serverStatus *serverstatus.Server // /api/server-status* (status owner only)
 	statusBot    *discord.Bot         // /api/discord/interactions; nil when the server status bot is off
 	contestBot   *discord.Bot         // /api/discord/contest/interactions and the harness panel; nil when the contest bot is off

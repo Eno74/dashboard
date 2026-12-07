@@ -71,8 +71,6 @@ export const PAGE_CARDS = {
   hackathons: ['filters', 'status', 'contests'],
   hackathonsProgress: ['status', 'entries'],
   hackathonsAttention: ['status', 'items'],
-  hackathonsRunner: ['status', 'runs'],
-  hackathonsBriefs: ['summary', 'briefs'],
   mail: ['folders', 'messages', 'reader'],
   serverStatus: ['summary', 'cpu', 'memory', 'disks', 'history', 'services', 'processes', 'network', 'temperatures'],
   serverStatusVm: ['summary', 'cpu', 'memory', 'disk', 'container', 'history'],
@@ -125,19 +123,6 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
     title: '공모전 · 확인 필요',
     hash: hackathonsHash('attention'),
     columns: [{ span: 12, slots: ['status', 'items'] }],
-  },
-  hackathonsRunner: {
-    title: '공모전 · 러너',
-    hash: hackathonsHash('runner'),
-    columns: [
-      { span: 5, slots: ['status'] },
-      { span: 7, slots: ['runs'] },
-    ],
-  },
-  hackathonsBriefs: {
-    title: '공모전 · 현황',
-    hash: hackathonsHash('briefs'),
-    columns: [{ span: 12, slots: ['summary', 'briefs'] }],
   },
   mail: {
     title: '메일',
