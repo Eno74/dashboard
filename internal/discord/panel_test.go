@@ -433,3 +433,58 @@ func TestEmbedLimits(t *testing.T) {
 		t.Fatalf("%d fields kept", len(e.fields))
 	}
 }
+
+// The auto-start switch sets the state its button names, for the owner only, and redraws the panel
+// in its view with the other button.
+func TestPanelAutoStartSwitch(t *testing.T) {
+	api, url := newFakeAPI(t)
+	b, key := newBot(t, &contestApp, url)
+	db, err := store.Open(filepath.Join(t.TempDir(), "d.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	content := &fakeContent{text: "first"}
+	p := b.KeepPanel(db, testLink, content.render, func() { t.Fatal("the switch asked for a refresh") })
+	on := false
+	var set []bool
+	b.EnableAutoStart(func() bool { return on }, func(_ context.Context, v bool) error { set = append(set, v); on = v; return nil })
+	p.Update(context.Background())
+	toggle := func(m sentMessage) string {
+		t.Helper()
+		if len(m.Components) != 3 || len(m.Components[2].Components) != 1 {
+			t.Fatalf("components = %+v", m.Components)
+		}
+		return m.Components[2].Components[0].CustomID
+	}
+	if _, bodies := api.take(); len(bodies) == 0 || toggle(decodeMessage(t, bodies[0])) != "autostart:on" {
+		t.Fatalf("panel = %q", bodies)
+	}
+	press := func(customID, user string) *httptest.ResponseRecorder {
+		return serve(Answers{}, signed(b, key, testNow, buttonBody(customID, user, "901")), b)
+	}
+	if rec := press("autostart:on", testOther); !strings.Contains(rec.Body.String(), buttonRefusal) || len(set) != 0 {
+		t.Fatalf("another member = %s, set %v", rec.Body, set)
+	}
+	for _, customID := range []string{"autostart:", "autostart:yes", "autostart:on "} {
+		if rec := press(customID, testOwner); rec.Code != http.StatusBadRequest {
+			t.Errorf("custom_id %q = %d", customID, rec.Code)
+		}
+	}
+	for _, step := range []struct {
+		press, next string
+		on          bool
+	}{{"autostart:on", "autostart:off", true}, {"autostart:on", "autostart:off", true}, {"autostart:off", "autostart:on", false}} {
+		rec := press(step.press, testOwner)
+		var got updateResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Type != responseUpdate {
+			t.Fatalf("%s = %d %s", step.press, rec.Code, rec.Body)
+		}
+		if m := decodeMessage(t, string(got.Data)); toggle(m) != step.next || m.view(t) != "progress" || on != step.on {
+			t.Fatalf("%s: toggle %s, on %v", step.press, toggle(m), on)
+		}
+	}
+	if len(set) != 3 {
+		t.Fatalf("set = %v", set)
+	}
+}

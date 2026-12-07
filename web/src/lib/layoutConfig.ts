@@ -69,7 +69,7 @@ export interface BoardPage {
  */
 export const PAGE_CARDS = {
   hackathons: ['filters', 'status', 'contests'],
-  hackathonsProgress: ['status', 'entries'],
+  hackathonsProgress: ['status', 'entries', 'gatePass'],
   hackathonsAttention: ['status', 'items'],
   mail: ['folders', 'messages', 'reader'],
   serverStatus: ['summary', 'cpu', 'memory', 'disks', 'history', 'services', 'processes', 'network', 'temperatures'],
@@ -117,7 +117,7 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
   hackathonsProgress: {
     title: '공모전 · 진행',
     hash: hackathonsHash('progress'),
-    columns: [{ span: 12, slots: ['status', 'entries'] }],
+    columns: [{ span: 12, slots: ['status', 'entries', 'gatePass'] }],
   },
   hackathonsAttention: {
     title: '공모전 · 확인 필요',

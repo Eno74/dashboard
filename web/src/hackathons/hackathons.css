@@ -88,6 +88,18 @@
 .hackathons-badge[data-harness-state='running'] { background: #7ad2f224; color: #9fdcf5; }
 .hackathons-badge[data-harness-state='hold'] { background: #ffffff12; color: #c8d4ee; }
 .hackathons-badge[data-harness-state='plan_review'], .hackathons-badge[data-harness-state='awaiting_approval'] { background: #ffd27a1f; color: #ffd27a; }
+/* 게이트 통과 section: auto-start switch and one row per gate-passed contest. */
+.hackathons-autostart { display: flex; flex-direction: column; gap: .3rem; margin-bottom: .8rem; }
+.hackathons-autostart p { margin: 0; }
+.hackathons-gate-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.hackathons-gate-row { display: flex; flex-direction: column; gap: .4rem; padding: .8rem 0; border-top: 1px solid #e4ecff14; overflow-wrap: anywhere; }
+.hackathons-gate-row h3 { margin: 0; font-size: 1rem; line-height: 1.5; }
+.hackathons-gate-row h3 a { color: #e6ecf5; }
+.hackathons-gate-row h3 a:hover { color: var(--widget-accent); }
+.hackathons-gate-row p { margin: 0; }
+.hackathons-gate-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.hackathons-gate-choice { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: 0; padding: 0; border: 0; }
+.hackathons-badge[data-tight='true'] { background: #ffd27a1f; color: #ffd27a; }
 /* Wide screens show every filter; the fold button is for phones. */
 .hackathons-filter-toggle { display: none; }
 @media (max-width: 640px) {

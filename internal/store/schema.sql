@@ -232,3 +232,23 @@ CREATE TABLE IF NOT EXISTS contest_threads (
     nonce TEXT NOT NULL,
     controls TEXT NOT NULL
 );
+
+-- Gate-passed contests the owner chose to run (진행) on the progress tab
+-- (internal/hackathons/harness_launch.go); a contest without a row is on hold (보류). Rows leave
+-- when a stored snapshot no longer lists the contest as gate_pass.
+CREATE TABLE IF NOT EXISTS contest_approvals (
+  contest_id  TEXT    PRIMARY KEY,
+  approved_at INTEGER NOT NULL
+) STRICT;
+
+-- The contest auto-start switch (internal/hackathons/harness_launch.go); one row, id 1, after the
+-- owner first sets it. stopped_code/stopped_at: the command result that turned it off (NULL when
+-- the owner set it). launched_id/launched_at: its latest accepted launch, which it waits on.
+CREATE TABLE IF NOT EXISTS contest_autostart (
+  id           INTEGER PRIMARY KEY CHECK (id = 1),
+  enabled      INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  stopped_code TEXT,
+  stopped_at   INTEGER,
+  launched_id  TEXT,
+  launched_at  INTEGER
+) STRICT;

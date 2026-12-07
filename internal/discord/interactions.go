@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
@@ -187,6 +188,10 @@ func (b *Bot) command(w http.ResponseWriter, in *interaction, answers Answers) {
 
 // button answers a press on one of the panel's buttons by redrawing the message it is on.
 func (b *Bot) button(w http.ResponseWriter, in *interaction) {
+	if target, ok := strings.CutPrefix(in.Data.CustomID, autoStartPrefix); ok && b.setAutoStart != nil {
+		b.autoStartPress(w, in, target)
+		return
+	}
 	view, ok := b.app.panelAction(in.Data.CustomID)
 	switch {
 	case !ok || in.Message == nil:
@@ -201,6 +206,31 @@ func (b *Bot) button(w http.ResponseWriter, in *interaction) {
 		}
 		shared.WriteJSON(w, http.StatusOK, map[string]any{"type": responseUpdate, "data": json.RawMessage(body)})
 	}
+}
+
+// autoStartPress sets auto-start to target ("on" or "off", the state the button names) and redraws
+// the message in its view.
+func (b *Bot) autoStartPress(w http.ResponseWriter, in *interaction, target string) {
+	switch {
+	case (target != "on" && target != "off") || in.Message == nil:
+		http.Error(w, "unknown button", http.StatusBadRequest)
+		return
+	case in.userID() != b.ownerID:
+		reply(w, buttonRefusal, true)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := b.setAutoStart(ctx, target == "on"); err != nil {
+		shared.InternalError(w, "contest auto-start", err)
+		return
+	}
+	body, err := b.panel.show("", in.Message.ID)
+	if err != nil {
+		shared.InternalError(w, "discord panel", err)
+		return
+	}
+	shared.WriteJSON(w, http.StatusOK, map[string]any{"type": responseUpdate, "data": json.RawMessage(body)})
 }
 
 // verify checks Discord's Ed25519 signature over timestamp + body with the application's public

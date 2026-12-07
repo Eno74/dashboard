@@ -96,6 +96,24 @@ func (s *Server) HarnessPanel(view string, card HarnessCard) {
 		}
 	}
 	head := []string{"새 작업 동결 · " + freeze}
+	var approved map[string]bool
+	if s.CommandsEnabled() {
+		auto, err := s.readAutoStart(ctx)
+		if err == nil {
+			approved, err = s.readApprovals(ctx)
+		}
+		if err != nil {
+			log.Printf("contest harness panel: %v", err)
+		}
+		line := "자동 시작 · 꺼짐"
+		switch {
+		case auto.Enabled:
+			line = "자동 시작 · 켜짐"
+		case auto.StoppedCode != nil:
+			line += " (멈춤 `" + *auto.StoppedCode + "`)"
+		}
+		head = append(head, line)
+	}
 	if v.PulledAt == nil {
 		head = append(head, "아직 공모전 하네스 자료를 받지 못했습니다.")
 	} else {
@@ -135,7 +153,18 @@ func (s *Server) HarnessPanel(view string, card HarnessCard) {
 		card.AddField(fmt.Sprintf("⏰ 마감 %d일 안 · %d", panelSoonDays, len(b.soon)), panelList(lines, len(b.soon)))
 	case HarnessViewPassed:
 		lines := b.entryLines(b.passed, panelListed, func(e HarnessEntry) string {
-			return panelDday(e, b.now) + " " + panelNameID(e) + " · " + entryRank(e)
+			line := panelDday(e, b.now) + " " + panelNameID(e) + " · " + entryRank(e)
+			if approved != nil {
+				mark := " · 보류"
+				if approved[e.ID] {
+					mark = " · **진행**"
+				}
+				line += mark
+			}
+			if launchTight(e, b.now) {
+				line += " · 마감 빠듯"
+			}
+			return line
 		})
 		card.AddField(fmt.Sprintf("✅ 게이트 통과 · %d", len(b.passed)), panelList(lines, len(b.passed)))
 	default:

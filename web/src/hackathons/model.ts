@@ -134,6 +134,21 @@ export interface HarnessEntry {
   updatedAt: string | null;
   /** Unix ms the dashboard first saw the contest in `state`. */
   since: number | null;
+  /** gate_pass only: the deadline is closer than the contest's level needs (마감 빠듯); auto-start skips it. */
+  tight?: boolean;
+  /** gate_pass only, sent to the owner: the owner chose to run it (진행); otherwise it is on hold (보류). */
+  approved?: boolean;
+}
+
+/** The contest auto-start switch, sent to the owner only. */
+export interface HarnessAutoStart {
+  enabled: boolean;
+  /** The command result code that turned it off, with when; null when the owner set it. */
+  stoppedCode: string | null;
+  stoppedAt: number | null;
+  /** The latest launch it sent that the harness accepted. */
+  launchedId: string | null;
+  launchedAt: number | null;
 }
 
 /** Something on a contest that needs the owner: a code and the next step. */
@@ -156,6 +171,7 @@ export interface HarnessSnapshot {
 export interface HarnessStatus {
   newWorkFrozen?: boolean | null;
   canCommand?: boolean;
+  autoStart?: HarnessAutoStart;
   /** The server has the DASHBOARD_CONTEST_EXPORT_* settings. */
   enabled: boolean;
   /** Unix ms of the pull that gave `snapshot`. */
