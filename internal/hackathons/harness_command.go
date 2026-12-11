@@ -182,25 +182,11 @@ func (s *Server) ExecuteCommand(ctx context.Context, c Command) CommandResult {
 		return fail("harness_error", "요청을 기록하지 못했습니다.")
 	}
 	result := fail("harness_error", "명령 결과를 확인할 수 없습니다.")
-	cmd := exec.CommandContext(ctx, h.command, h.sshArgs(ch.key, "contest-command")...)
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=C"}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.Stdin = bytes.NewReader(raw)
-	cmd.WaitDelay = time.Second
-	pipe, err := cmd.StdoutPipe()
-	if err == nil && cmd.Start() == nil {
-		out, readErr := io.ReadAll(io.LimitReader(pipe, 16385))
-		if len(out) > 16384 {
-			cancel()
-		}
-		waitErr := cmd.Wait()
-		var exit *exec.ExitError
+	if out, exitOK, ok := s.runCommand(ctx, raw, 16384); ok {
 		var wire CommandResult
 		var fields map[string]json.RawMessage
 		complete := utf8.Valid(out) && json.Unmarshal(out, &fields) == nil && fields["state"] != nil && (string(fields["ok"]) == "true" || string(fields["ok"]) == "false")
-		validExit := waitErr == nil || (errors.As(waitErr, &exit) && exit.ExitCode() == 1)
-		if readErr == nil && len(out) <= 16384 && complete && validExit && strictJSON(out, &wire) == nil && wire.Version == 1 && wire.RequestID == c.RequestID && wire.OK == (waitErr == nil) && validResult(wire) {
+		if complete && strictJSON(out, &wire) == nil && wire.Version == 1 && wire.RequestID == c.RequestID && wire.OK == exitOK && validResult(wire) {
 			result = wire
 		}
 	}
@@ -218,6 +204,35 @@ func (s *Server) ExecuteCommand(ctx context.Context, c Command) CommandResult {
 	}
 	return result
 }
+
+// runCommand writes raw to the command channel's forced command over ssh and returns its stdout
+// when it was read whole within limit bytes and the command exited 0 (exitOK) or 1 (a refusal).
+// More output kills the process group, as does ctx ending; stderr is dropped.
+func (s *Server) runCommand(ctx context.Context, raw []byte, limit int) (out []byte, exitOK, ok bool) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, s.harness.command, s.harness.sshArgs(s.commands.key, "contest-command")...)
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=C"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.Stdin = bytes.NewReader(raw)
+	cmd.WaitDelay = time.Second
+	pipe, err := cmd.StdoutPipe()
+	if err != nil || cmd.Start() != nil {
+		return nil, false, false
+	}
+	out, readErr := io.ReadAll(io.LimitReader(pipe, int64(limit)+1))
+	if len(out) > limit {
+		cancel()
+	}
+	waitErr := cmd.Wait()
+	var exit *exec.ExitError
+	if readErr != nil || len(out) > limit || (waitErr != nil && !(errors.As(waitErr, &exit) && exit.ExitCode() == 1)) {
+		return nil, false, false
+	}
+	return out, waitErr == nil, true
+}
+
 func validResult(r CommandResult) bool {
 	if !harnessText(r.Message, 1, 1000, false) || (r.State != nil && !harnessStateRe.MatchString(*r.State)) {
 		return false

@@ -252,6 +252,20 @@ CREATE TABLE IF NOT EXISTS harness_replies (
   updated_at INTEGER NOT NULL
 ) STRICT;
 
+-- The final PDFs of contests waiting for the submit approval that the dashboard posted to the
+-- contest's Discord thread (internal/hackathons/harness_finals.go). sha256: the export's
+-- final_files[].sha256 of a file that went out (attached, or a note with the dashboard's link
+-- when Discord cannot take it); announced: 1 once the message listing the contest's files with
+-- its buttons went out after it; posted_at: Unix ms. Only hashes: the PDF bytes are never stored.
+-- Rows leave with their contest.
+CREATE TABLE IF NOT EXISTS harness_finals (
+  contest_id TEXT    NOT NULL,
+  sha256     TEXT    NOT NULL,
+  announced  INTEGER NOT NULL,
+  posted_at  INTEGER NOT NULL,
+  PRIMARY KEY (contest_id, sha256)
+) STRICT;
+
 -- The contest auto-start switch (internal/hackathons/harness_launch.go); one row, id 1, after the
 -- owner first sets it. stopped_code/stopped_at: the command result that turned it off (NULL when
 -- the owner set it). launched_id/launched_at: its latest accepted launch, which it waits on.

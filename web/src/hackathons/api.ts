@@ -16,6 +16,7 @@ import type {
   HarnessAttention,
   HarnessAutoStart,
   HarnessEntry,
+  HarnessFinalFile,
   HarnessReply,
   HarnessScore,
   HarnessSnapshot,
@@ -152,6 +153,16 @@ function isAutoStart(v: unknown): v is HarnessAutoStart {
     isStrOrNull(v.launchedId) && isNumOrNull(v.launchedAt);
 }
 
+function isFinalFile(v: unknown): v is HarnessFinalFile {
+  return isRecord(v) && typeof v.name === 'string' && typeof v.sha256 === 'string' && /^[0-9a-f]{64}$/.test(v.sha256) &&
+    isNumOrNull(v.size) && isNumOrNull(v.pages);
+}
+
+/** GET /api/contest-harness/finals/{id}/{sha256}: the owner's download of one final file, fetched from the harness each time. */
+export function finalFileUrl(id: string, file: HarnessFinalFile): string {
+  return `/api/contest-harness/finals/${encodeURIComponent(id)}/${file.sha256}`;
+}
+
 function isHarnessReply(v: unknown): v is HarnessReply {
   return isRecord(v) && typeof v.runId === 'string' && typeof v.at === 'string' && typeof v.text === 'string' &&
     (v.answeredRequestId === undefined || typeof v.answeredRequestId === 'string');
@@ -164,7 +175,9 @@ function isHarnessEntry(v: unknown): v is HarnessEntry {
     (v.latestScore === null || isHarnessScore(v.latestScore)) && isStrOrNull(v.updatedAt) && isNumOrNull(v.since) &&
     (v.controls === undefined || (Array.isArray(v.controls) && v.controls.every(isControl))) &&
     (v.tight === undefined || typeof v.tight === 'boolean') && (v.approved === undefined || typeof v.approved === 'boolean') &&
-    (v.lastReply === undefined || isHarnessReply(v.lastReply));
+    (v.lastReply === undefined || isHarnessReply(v.lastReply)) &&
+    (v.submitApproved === undefined || typeof v.submitApproved === 'boolean') &&
+    (v.finalFiles === undefined || (Array.isArray(v.finalFiles) && v.finalFiles.every(isFinalFile)));
 }
 
 function isHarnessAttention(v: unknown): v is HarnessAttention {
@@ -203,6 +216,8 @@ export async function getHarnessStatus(): Promise<HarnessStatus> {
         level: e.level, priority: e.priority, questions: [...e.questions], reasons: [...e.reasons], updatedAt: e.updatedAt, since: e.since,
         tight: e.tight === true, approved: e.approved === true,
         lastReply: e.lastReply && { runId: e.lastReply.runId, at: e.lastReply.at, text: e.lastReply.text, answeredRequestId: e.lastReply.answeredRequestId },
+        submitApproved: e.submitApproved === true,
+        finalFiles: e.finalFiles?.map(({ name, sha256, size, pages }) => ({ name, sha256, size, pages })),
         latestScore: e.latestScore === null ? null
           : { stage: e.latestScore.stage, total: e.latestScore.total, target: e.latestScore.target, verdict: e.latestScore.verdict },
       })),

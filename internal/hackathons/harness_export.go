@@ -59,8 +59,8 @@ var (
 	// allowed). Other valid links (non-ASCII paths, those characters) are kept for the page and
 	// left out of Discord messages.
 	discordURLRe = regexp.MustCompile("^https?://[!#-;=?-\\[\\]_a-z~]+$")
-	// harnessRunIDRe is a last reply's run_id: the hex SHA-256 the VM names the run with.
-	harnessRunIDRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	// harnessHashRe is a hex SHA-256: a last reply's run_id, a final file's sha256.
+	harnessHashRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // harnessReplyStates are the states whose entries may carry the session's last reply.
@@ -79,10 +79,14 @@ type HarnessSnapshot struct {
 }
 
 // HarnessEntry is one contest of the harness. URL is "" or an http(s) link; Deadline and
-// UpdatedAt are the harness's own date text.
+// UpdatedAt are the harness's own date text. An awaiting_approval entry may carry the approval
+// request (RequestToken, ApprovalEligible), whether the owner approved it (SubmitApproved) and the
+// final PDFs he approves and sends (FinalFiles, harness_finals.go).
 type HarnessEntry struct {
 	RequestToken     string        `json:"requestToken,omitempty"`
 	ApprovalEligible bool          `json:"approvalEligible,omitempty"`
+	SubmitApproved   bool          `json:"submitApproved,omitempty"`
+	FinalFiles       []FinalFile   `json:"finalFiles,omitempty"`
 	ID               string        `json:"id"`
 	Title            string        `json:"title"`
 	Organizer        string        `json:"organizer"`
@@ -248,6 +252,8 @@ func parseHarnessEntry(raw json.RawMessage) (HarnessEntry, string) {
 	var in struct {
 		RequestToken     *string         `json:"request_token"`
 		ApprovalEligible *bool           `json:"approval_eligible"`
+		Approved         *bool           `json:"approved"`
+		FinalFiles       json.RawMessage `json:"final_files"`
 		ID               *string         `json:"id"`
 		Title            *string         `json:"title"`
 		Organizer        *string         `json:"organizer"`
@@ -290,6 +296,19 @@ func parseHarnessEntry(raw json.RawMessage) (HarnessEntry, string) {
 			return HarnessEntry{}, "request_token"
 		}
 		e.RequestToken = *in.RequestToken
+	}
+	if in.Approved != nil {
+		if e.State != "awaiting_approval" {
+			return HarnessEntry{}, "approved"
+		}
+		e.SubmitApproved = *in.Approved
+	}
+	if in.FinalFiles != nil {
+		files, ok := parseFinalFiles(in.FinalFiles)
+		if !ok || e.State != "awaiting_approval" {
+			return HarnessEntry{}, "final_files"
+		}
+		e.FinalFiles = files
 	}
 	if in.ApprovalEligible != nil {
 		if e.State != "awaiting_approval" || (*in.ApprovalEligible && e.RequestToken == "") {
@@ -376,7 +395,7 @@ func parseHarnessReply(raw json.RawMessage) (*HarnessReply, bool) {
 	if strictJSON(raw, &in) != nil || in.RunID == nil || in.At == nil || in.Text == nil {
 		return nil, false
 	}
-	if !harnessRunIDRe.MatchString(*in.RunID) || len(*in.At) > maxHarnessTime || !isRFC3339(*in.At) ||
+	if !harnessHashRe.MatchString(*in.RunID) || len(*in.At) > maxHarnessTime || !isRFC3339(*in.At) ||
 		!harnessText(*in.Text, 1, maxHarnessReply, true) || (in.Answered != nil && !requestUUID.MatchString(*in.Answered)) {
 		return nil, false
 	}

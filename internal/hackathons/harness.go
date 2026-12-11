@@ -51,6 +51,8 @@ type harnessPuller struct {
 	thread                threadAlert
 	closeThread           threadClose
 	post                  threadPost // the session replies' poster (SendThreadReplies); nil: none
+	upload                threadFile // the final PDFs' uploader (SendThreadFiles); nil: none
+	finalsPage            string     // the dashboard's attention tab, linked for a file Discord cannot take
 	host, key, knownHosts string
 	command               string        // harnessSSH; tests point it at a fake
 	timeout               time.Duration // harnessTimeout
@@ -272,6 +274,9 @@ func (s *Server) pullHarness(ctx context.Context) {
 			if h.post != nil {
 				s.replyEvents(ctx, snap, now)
 			}
+			if h.post != nil && h.upload != nil {
+				s.finalEvents(ctx, snap, now)
+			}
 		} else {
 			lines = append(lines, harnessEvents(prev, snap, now)...)
 		}
@@ -488,7 +493,8 @@ func (s *Server) getHarness(w http.ResponseWriter, r *http.Request, uid int64) {
 			}
 			e.RequestToken = ""
 			if !view.CanCommand {
-				e.LastReply = nil // the owner's session talking to the owner
+				e.LastReply = nil  // the owner's session talking to the owner
+				e.FinalFiles = nil // the owner's signed papers
 			}
 		}
 	}

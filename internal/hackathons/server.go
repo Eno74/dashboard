@@ -31,4 +31,5 @@ func (s *Server) Register(mux *http.ServeMux, authed func(func(http.ResponseWrit
 	mux.HandleFunc("GET /api/contest-harness", authed(s.getHarness))
 	mux.HandleFunc("PUT /api/contest-harness/approvals/{id}", authed(s.putApproval))
 	mux.HandleFunc("PUT /api/contest-harness/auto-start", authed(s.putAutoStart))
+	mux.HandleFunc("GET /api/contest-harness/finals/{id}/{sha256}", authed(s.getFinal))
 }
