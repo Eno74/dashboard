@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"dashboard/internal/auth"
@@ -145,7 +148,14 @@ func main() {
 		backupDir = filepath.Join(filepath.Dir(path), "backups")
 	}
 	go runDailyBackups(db, backupDir)
+	// SIGTERM (systemctl stop) or SIGINT stops the server gracefully; a second one kills it.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 	s.startDiscord(google.RedirectURL())
+	var gateway <-chan struct{}
+	if s.contestBot != nil {
+		gateway = s.contestBot.StartGateway(ctx)
+	}
 	go s.serverStatus.Run()
 	go s.hackathons.RunHarness()
 
@@ -159,7 +169,26 @@ func main() {
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	log.Fatal(srv.ListenAndServe())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		<-ctx.Done()
+		stop()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdown)
+		if gateway != nil {
+			select {
+			case <-gateway:
+			case <-shutdown.Done():
+			}
+		}
+	}()
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+	<-stopped
+	log.Printf("dashboard stopped")
 }
 
 // startDiscord loads the two Discord bots: the status bot carries the server status alerts and
@@ -178,7 +207,7 @@ func (s *server) startDiscord(redirectURL string) {
 			func(view string, e *discord.Embed) { s.hackathons.HarnessPanel(view, e) }, s.hackathons.PullHarnessSoon)
 		if s.hackathons.CommandsEnabled() {
 			s.contestBot.EnableCommands(s.hackathons.ExecuteCommand)
-			s.hackathons.SendThreadAlerts(s.contestBot.ThreadAlert)
+			s.hackathons.SendThreadAlerts(s.contestBot.ThreadAlert, s.contestBot.CloseThread)
 			s.contestBot.EnableAutoStart(s.hackathons.AutoStartEnabled, s.hackathons.SetAutoStart)
 		}
 		s.hackathons.SendHarnessAlerts(page, s.contestBot.Post, panel.Update)

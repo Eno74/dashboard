@@ -22,6 +22,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"dashboard/internal/shared"
@@ -106,6 +107,11 @@ type Bot struct {
 	// Set by EnableAutoStart; nil: the panel has no auto-start switch.
 	autoStart    func() bool
 	setAutoStart func(context.Context, bool) error
+
+	// threadInput is set by StartGateway: the owner's messages in a contest thread reach the contest.
+	threadInput bool
+	// closeDenied is set after the first refused thread archive (no Manage Threads), logged once.
+	closeDenied atomic.Bool
 }
 
 // LoadStatus reads the server status bot's settings (DISCORD_BOT_TOKEN, DISCORD_APP_PUBLIC_KEY,
