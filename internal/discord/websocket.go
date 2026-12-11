@@ -74,7 +74,12 @@ func dialWebSocket(ctx context.Context, rawURL string) (*wsConn, error) {
 	if err != nil {
 		return nil, errors.New("websocket: unreachable")
 	}
+	// Shutdown during the handshake closes the connection instead of waiting out its deadline.
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	c, err := handshake(ctx, conn, u)
+	if !stop() && err == nil {
+		err = ctx.Err()
+	}
 	if err != nil {
 		conn.Close()
 		return nil, err

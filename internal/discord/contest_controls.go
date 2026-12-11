@@ -78,34 +78,43 @@ func (b *Bot) ThreadAlert(ctx context.Context, id, content string, controls []sh
 	return nil
 }
 
-// CloseThread ends contest id's thread: it posts text there, forgets the thread so a later alert
-// opens a new one (and the owner's messages there are no longer read), then archives it, locked
-// when lock is set. A contest without a thread is left alone. Without Manage Threads (403) the
-// thread stays open and the log says so once.
+// threadClosing is the nonce of a thread whose last line is posted but whose archive has not
+// gone through yet: its buttons and the owner's messages there are no longer taken.
+const threadClosing = "closing"
+
+// CloseThread ends contest id's thread: it posts text there and marks the thread closing, then
+// archives it, locked when lock is set, and forgets it so a later alert opens a new one. A
+// contest without a thread is left alone. When posting or archiving fails the thread stays
+// stored (closing after the post) and the caller tries again with the next pull. Without Manage
+// Threads (403) the thread is forgotten unarchived and the log says so once.
 func (b *Bot) CloseThread(ctx context.Context, id, text string, lock bool) error {
 	if !contestKey.MatchString(id) {
 		return errors.New("invalid contest id")
 	}
-	var thread string
-	err := b.panel.db.QueryRowContext(ctx, "SELECT thread_id FROM contest_threads WHERE contest_id=?", id).Scan(&thread)
+	var thread, n string
+	err := b.panel.db.QueryRowContext(ctx, "SELECT thread_id,nonce FROM contest_threads WHERE contest_id=?", id).Scan(&thread, &n)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	if snowflakeRE.MatchString(thread) {
+	forget := func() error {
+		_, err := b.panel.db.ExecContext(ctx, "DELETE FROM contest_threads WHERE contest_id=? AND thread_id=?", id, thread)
+		return err
+	}
+	if !snowflakeRE.MatchString(thread) {
+		return forget()
+	}
+	if n != threadClosing {
 		body, _ := json.Marshal(map[string]any{"content": cut(text, maxContent), "allowed_mentions": noMentions})
 		err = b.call(ctx, http.MethodPost, "/channels/"+thread+"/messages", body, nil)
 		var status *statusError
 		if err != nil && !(errors.As(err, &status) && (status.code == http.StatusNotFound || status.discordCode == 50083)) {
-			return err // retried with the next pull; the thread is gone (404) or archived (50083): close it anyway
+			return err // the thread is gone (404) or archived (50083): close it anyway
 		}
-	}
-	if _, err := b.panel.db.ExecContext(ctx, "DELETE FROM contest_threads WHERE contest_id=? AND thread_id=?", id, thread); err != nil {
-		return err
-	}
-	if !snowflakeRE.MatchString(thread) {
-		return nil
+		if _, err := b.panel.db.ExecContext(ctx, "UPDATE contest_threads SET nonce=?, controls='[]' WHERE contest_id=? AND thread_id=?", threadClosing, id, thread); err != nil {
+			return err
+		}
 	}
 	body, _ := json.Marshal(map[string]bool{"archived": true, "locked": lock})
 	switch err := b.call(ctx, http.MethodPatch, "/channels/"+thread, body, nil); {
@@ -115,9 +124,9 @@ func (b *Bot) CloseThread(ctx context.Context, id, text string, lock bool) error
 			log.Printf("contest thread close: no Manage Threads permission; threads stay open")
 		}
 	default:
-		log.Printf("contest thread close: %v", err)
+		return err
 	}
-	return nil
+	return forget()
 }
 
 func (b *Bot) sendThreadAlert(ctx context.Context, id, content string, controls []shared.ContestControl, create bool) error {

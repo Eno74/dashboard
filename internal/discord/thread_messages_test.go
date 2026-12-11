@@ -339,15 +339,33 @@ func TestCloseThread(t *testing.T) {
 		t.Fatal("message in a closed thread queued")
 	}
 
-	// Submitted without Manage Threads: archived unlocked is refused (403), the thread is still
-	// forgotten and the next close does not retry it.
+	// Submitted, and the archive fails (500): the line is posted once, the thread stays stored as
+	// closing (its messages no longer read) and the next pull retries only the archive.
+	f.patchStatus = http.StatusInternalServerError
+	if err := b.CloseThread(context.Background(), "done", "제출을 마쳐서 스레드를 보관해요 (상태: submitted)", false); err == nil {
+		t.Fatal("failed archive not reported")
+	}
+	calls, bodies = f.take()
+	if strings.Join(calls, "|") != "POST /channels/"+testOtherThread+"/messages|PATCH /channels/"+testOtherThread || bodies[1]["locked"] != false {
+		t.Fatalf("calls %q bodies %v", calls, bodies)
+	}
+	var marker string
+	if err := db.QueryRow("SELECT nonce FROM contest_threads WHERE contest_id='done'").Scan(&marker); err != nil || marker != threadClosing {
+		t.Fatalf("closing marker %q %v", marker, err)
+	}
+	in.offer(ownerMessage("4002", "아직 있어요?", func(m map[string]any) { m["channel_id"] = testOtherThread }))
+	if len(in.queue) != 0 {
+		t.Fatal("message in a closing thread queued")
+	}
+
+	// Without Manage Threads the retry is refused (403): the thread is forgotten anyway and the
+	// next close does not try again.
 	f.patchStatus = http.StatusForbidden
 	if err := b.CloseThread(context.Background(), "done", "제출을 마쳐서 스레드를 보관해요 (상태: submitted)", false); err != nil {
 		t.Fatalf("403 returned %v", err)
 	}
-	calls, bodies = f.take()
-	if len(calls) != 2 || bodies[1]["archived"] != true || bodies[1]["locked"] != false {
-		t.Fatalf("calls %q bodies %v", calls, bodies)
+	if calls, _ = f.take(); strings.Join(calls, "|") != "PATCH /channels/"+testOtherThread {
+		t.Fatalf("retry calls %q", calls)
 	}
 	if threads() != 0 || !b.closeDenied.Load() {
 		t.Fatal("refused close not recorded")

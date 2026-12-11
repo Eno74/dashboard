@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -34,12 +35,17 @@ const (
 	// threadSeen is how many handled message ids are remembered, so a resumed session's
 	// redelivery does not run a command twice in this process (the request_id covers restarts).
 	threadSeen = 256
+	// threadExecTimeout bounds one command; the VM call itself stops at 90 seconds.
+	threadExecTimeout = 120 * time.Second
+	// threadDropReplies bounds the replies to the messages still queued at shutdown.
+	threadDropReplies = 3 * time.Second
 
 	notePrefix        = "//"
 	tooLong           = "너무 길어요(4000자)"
 	attachmentsUnread = "첨부는 아직 못 읽어요"
 	rateLimited       = "조금 천천히 보내 주세요. 1분에 6개까지 전달해요."
 	queueFull         = "앞의 메시지를 처리하는 중이에요. 잠시 뒤 다시 보내 주세요."
+	restarting        = "재시작 중이라 못 보냈어요, 다시 보내주세요"
 )
 
 // threadMessage is the part of a MESSAGE_CREATE event the bot reads.
@@ -60,7 +66,12 @@ type threadMessage struct {
 type threadInbox struct {
 	bot   *Bot
 	queue chan threadItem
-	now   func() time.Time
+	// notices carries the queue-full replies to run's notice sender.
+	notices chan threadMessage
+	now     func() time.Time
+
+	// Owned by offer (the gateway's read loop).
+	fullWarned time.Time
 
 	// Owned by run.
 	seen        map[string]bool
@@ -77,7 +88,7 @@ type threadItem struct {
 }
 
 func newThreadInbox(b *Bot) *threadInbox {
-	return &threadInbox{bot: b, queue: make(chan threadItem, threadQueue), now: time.Now, seen: map[string]bool{}}
+	return &threadInbox{bot: b, queue: make(chan threadItem, threadQueue), notices: make(chan threadMessage, 1), now: time.Now, seen: map[string]bool{}}
 }
 
 // fromOwner reports whether m is the owner's own message in the bot's guild.
@@ -89,7 +100,7 @@ func (in *threadInbox) fromOwner(m *threadMessage) bool {
 
 // offer queues a MESSAGE_CREATE event's message when it is the owner's in a contest thread and
 // not a note. It never blocks the gateway's read loop for long: with the queue full the owner
-// hears so.
+// hears so, once per threadWindow.
 func (in *threadInbox) offer(raw json.RawMessage) {
 	var m threadMessage
 	if json.Unmarshal(raw, &m) != nil || !in.fromOwner(&m) || strings.HasPrefix(strings.TrimSpace(m.Content), notePrefix) {
@@ -98,7 +109,7 @@ func (in *threadInbox) offer(raw json.RawMessage) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	var contest string
-	err := in.bot.panel.db.QueryRowContext(ctx, "SELECT contest_id FROM contest_threads WHERE thread_id=?", m.ChannelID).Scan(&contest)
+	err := in.bot.panel.db.QueryRowContext(ctx, "SELECT contest_id FROM contest_threads WHERE thread_id=? AND nonce<>?", m.ChannelID, threadClosing).Scan(&contest)
 	if err != nil || !contestKey.MatchString(contest) {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			log.Printf("discord contest thread message: thread lookup failed")
@@ -108,18 +119,62 @@ func (in *threadInbox) offer(raw json.RawMessage) {
 	select {
 	case in.queue <- threadItem{m, contest}:
 	default:
-		go in.say(context.Background(), m, queueFull)
+		if now := in.now(); now.Sub(in.fullWarned) >= threadWindow {
+			in.fullWarned = now
+			select {
+			case in.notices <- m:
+			default:
+			}
+		}
 	}
 }
 
-// run handles the queued messages one at a time until ctx ends.
+// run handles the queued messages one at a time until ctx ends, then tells the owner which
+// queued messages were not sent.
 func (in *threadInbox) run(ctx context.Context) {
-	for {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case m := <-in.notices:
+				in.say(context.WithoutCancel(ctx), m, queueFull)
+			}
+		}
+	})
+	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
-			return
 		case item := <-in.queue:
 			in.handle(context.WithoutCancel(ctx), item.m, item.contest)
+		}
+	}
+	in.drop(ctx)
+}
+
+// drop empties the queue at shutdown, answering each message not sent (best effort, within
+// threadDropReplies in all) and logging how many there were.
+func (in *threadInbox) drop(ctx context.Context) {
+	reply, cancel := context.WithTimeout(context.WithoutCancel(ctx), threadDropReplies)
+	defer cancel()
+	n := 0
+	for {
+		select {
+		case item := <-in.queue:
+			if in.seen[item.m.ID] {
+				continue
+			}
+			n++
+			if reply.Err() == nil {
+				in.say(reply, item.m, restarting)
+			}
+		default:
+			if n > 0 {
+				log.Printf("discord contest thread messages: %d not sent (shutting down)", n)
+			}
+			return
 		}
 	}
 }
@@ -152,7 +207,9 @@ func (in *threadInbox) handle(ctx context.Context, m threadMessage, contest stri
 		return
 	}
 	in.react(ctx, m, "⏳", true)
-	result := b.execute(ctx, shared.Command{RequestID: messageUUID(m.ID), ID: contest, Action: "answer", Text: text, By: "discord:" + m.Author.ID})
+	execCtx, cancel := context.WithTimeout(ctx, threadExecTimeout)
+	result := b.execute(execCtx, shared.Command{RequestID: messageUUID(m.ID), ID: contest, Action: "answer", Text: text, By: "discord:" + m.Author.ID})
+	cancel()
 	if result.OK {
 		in.react(ctx, m, "✅", true)
 	} else {

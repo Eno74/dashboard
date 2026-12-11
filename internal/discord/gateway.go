@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"math/rand/v2"
 	"net/http"
@@ -61,15 +60,26 @@ type gatewayPayload struct {
 type gateway struct {
 	bot   *Bot
 	inbox *threadInbox
-	// Waits before reconnecting: the first after a session that got READY or RESUMED, doubling
-	// with each failure in a row up to the last.
+	// Waits before reconnecting: minBackoff after a session that stayed up stableAfter, doubling
+	// with each failure in a row up to maxBackoff. After a non-resumable invalid session the wait
+	// is between invalidMin and invalidMax instead, as Discord asks.
 	minBackoff, maxBackoff time.Duration
+	stableAfter            time.Duration
+	invalidMin, invalidMax time.Duration
+	// identifyLimit bounds new sessions per 24 hours, under Discord's 1000 a day.
+	identifyLimit int
+	identifies    []time.Time // when each new session in the last 24 hours identified
 
 	url       string // from GET /gateway/bot, read once
 	sessionID string // "" : identify on the next connection
 	resumeURL string
 	seq       atomic.Int64 // last dispatch sequence, -1 for none
 }
+
+var (
+	errInvalidSession = errors.New("invalid session")
+	errIdentifyLimit  = errors.New("identify limit")
+)
 
 // StartGateway connects the contest bot to the Discord gateway when DISCORD_CONTEST_GATEWAY=1:
 // the owner's messages in a contest thread then reach that contest as `answer`. Call it after
@@ -94,7 +104,8 @@ func (b *Bot) StartGateway(ctx context.Context) <-chan struct{} {
 }
 
 func newGateway(b *Bot) *gateway {
-	g := &gateway{bot: b, inbox: newThreadInbox(b), minBackoff: time.Second, maxBackoff: 2 * time.Minute}
+	g := &gateway{bot: b, inbox: newThreadInbox(b), minBackoff: time.Second, maxBackoff: 2 * time.Minute,
+		stableAfter: time.Minute, invalidMin: time.Second, invalidMax: 5 * time.Second, identifyLimit: 900}
 	g.seq.Store(-1)
 	return g
 }
@@ -108,9 +119,13 @@ func (g *gateway) run(ctx context.Context) {
 	wg.Go(func() { g.inbox.run(ctx) })
 	backoff := g.minBackoff
 	for {
-		ready, err := g.session(ctx)
+		readyAt, err := g.session(ctx)
 		if ctx.Err() != nil {
 			log.Printf("discord contest gateway: stopped")
+			return
+		}
+		if errors.Is(err, errIdentifyLimit) {
+			log.Printf("discord contest gateway: stopped: %d new sessions in 24 hours; restart the server to try again", g.identifyLimit)
 			return
 		}
 		var closed *wsCloseError
@@ -123,10 +138,8 @@ func (g *gateway) run(ctx context.Context) {
 				g.forget()
 			}
 		}
-		if ready {
-			backoff = g.minBackoff
-		}
-		wait := backoff/2 + rand.N(backoff/2+1)
+		var wait time.Duration
+		wait, backoff = g.nextWait(backoff, readyAt, time.Now(), err)
 		log.Printf("discord contest gateway: disconnected: %v; reconnecting in %s", err, wait.Round(time.Millisecond))
 		select {
 		case <-ctx.Done():
@@ -134,8 +147,33 @@ func (g *gateway) run(ctx context.Context) {
 			return
 		case <-time.After(wait):
 		}
-		backoff = min(backoff*2, g.maxBackoff)
 	}
+}
+
+// nextWait is how long to wait before the next connection after one that ended with err, and
+// the backoff after that. A session counts as good only once it stayed up stableAfter, so a
+// connection that is accepted and then drops at once keeps backing off.
+func (g *gateway) nextWait(backoff time.Duration, readyAt, now time.Time, err error) (wait, next time.Duration) {
+	if !readyAt.IsZero() && now.Sub(readyAt) >= g.stableAfter {
+		backoff = g.minBackoff
+	}
+	wait = backoff/2 + rand.N(backoff/2+1)
+	if errors.Is(err, errInvalidSession) {
+		wait = g.invalidMin + rand.N(g.invalidMax-g.invalidMin+1)
+	}
+	return wait, min(backoff*2, g.maxBackoff)
+}
+
+// identifyAllowed drops identifies older than 24 hours and reports whether another fits.
+func (g *gateway) identifyAllowed(now time.Time) bool {
+	kept := g.identifies[:0]
+	for _, at := range g.identifies {
+		if now.Sub(at) < 24*time.Hour {
+			kept = append(kept, at)
+		}
+	}
+	g.identifies = kept
+	return len(kept) < g.identifyLimit
 }
 
 // forget drops the session so the next connection identifies.
@@ -144,19 +182,22 @@ func (g *gateway) forget() {
 	g.seq.Store(-1)
 }
 
-// session runs one connection: hello, identify or resume, then events until it drops. ready
-// reports whether Discord accepted the session (READY or RESUMED).
-func (g *gateway) session(ctx context.Context) (ready bool, err error) {
+// session runs one connection: hello, identify or resume, then events until it drops. readyAt
+// is when Discord accepted the session (READY or RESUMED), zero if it did not.
+func (g *gateway) session(ctx context.Context) (readyAt time.Time, err error) {
 	target, resuming := g.resumeURL, g.sessionID != "" && g.resumeURL != ""
 	if !resuming {
 		g.forget()
+		if !g.identifyAllowed(time.Now()) {
+			return readyAt, errIdentifyLimit
+		}
 		if target, err = g.gatewayURL(ctx); err != nil {
-			return false, err
+			return readyAt, err
 		}
 	}
 	conn, err := dialWebSocket(ctx, target+"/?v=10&encoding=json")
 	if err != nil {
-		return false, err
+		return readyAt, err
 	}
 	// 1000 on shutdown ends the session; 4000 on a drop keeps it resumable.
 	stop := context.AfterFunc(ctx, func() { conn.close(1000) })
@@ -170,14 +211,14 @@ func (g *gateway) session(ctx context.Context) (ready bool, err error) {
 	_ = conn.conn.SetReadDeadline(time.Now().Add(gatewayHelloWait))
 	raw, err := conn.readMessage(maxGatewayMessage)
 	if err != nil {
-		return false, err
+		return readyAt, err
 	}
 	var hello gatewayPayload
 	var helloData struct {
 		Interval int64 `json:"heartbeat_interval"`
 	}
 	if json.Unmarshal(raw, &hello) != nil || hello.Op != opHello || json.Unmarshal(hello.D, &helloData) != nil || helloData.Interval <= 0 {
-		return false, errors.New("no hello")
+		return readyAt, errors.New("no hello")
 	}
 	interval := time.Duration(helloData.Interval) * time.Millisecond
 	var acked atomic.Bool
@@ -187,11 +228,12 @@ func (g *gateway) session(ctx context.Context) (ready bool, err error) {
 	if resuming {
 		err = g.send(conn, opResume, map[string]any{"token": g.bot.token, "session_id": g.sessionID, "seq": g.seq.Load()})
 	} else {
+		g.identifies = append(g.identifies, time.Now())
 		err = g.send(conn, opIdentify, map[string]any{"token": g.bot.token, "intents": gatewayIntents,
 			"properties": map[string]string{"os": "linux", "browser": "dashboard", "device": "dashboard"}})
 	}
 	if err != nil {
-		return false, errors.New("send failed")
+		return readyAt, errors.New("send failed")
 	}
 	log.Printf("discord contest gateway: connected (resume %t)", resuming)
 	for {
@@ -199,11 +241,11 @@ func (g *gateway) session(ctx context.Context) (ready bool, err error) {
 		_ = conn.conn.SetReadDeadline(time.Now().Add(2*interval + 10*time.Second))
 		raw, err := conn.readMessage(maxGatewayMessage)
 		if err != nil {
-			return ready, err
+			return readyAt, err
 		}
 		var p gatewayPayload
 		if json.Unmarshal(raw, &p) != nil {
-			return ready, errors.New("unreadable event")
+			return readyAt, errors.New("unreadable event")
 		}
 		if p.S != nil {
 			g.seq.Store(*p.S)
@@ -217,12 +259,12 @@ func (g *gateway) session(ctx context.Context) (ready bool, err error) {
 					ResumeURL string `json:"resume_gateway_url"`
 				}
 				if json.Unmarshal(p.D, &r) != nil || r.SessionID == "" || len(r.SessionID) > 128 || !g.validURL(r.ResumeURL) {
-					return ready, errors.New("unreadable READY")
+					return readyAt, errors.New("unreadable READY")
 				}
-				g.sessionID, g.resumeURL, ready = r.SessionID, strings.TrimRight(r.ResumeURL, "/"), true
+				g.sessionID, g.resumeURL, readyAt = r.SessionID, strings.TrimRight(r.ResumeURL, "/"), time.Now()
 				log.Printf("discord contest gateway: ready")
 			case "RESUMED":
-				ready = true
+				readyAt = time.Now()
 				log.Printf("discord contest gateway: resumed")
 			case "MESSAGE_CREATE":
 				g.inbox.offer(p.D)
@@ -235,20 +277,22 @@ func (g *gateway) session(ctx context.Context) (ready bool, err error) {
 		case opHeartbeatACK:
 			acked.Store(true)
 		case opReconnect:
-			return ready, errors.New("reconnect requested")
+			return readyAt, errors.New("reconnect requested")
 		case opInvalidSession:
 			var resumable bool
 			_ = json.Unmarshal(p.D, &resumable)
 			if !resumable {
 				g.forget()
+				return readyAt, errInvalidSession
 			}
-			return ready, fmt.Errorf("invalid session (resumable %t)", resumable)
+			return readyAt, errors.New("invalid session (resumable)")
 		}
 	}
 }
 
 // heartbeat sends op 1 every interval (the first after a random part of it) and when Discord
-// asks on beat. A beat whose ACK has not come by the next one closes the connection.
+// asks on beat. A periodic beat whose ACK has not come by the next one closes the connection; a
+// beat Discord asked for does not take part, so its ACK cannot race the periodic check.
 func (g *gateway) heartbeat(conn *wsConn, interval time.Duration, acked *atomic.Bool, beat, done <-chan struct{}) {
 	timer := time.NewTimer(rand.N(interval))
 	defer timer.Stop()
@@ -262,9 +306,9 @@ func (g *gateway) heartbeat(conn *wsConn, interval time.Duration, acked *atomic.
 				conn.close(4000)
 				return
 			}
+			acked.Store(false)
 			timer.Reset(interval)
 		}
-		acked.Store(false)
 		var seq any
 		if s := g.seq.Load(); s >= 0 {
 			seq = s

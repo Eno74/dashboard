@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -49,8 +50,9 @@ func (f *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // startGateway serves the REST API and the gateway on one test server and runs a gateway for a
-// contest bot against it. stop ends the run and waits for it.
-func startGateway(t *testing.T, result func(shared.Command) shared.CommandResult) (fg *fakeGateway, commands chan shared.Command, done chan struct{}, stop func()) {
+// contest bot against it, with short waits; setup (nil: none) changes it before it runs. stop
+// ends the run and waits for it.
+func startGateway(t *testing.T, result func(shared.Command) shared.CommandResult, setup func(*gateway)) (fg *fakeGateway, commands chan shared.Command, done chan struct{}, stop func()) {
 	t.Helper()
 	f := &threadAPI{}
 	fg = &fakeGateway{t: t, conns: make(chan *gatewayPeer, 4)}
@@ -61,6 +63,10 @@ func startGateway(t *testing.T, result func(shared.Command) shared.CommandResult
 	b, commands := threadBot(t, srv.URL, result)
 	g := newGateway(b)
 	g.minBackoff, g.maxBackoff = time.Millisecond, 4*time.Millisecond
+	g.invalidMin, g.invalidMax = time.Millisecond, 2*time.Millisecond
+	if setup != nil {
+		setup(g)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done = make(chan struct{})
 	go func() { defer close(done); g.run(ctx) }()
@@ -209,7 +215,7 @@ func nextCommand(t *testing.T, commands chan shared.Command) shared.Command {
 }
 
 func TestGatewayResumeAndReconnect(t *testing.T) {
-	fg, commands, done, _ := startGateway(t, okResult)
+	fg, commands, done, _ := startGateway(t, okResult, nil)
 
 	// First connection identifies with the three intents and gets a session.
 	p := fg.next()
@@ -276,7 +282,7 @@ func TestGatewayResumeAndReconnect(t *testing.T) {
 }
 
 func TestGatewayHeartbeat(t *testing.T) {
-	fg, _, done, stop := startGateway(t, okResult)
+	fg, _, done, stop := startGateway(t, okResult, nil)
 
 	// Without ACKs the connection is a zombie: the client closes it and resumes.
 	p := fg.next()
@@ -313,4 +319,73 @@ func TestGatewayHeartbeat(t *testing.T) {
 		}
 	}
 	<-done
+}
+
+func TestGatewayWaits(t *testing.T) {
+	g := newGateway(nil)
+	now := testNow
+	within := func(name string, wait, lo, hi time.Duration) {
+		t.Helper()
+		if wait < lo || wait > hi {
+			t.Errorf("%s: wait %s, want %s..%s", name, wait, lo, hi)
+		}
+	}
+	dropped := errors.New("EOF")
+
+	wait, next := g.nextWait(8*time.Second, time.Time{}, now, dropped)
+	within("never ready", wait, 4*time.Second, 8*time.Second)
+	if next != 16*time.Second {
+		t.Errorf("never ready: next %s", next)
+	}
+	// Accepted but dropped within a minute: still backing off.
+	wait, next = g.nextWait(8*time.Second, now.Add(-30*time.Second), now, dropped)
+	within("short session", wait, 4*time.Second, 8*time.Second)
+	if next != 16*time.Second {
+		t.Errorf("short session: next %s", next)
+	}
+	// Up for a minute: back to the first wait.
+	wait, next = g.nextWait(8*time.Second, now.Add(-time.Minute), now, dropped)
+	within("stable session", wait, 500*time.Millisecond, time.Second)
+	if next != 2*time.Second {
+		t.Errorf("stable session: next %s", next)
+	}
+	if _, next = g.nextWait(2*time.Minute, time.Time{}, now, dropped); next != 2*time.Minute {
+		t.Errorf("cap: next %s", next)
+	}
+	// A non-resumable invalid session waits 1-5 seconds whatever the backoff.
+	for range 20 {
+		wait, _ = g.nextWait(time.Second, time.Time{}, now, errInvalidSession)
+		within("invalid session", wait, time.Second, 5*time.Second)
+	}
+
+	// Identifies older than a day no longer count.
+	g.identifyLimit = 2
+	g.identifies = []time.Time{now.Add(-25 * time.Hour), now.Add(-time.Hour)}
+	if !g.identifyAllowed(now) || len(g.identifies) != 1 {
+		t.Fatalf("identifies %v", g.identifies)
+	}
+	g.identifies = append(g.identifies, now)
+	if g.identifyAllowed(now) {
+		t.Fatal("identify allowed past the limit")
+	}
+}
+
+func TestGatewayIdentifyLimit(t *testing.T) {
+	fg, _, done, _ := startGateway(t, okResult, func(g *gateway) { g.identifyLimit = 2 })
+	for range 2 {
+		p := fg.next()
+		p.hello(45000)
+		p.expect(opIdentify)
+		p.send(opInvalidSession, "", 0, false)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("gateway kept identifying past the limit")
+	}
+	select {
+	case <-fg.conns:
+		t.Fatal("connected past the identify limit")
+	default:
+	}
 }
