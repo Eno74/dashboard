@@ -50,6 +50,7 @@ type harnessPuller struct {
 	pendingThreads        map[string]pendingThread
 	thread                threadAlert
 	closeThread           threadClose
+	post                  threadPost // the session replies' poster (SendThreadReplies); nil: none
 	host, key, knownHosts string
 	command               string        // harnessSSH; tests point it at a fake
 	timeout               time.Duration // harnessTimeout
@@ -268,6 +269,9 @@ func (s *Server) pullHarness(ctx context.Context) {
 		}
 		if h.thread != nil {
 			h.threadEvents(ctx, prev, snap)
+			if h.post != nil {
+				s.replyEvents(ctx, snap, now)
+			}
 		} else {
 			lines = append(lines, harnessEvents(prev, snap, now)...)
 		}
@@ -483,6 +487,9 @@ func (s *Server) getHarness(w http.ResponseWriter, r *http.Request, uid int64) {
 				e.Approved, e.Tight = approved[e.ID], launchTight(e.HarnessEntry, now)
 			}
 			e.RequestToken = ""
+			if !view.CanCommand {
+				e.LastReply = nil // the owner's session talking to the owner
+			}
 		}
 	}
 	shared.WriteJSON(w, http.StatusOK, view)

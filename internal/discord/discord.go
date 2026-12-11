@@ -39,6 +39,8 @@ const (
 	requestTimeout = 10 * time.Second
 	// maxContent is Discord's limit on a message's text, in characters.
 	maxContent = 2000
+	// flagSuppressEmbeds keeps a message from showing link previews (SUPPRESS_EMBEDS).
+	flagSuppressEmbeds = 1 << 2
 	// maxAnswer bounds what the bot reads of a Discord API answer.
 	maxAnswer = 1 << 20
 )

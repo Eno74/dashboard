@@ -84,6 +84,10 @@
 .hackathons-harness-code { padding: 0 4px; border-radius: 4px; background: #ffffff12; font-size: .85em; }
 .hackathons-harness-code + .hackathons-harness-code { margin-inline-start: .3em; }
 .hackathons-harness-list { display: flex; flex-direction: column; gap: .3rem; margin: 0; padding-inline-start: 1.1rem; color: #d5dcea; font-size: .85rem; white-space: pre-line; }
+/* The session's latest reply on a harness card: folded, plain text kept as written. */
+.hackathons-reply { margin: .2rem 0; color: #d5dcea; font-size: .85rem; }
+.hackathons-reply summary { cursor: pointer; color: var(--card-title-color); }
+.hackathons-reply-text { max-height: 24rem; overflow: auto; margin: .4rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .hackathons-badge[data-harness-state='gate_pass'], .hackathons-badge[data-harness-state='routed'] { background: #9fe3b524; color: #9fe3b5; }
 .hackathons-badge[data-harness-state='running'] { background: #7ad2f224; color: #9fdcf5; }
 .hackathons-badge[data-harness-state='hold'] { background: #ffffff12; color: #c8d4ee; }

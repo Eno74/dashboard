@@ -1,5 +1,11 @@
 package shared
 
+import "errors"
+
+// ErrNoContestThread is what posting in a contest's Discord thread returns when the contest has no
+// open thread: the poster opens one (as an alert does) and posts again.
+var ErrNoContestThread = errors.New("no contest thread")
+
 type Command struct {
 	Version   int    `json:"version"`
 	RequestID string `json:"request_id"`

@@ -241,6 +241,17 @@ CREATE TABLE IF NOT EXISTS contest_approvals (
   approved_at INTEGER NOT NULL
 ) STRICT;
 
+-- The last session reply of each contest the dashboard posted to the contest's Discord thread
+-- (internal/hackathons/harness_replies.go). run_id: the export's last_reply.run_id; sent: how many
+-- of its messages went out (all of them once done; a reply too old to post when first seen is
+-- recorded as done); updated_at: Unix ms of the last change. Rows leave with their contest.
+CREATE TABLE IF NOT EXISTS harness_replies (
+  contest_id TEXT    PRIMARY KEY,
+  run_id     TEXT    NOT NULL,
+  sent       INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+
 -- The contest auto-start switch (internal/hackathons/harness_launch.go); one row, id 1, after the
 -- owner first sets it. stopped_code/stopped_at: the command result that turned it off (NULL when
 -- the owner set it). launched_id/launched_at: its latest accepted launch, which it waits on.

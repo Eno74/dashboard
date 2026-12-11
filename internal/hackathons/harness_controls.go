@@ -122,11 +122,7 @@ func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSna
 			continue
 		}
 		create := e.State == "running" || len(after[e.ID]) > 0 || e.State == "gate_pass" || e.State == "plan_review" || e.State == "awaiting_approval" || (e.State == "hold" && len(e.Questions) > 0)
-		line := entryName(e) + " · " + harnessStateName(e.State) + harnessItemLines("❓", e.Questions, harnessShownItems)
-		for _, a := range after[e.ID] {
-			line += "\n" + attentionText(a, e.Title, a.blockers())
-		}
-		h.pendingThreads[e.ID] = pendingThread{line, controls(e, after[e.ID]), create || h.pendingThreads[e.ID].create, ""}
+		h.pendingThreads[e.ID] = pendingThread{threadLine(e, after[e.ID]), controls(e, after[e.ID]), create || h.pendingThreads[e.ID].create, ""}
 	}
 	for id, event := range h.pendingThreads {
 		if !ids[id] && len(after[id]) == 0 {
@@ -145,4 +141,13 @@ func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSna
 		}
 		delete(h.pendingThreads, id)
 	}
+}
+
+// threadLine is a thread alert's text: the contest, its state, its questions and what needs the owner.
+func threadLine(e HarnessEntry, attention []HarnessAttention) string {
+	line := entryName(e) + " · " + harnessStateName(e.State) + harnessItemLines("❓", e.Questions, harnessShownItems)
+	for _, a := range attention {
+		line += "\n" + attentionText(a, e.Title, a.blockers())
+	}
+	return line
 }
