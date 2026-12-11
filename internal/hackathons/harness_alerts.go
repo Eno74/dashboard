@@ -473,9 +473,12 @@ func harnessItemLines(mark string, items []string, limit int) string {
 	return b.String()
 }
 
+// mdMarks are the ASCII punctuation marks Discord's markdown reads.
+const mdMarks = "\\*_~`|>#-[]()<:@!.+="
+
 // mdText makes export text inert in a Discord message: whitespace runs become one space, the
-// text is cut to limit characters, and every ASCII punctuation mark Discord's markdown reads is
-// escaped, so it cannot bold, quote, hide, link (masked or bare), mention or open a code block.
+// text is cut to limit characters, and every mark of mdMarks is escaped, so it cannot bold,
+// quote, hide, link (masked or bare), mention or open a code block.
 func mdText(s string, limit int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if utf8.RuneCountInString(s) > limit {
@@ -484,7 +487,7 @@ func mdText(s string, limit int) string {
 	var b strings.Builder
 	b.Grow(len(s) + len(s)/4)
 	for _, r := range s {
-		if strings.ContainsRune("\\*_~`|>#-[]()<:@!.+=", r) {
+		if strings.ContainsRune(mdMarks, r) {
 			b.WriteByte('\\')
 		}
 		b.WriteRune(r)

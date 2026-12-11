@@ -78,6 +78,40 @@ func (b *Bot) ThreadAlert(ctx context.Context, id, content string, controls []sh
 	return nil
 }
 
+// ThreadPost posts content in contest id's thread as one plain message: no buttons, mentions or
+// link previews, and nothing else of the thread changes (its buttons stay valid). content must
+// already be escaped and at most 2000 characters. shared.ErrNoContestThread when the contest has
+// no thread, its thread is not confirmed yet, or it is gone (404) or archived (50083); the row of a
+// gone or archived thread is forgotten so the next alert opens a new one. A closing thread is an
+// error: the caller tries again after it closed.
+func (b *Bot) ThreadPost(ctx context.Context, id, content string) error {
+	if !contestKey.MatchString(id) {
+		return errors.New("invalid contest id")
+	}
+	var thread, n string
+	err := b.panel.db.QueryRowContext(ctx, "SELECT thread_id,nonce FROM contest_threads WHERE contest_id=?", id).Scan(&thread, &n)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return shared.ErrNoContestThread
+	case err != nil:
+		return err
+	case n == threadClosing:
+		return errors.New("contest thread is closing")
+	case n == "" || !snowflakeRE.MatchString(thread):
+		return shared.ErrNoContestThread
+	}
+	body, _ := json.Marshal(map[string]any{"content": cut(content, maxContent), "allowed_mentions": noMentions, "flags": flagSuppressEmbeds})
+	err = b.call(ctx, http.MethodPost, "/channels/"+thread+"/messages", body, nil)
+	var status *statusError
+	if errors.As(err, &status) && (status.code == http.StatusNotFound || status.discordCode == 50083) {
+		if _, dbErr := b.panel.db.ExecContext(ctx, "DELETE FROM contest_threads WHERE contest_id=? AND thread_id=?", id, thread); dbErr != nil {
+			return dbErr
+		}
+		return shared.ErrNoContestThread
+	}
+	return err
+}
+
 // threadClosing is the nonce of a thread whose last line is posted but whose archive has not
 // gone through yet: its buttons and the owner's messages there are no longer taken.
 const threadClosing = "closing"

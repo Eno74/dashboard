@@ -315,6 +315,19 @@ function AttentionList({ items }: { items: HarnessAttention[] }) {
   );
 }
 
+/** The session's latest reply, folded: plain text, never markup or links (an agent wrote it). */
+function LastReply({ entry }: { entry: HarnessEntry }) {
+  const reply = entry.lastReply;
+  if (reply === undefined) return null;
+  const at = Date.parse(reply.at);
+  return (
+    <details className="hackathons-reply">
+      <summary>세션 답변{!Number.isNaN(at) && <span className="hackathons-sub"> · {formatTime(at)}</span>}</summary>
+      <p className="hackathons-reply-text">{reply.text}</p>
+    </details>
+  );
+}
+
 /**
  * Progress tab (#/hackathons/progress): the contest harness's contests under way, soonest deadline first, with level,
  * latest score and the next step; then the gate-passed ones, which the owner chooses to run.
@@ -359,6 +372,7 @@ export function HarnessProgressLayout() {
                       {next !== null && <><dt>다음</dt><dd>{next}</dd></>}
                       {entry.since !== null && <><dt>상태 시작</dt><dd>{formatTime(entry.since)}</dd></>}
                     </dl>
+                    <LastReply entry={entry} />
                     {status?.canCommand && entry.state === 'running' && <CommandButtons id={entry.id} controls={[{ action: 'stop', label: '중지' }]} />}
                   </article>
                 );
@@ -412,6 +426,7 @@ export function HarnessAttentionLayout() {
                       {entry.state === 'hold' && entry.reasons.length > 0 && (
                         <p className="hackathons-sub">이유: {entry.reasons.join(' · ')}</p>
                       )}
+                      <LastReply entry={entry} />
                     </>
                   )}
                   {attention.length > 0 && <AttentionList items={attention} />}

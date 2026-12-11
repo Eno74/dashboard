@@ -16,6 +16,7 @@ import type {
   HarnessAttention,
   HarnessAutoStart,
   HarnessEntry,
+  HarnessReply,
   HarnessScore,
   HarnessSnapshot,
   HarnessStatus,
@@ -151,13 +152,19 @@ function isAutoStart(v: unknown): v is HarnessAutoStart {
     isStrOrNull(v.launchedId) && isNumOrNull(v.launchedAt);
 }
 
+function isHarnessReply(v: unknown): v is HarnessReply {
+  return isRecord(v) && typeof v.runId === 'string' && typeof v.at === 'string' && typeof v.text === 'string' &&
+    (v.answeredRequestId === undefined || typeof v.answeredRequestId === 'string');
+}
+
 function isHarnessEntry(v: unknown): v is HarnessEntry {
   return isRecord(v) && typeof v.id === 'string' && typeof v.title === 'string' && typeof v.organizer === 'string' &&
     typeof v.url === 'string' && isStrOrNull(v.deadline) && typeof v.state === 'string' && isStrOrNull(v.type) &&
     isNumOrNull(v.level) && isNumOrNull(v.priority) && isStringArray(v.questions) && isStringArray(v.reasons) &&
     (v.latestScore === null || isHarnessScore(v.latestScore)) && isStrOrNull(v.updatedAt) && isNumOrNull(v.since) &&
     (v.controls === undefined || (Array.isArray(v.controls) && v.controls.every(isControl))) &&
-    (v.tight === undefined || typeof v.tight === 'boolean') && (v.approved === undefined || typeof v.approved === 'boolean');
+    (v.tight === undefined || typeof v.tight === 'boolean') && (v.approved === undefined || typeof v.approved === 'boolean') &&
+    (v.lastReply === undefined || isHarnessReply(v.lastReply));
 }
 
 function isHarnessAttention(v: unknown): v is HarnessAttention {
@@ -195,6 +202,7 @@ export async function getHarnessStatus(): Promise<HarnessStatus> {
         controls: e.controls, id: e.id, title: e.title, organizer: e.organizer, url: e.url, deadline: e.deadline, state: e.state, type: e.type,
         level: e.level, priority: e.priority, questions: [...e.questions], reasons: [...e.reasons], updatedAt: e.updatedAt, since: e.since,
         tight: e.tight === true, approved: e.approved === true,
+        lastReply: e.lastReply && { runId: e.lastReply.runId, at: e.lastReply.at, text: e.lastReply.text, answeredRequestId: e.lastReply.answeredRequestId },
         latestScore: e.latestScore === null ? null
           : { stage: e.latestScore.stage, total: e.latestScore.total, target: e.latestScore.target, verdict: e.latestScore.verdict },
       })),

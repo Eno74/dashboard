@@ -3,6 +3,7 @@ package discord
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -184,5 +185,80 @@ func TestGlobalStopControls(t *testing.T) {
 			t.Fatal(c)
 		}
 		<-posted
+	}
+}
+
+// A session reply goes into the contest's thread as plain text: no buttons, no mentions, no link
+// previews, and the thread's buttons stay valid. Without a usable thread it says so.
+func TestThreadPost(t *testing.T) {
+	var gone atomic.Bool
+	posted := make(chan map[string]any, 4)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/threads"):
+			fmt.Fprint(w, `{"id":"123"}`)
+		case r.URL.Path == "/channels/123/messages":
+			if gone.Load() {
+				w.WriteHeader(404)
+				fmt.Fprint(w, `{"code":10003}`)
+				return
+			}
+			var msg map[string]any
+			json.NewDecoder(r.Body).Decode(&msg)
+			posted <- msg
+			fmt.Fprint(w, `{}`)
+		default:
+			fmt.Fprint(w, `{"id":"123"}`)
+		}
+	}))
+	defer api.Close()
+	b, _ := newBot(t, &contestApp, api.URL)
+	db, err := store.Open(filepath.Join(t.TempDir(), "post.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	b.KeepPanel(db, "", func(string, *Embed) {}, nil)
+	ctx := context.Background()
+	if err := b.ThreadPost(ctx, "sample", "x"); !errors.Is(err, shared.ErrNoContestThread) {
+		t.Fatalf("no thread: %v", err)
+	}
+	if err := b.ThreadPost(ctx, "../x", "x"); err == nil || errors.Is(err, shared.ErrNoContestThread) {
+		t.Fatalf("bad id: %v", err)
+	}
+	if err := b.ThreadAlert(ctx, "sample", "검수", []shared.ContestControl{{Action: "answer", Label: "답하기"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	<-posted
+	var before string
+	db.QueryRow("SELECT nonce FROM contest_threads WHERE contest_id='sample'").Scan(&before)
+	if err := b.ThreadPost(ctx, "sample", "**세션 답변**\n\\@everyone"); err != nil {
+		t.Fatal(err)
+	}
+	msg := <-posted
+	mentions, _ := msg["allowed_mentions"].(map[string]any)
+	if msg["content"] != "**세션 답변**\n\\@everyone" || msg["flags"] != float64(4) || msg["components"] != nil ||
+		mentions == nil || len(mentions["parse"].([]any)) != 0 {
+		t.Fatalf("message = %v", msg)
+	}
+	var after string
+	db.QueryRow("SELECT nonce FROM contest_threads WHERE contest_id='sample'").Scan(&after)
+	if after != before {
+		t.Fatal("a reply changed the thread's buttons")
+	}
+	// A thread that is gone is forgotten, so the next alert opens a new one.
+	gone.Store(true)
+	if err := b.ThreadPost(ctx, "sample", "x"); !errors.Is(err, shared.ErrNoContestThread) {
+		t.Fatalf("gone thread: %v", err)
+	}
+	var n int
+	db.QueryRow("SELECT count(*) FROM contest_threads").Scan(&n)
+	if n != 0 {
+		t.Fatal("gone thread kept")
+	}
+	// A closing thread is neither posted in nor reopened.
+	db.Exec("INSERT INTO contest_threads(contest_id,thread_id,nonce,controls) VALUES('sample','123','closing','[]')")
+	if err := b.ThreadPost(ctx, "sample", "x"); err == nil || errors.Is(err, shared.ErrNoContestThread) {
+		t.Fatalf("closing thread: %v", err)
 	}
 }

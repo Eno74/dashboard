@@ -138,6 +138,22 @@ export interface HarnessEntry {
   tight?: boolean;
   /** gate_pass only, sent to the owner: the owner chose to run it (진행); otherwise it is on hold (보류). */
   approved?: boolean;
+  /** Sent to the owner only, for routed, running, plan_review, awaiting_approval and hold: the session's latest reply. */
+  lastReply?: HarnessReply;
+}
+
+/**
+ * The final message of a contest session's latest finished run, as its agent wrote it (at most 3500 characters, may span
+ * lines). Untrusted like every export text: shown as plain text only.
+ */
+export interface HarnessReply {
+  /** Changes when a new run finishes. */
+  runId: string;
+  /** RFC 3339, when the session wrote it. */
+  at: string;
+  text: string;
+  /** request_id of the owner's latest reply the harness recorded. */
+  answeredRequestId?: string;
 }
 
 /** The contest auto-start switch, sent to the owner only. */

@@ -41,6 +41,7 @@ const (
 	maxHarnessScore     = 1_000_000
 	maxHarnessCodes     = 16
 	maxHarnessTime      = 40
+	maxHarnessReply     = 3500
 )
 
 var (
@@ -58,7 +59,12 @@ var (
 	// allowed). Other valid links (non-ASCII paths, those characters) are kept for the page and
 	// left out of Discord messages.
 	discordURLRe = regexp.MustCompile("^https?://[!#-;=?-\\[\\]_a-z~]+$")
+	// harnessRunIDRe is a last reply's run_id: the hex SHA-256 the VM names the run with.
+	harnessRunIDRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
+
+// harnessReplyStates are the states whose entries may carry the session's last reply.
+var harnessReplyStates = map[string]bool{"routed": true, "running": true, "plan_review": true, "awaiting_approval": true, "hold": true}
 
 // HarnessSnapshot is a validated export: when the harness wrote it, how many contests each state
 // holds, the contests it lists and what needs the owner. host is the export's unchecked host value
@@ -90,6 +96,18 @@ type HarnessEntry struct {
 	Reasons          []string      `json:"reasons"`
 	LatestScore      *HarnessScore `json:"latestScore"`
 	UpdatedAt        *string       `json:"updatedAt"`
+	LastReply        *HarnessReply `json:"lastReply,omitempty"`
+}
+
+// HarnessReply is the final message of the latest finished run of a contest's session, as the
+// agent wrote it: untrusted text (it may try to mention, link or format), shown only as text and
+// only to the owner. RunID changes when a new run finishes; AnsweredRequestID is the request_id
+// of the owner's latest reply the VM recorded, "" when none.
+type HarnessReply struct {
+	RunID             string `json:"runId"`
+	At                string `json:"at"`
+	Text              string `json:"text"`
+	AnsweredRequestID string `json:"answeredRequestId,omitempty"`
 }
 
 // HarnessScore is the latest judge score of a contest.
@@ -243,6 +261,7 @@ func parseHarnessEntry(raw json.RawMessage) (HarnessEntry, string) {
 		Reasons          *[]string       `json:"reasons"`
 		LatestScore      json.RawMessage `json:"latest_score"`
 		UpdatedAt        json.RawMessage `json:"updated_at"`
+		LastReply        json.RawMessage `json:"last_reply"`
 	}
 	if strictJSON(raw, &in) != nil {
 		return HarnessEntry{}, "shape"
@@ -279,6 +298,13 @@ func parseHarnessEntry(raw json.RawMessage) (HarnessEntry, string) {
 		e.ApprovalEligible = *in.ApprovalEligible
 	}
 	e.Questions, e.Reasons = *in.Questions, *in.Reasons
+	if in.LastReply != nil {
+		reply, ok := parseHarnessReply(in.LastReply)
+		if !ok || !harnessReplyStates[e.State] {
+			return HarnessEntry{}, "last_reply"
+		}
+		e.LastReply = reply
+	}
 
 	var deadline, kind, updated string
 	var level int
@@ -336,6 +362,29 @@ func parseHarnessScore(raw json.RawMessage) (*HarnessScore, bool) {
 		}
 	}
 	return &s, true
+}
+
+// parseHarnessReply reads {run_id, at, text[, answered_request_id]}: a 64-digit hex run_id, an RFC
+// 3339 time, 1 to 3500 characters of multiline text and, when present, a UUID v4.
+func parseHarnessReply(raw json.RawMessage) (*HarnessReply, bool) {
+	var in struct {
+		RunID    *string `json:"run_id"`
+		At       *string `json:"at"`
+		Text     *string `json:"text"`
+		Answered *string `json:"answered_request_id"`
+	}
+	if strictJSON(raw, &in) != nil || in.RunID == nil || in.At == nil || in.Text == nil {
+		return nil, false
+	}
+	if !harnessRunIDRe.MatchString(*in.RunID) || len(*in.At) > maxHarnessTime || !isRFC3339(*in.At) ||
+		!harnessText(*in.Text, 1, maxHarnessReply, true) || (in.Answered != nil && !requestUUID.MatchString(*in.Answered)) {
+		return nil, false
+	}
+	r := &HarnessReply{RunID: *in.RunID, At: *in.At, Text: *in.Text}
+	if in.Answered != nil {
+		r.AnsweredRequestID = *in.Answered
+	}
+	return r, true
 }
 
 func parseHarnessAttention(raw json.RawMessage) (HarnessAttention, string) {
