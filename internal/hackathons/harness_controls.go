@@ -55,16 +55,34 @@ func groupedAttention(s *HarnessSnapshot) map[string][]HarnessAttention {
 
 type threadAlert func(context.Context, string, string, []shared.ContestControl, bool) error
 
-func (s *Server) SendThreadAlerts(send func(context.Context, string, string, []shared.ContestControl, bool) error) {
+// threadClose posts text in a contest's thread and archives it, locked when lock is set.
+type threadClose func(ctx context.Context, id, text string, lock bool) error
+
+// SendThreadAlerts gives each contest's thread its state changes through send, and closes the
+// thread through closeThread when the contest ends (closingStates).
+func (s *Server) SendThreadAlerts(send threadAlert, closeThread threadClose) {
 	if s.CommandsEnabled() {
-		s.harness.thread = send
+		s.harness.thread, s.harness.closeThread = send, closeThread
 	}
+}
+
+// closingStates are the states that end a contest's thread: true locks it (the contest will not
+// be done), false only archives it (submitted).
+var closingStates = map[string]bool{"skipped": true, "rejected": true, "duplicate": true, "closed": true, "submitted": false}
+
+// closeThreadText is the thread's last line when the contest moves to state.
+func closeThreadText(state string) string {
+	if closingStates[state] {
+		return "이 공모전은 안 하기로 해서 스레드를 닫아요 (상태: " + state + ")"
+	}
+	return "제출을 마쳐서 스레드를 보관해요 (상태: " + state + ")"
 }
 
 type pendingThread struct {
 	text     string
 	controls []shared.ContestControl
 	create   bool
+	closing  string // a closingStates state: close the thread instead of posting
 }
 
 func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSnapshot) {
@@ -99,19 +117,29 @@ func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSna
 		if !(firstPull && e.State == "running") && p.State == e.State && p.RequestToken == e.RequestToken && p.ApprovalEligible == e.ApprovalEligible && reflect.DeepEqual(p.Questions, e.Questions) && reflect.DeepEqual(before[e.ID], after[e.ID]) {
 			continue
 		}
+		if _, ok := closingStates[e.State]; ok && p.State != e.State && !baseline {
+			h.pendingThreads[e.ID] = pendingThread{text: closeThreadText(e.State), closing: e.State}
+			continue
+		}
 		create := e.State == "running" || len(after[e.ID]) > 0 || e.State == "gate_pass" || e.State == "plan_review" || e.State == "awaiting_approval" || (e.State == "hold" && len(e.Questions) > 0)
 		line := entryName(e) + " · " + harnessStateName(e.State) + harnessItemLines("❓", e.Questions, harnessShownItems)
 		for _, a := range after[e.ID] {
 			line += "\n" + attentionText(a, e.Title, a.blockers())
 		}
-		h.pendingThreads[e.ID] = pendingThread{line, controls(e, after[e.ID]), create || h.pendingThreads[e.ID].create}
+		h.pendingThreads[e.ID] = pendingThread{line, controls(e, after[e.ID]), create || h.pendingThreads[e.ID].create, ""}
 	}
 	for id, event := range h.pendingThreads {
 		if !ids[id] && len(after[id]) == 0 {
 			delete(h.pendingThreads, id)
 			continue
 		}
-		if err := h.thread(ctx, id, event.text, event.controls, event.create); err != nil {
+		var err error
+		if event.closing != "" {
+			err = h.closeThread(ctx, id, event.text, closingStates[event.closing])
+		} else {
+			err = h.thread(ctx, id, event.text, event.controls, event.create)
+		}
+		if err != nil {
 			log.Printf("contest thread alert: %v", err)
 			continue
 		}

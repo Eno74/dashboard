@@ -49,6 +49,7 @@ var harnessHostRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$`)
 type harnessPuller struct {
 	pendingThreads        map[string]pendingThread
 	thread                threadAlert
+	closeThread           threadClose
 	host, key, knownHosts string
 	command               string        // harnessSSH; tests point it at a fake
 	timeout               time.Duration // harnessTimeout
