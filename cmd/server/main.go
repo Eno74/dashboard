@@ -209,6 +209,7 @@ func (s *server) startDiscord(redirectURL string) {
 			s.contestBot.EnableCommands(s.hackathons.ExecuteCommand)
 			s.hackathons.SendThreadAlerts(s.contestBot.ThreadAlert, s.contestBot.CloseThread)
 			s.hackathons.SendThreadReplies(s.contestBot.ThreadPost)
+			s.hackathons.SendFinalFiles(s.contestBot.ThreadFile, dashboardPage(redirectURL, "/hackathons/attention"))
 			s.contestBot.EnableAutoStart(s.hackathons.AutoStartEnabled, s.hackathons.SetAutoStart)
 		}
 		s.hackathons.SendHarnessAlerts(page, s.contestBot.Post, panel.Update)

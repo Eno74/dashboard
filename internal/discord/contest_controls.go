@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -10,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"regexp"
 	"strconv"
 	"strings"
@@ -85,6 +88,66 @@ func (b *Bot) ThreadAlert(ctx context.Context, id, content string, controls []sh
 // gone or archived thread is forgotten so the next alert opens a new one. A closing thread is an
 // error: the caller tries again after it closed.
 func (b *Bot) ThreadPost(ctx context.Context, id, content string) error {
+	body, _ := json.Marshal(map[string]any{"content": cut(content, maxContent), "allowed_mentions": noMentions, "flags": flagSuppressEmbeds})
+	return b.inThread(ctx, id, func(thread string) error {
+		return b.call(ctx, http.MethodPost, "/channels/"+thread+"/messages", body, nil)
+	})
+}
+
+const (
+	// maxUpload is the largest attachment the bot sends (Discord's 10 MB without boosts).
+	maxUpload = 10 << 20
+	// uploadTimeout bounds one upload; call's client stops at requestTimeout.
+	uploadTimeout = 2 * time.Minute
+)
+
+// ThreadFile posts content with one PDF attached as name in contest id's thread, as ThreadPost
+// posts a message (the same errors). The PDF is untrusted: it is only passed on, as
+// application/pdf. name is shown by Discord as the file's name; the multipart part itself
+// carries a fixed ASCII name.
+func (b *Bot) ThreadFile(ctx context.Context, id, content, name string, pdf []byte) error {
+	if len(pdf) > maxUpload {
+		return errors.New("attachment too large")
+	}
+	payload, err := json.Marshal(map[string]any{"content": cut(content, maxContent), "allowed_mentions": noMentions,
+		"flags": flagSuppressEmbeds, "attachments": []map[string]any{{"id": 0, "filename": name}}})
+	if err != nil {
+		return err
+	}
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	part, err := form.CreateFormField("payload_json")
+	if err == nil {
+		_, err = part.Write(payload)
+	}
+	if err == nil {
+		head := textproto.MIMEHeader{}
+		head.Set("Content-Disposition", `form-data; name="files[0]"; filename="final.pdf"`)
+		head.Set("Content-Type", "application/pdf")
+		if part, err = form.CreatePart(head); err == nil {
+			_, err = part.Write(pdf)
+		}
+	}
+	if err == nil {
+		err = form.Close()
+	}
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
+	defer cancel()
+	client := *b.client
+	client.Timeout = uploadTimeout
+	return b.inThread(ctx, id, func(thread string) error {
+		return b.send(ctx, &client, http.MethodPost, "/channels/"+thread+"/messages", form.FormDataContentType(), body.Bytes(), nil)
+	})
+}
+
+// inThread runs post with contest id's confirmed thread. shared.ErrNoContestThread when the
+// contest has no thread, its thread is not confirmed yet, or post finds it gone (404) or archived
+// (50083); the row of a gone or archived thread is forgotten so the next alert opens a new one. A
+// closing thread is an error: the caller tries again after it closed.
+func (b *Bot) inThread(ctx context.Context, id string, post func(thread string) error) error {
 	if !contestKey.MatchString(id) {
 		return errors.New("invalid contest id")
 	}
@@ -100,8 +163,7 @@ func (b *Bot) ThreadPost(ctx context.Context, id, content string) error {
 	case n == "" || !snowflakeRE.MatchString(thread):
 		return shared.ErrNoContestThread
 	}
-	body, _ := json.Marshal(map[string]any{"content": cut(content, maxContent), "allowed_mentions": noMentions, "flags": flagSuppressEmbeds})
-	err = b.call(ctx, http.MethodPost, "/channels/"+thread+"/messages", body, nil)
+	err = post(thread)
 	var status *statusError
 	if errors.As(err, &status) && (status.code == http.StatusNotFound || status.discordCode == 50083) {
 		if _, dbErr := b.panel.db.ExecContext(ctx, "DELETE FROM contest_threads WHERE contest_id=? AND thread_id=?", id, thread); dbErr != nil {

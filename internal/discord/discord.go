@@ -231,16 +231,21 @@ func isStatus(err error, code int) bool {
 	return errors.As(err, &s) && s.code == code
 }
 
-// call sends one authenticated request and decodes a successful answer into out (nil: ignored).
+// call sends one authenticated JSON request and decodes a successful answer into out (nil: ignored).
 func (b *Bot) call(ctx context.Context, method, path string, body []byte, out any) error {
+	return b.send(ctx, b.client, method, path, "application/json", body, out)
+}
+
+// send is call with its own client and body type.
+func (b *Bot) send(ctx context.Context, client *http.Client, method, path, contentType string, body []byte, out any) error {
 	req, err := http.NewRequestWithContext(ctx, method, b.baseURL+path, bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("discord %s request: %w", method, err)
 	}
 	req.Header.Set("Authorization", "Bot "+b.token)
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("User-Agent", "DiscordBot (https://github.com/Eno74/dashboard, 1)")
-	resp, err := b.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("discord %s: unreachable", method)
 	}

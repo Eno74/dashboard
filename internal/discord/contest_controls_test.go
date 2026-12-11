@@ -1,10 +1,14 @@
 package discord
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -260,5 +264,73 @@ func TestThreadPost(t *testing.T) {
 	db.Exec("INSERT INTO contest_threads(contest_id,thread_id,nonce,controls) VALUES('sample','123','closing','[]')")
 	if err := b.ThreadPost(ctx, "sample", "x"); err == nil || errors.Is(err, shared.ErrNoContestThread) {
 		t.Fatalf("closing thread: %v", err)
+	}
+}
+
+// A final PDF goes into the contest's thread as one attachment under its own name, with the
+// escaped text and no mentions or previews; a file over Discord's limit is not sent, and without a
+// thread it says so.
+func TestThreadFile(t *testing.T) {
+	type upload struct {
+		payload map[string]any
+		file    []byte
+		kind    string
+	}
+	posted := make(chan upload, 2)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		media, params, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if r.URL.Path != "/channels/123/messages" || media != "multipart/form-data" {
+			fmt.Fprint(w, `{"id":"123"}`)
+			return
+		}
+		var got upload
+		form := multipart.NewReader(r.Body, params["boundary"])
+		for {
+			part, err := form.NextPart()
+			if err != nil {
+				break
+			}
+			body, _ := io.ReadAll(part)
+			switch part.FormName() {
+			case "payload_json":
+				json.Unmarshal(body, &got.payload)
+			case "files[0]":
+				got.file, got.kind = body, part.Header.Get("Content-Type")
+			}
+		}
+		posted <- got
+		fmt.Fprint(w, `{}`)
+	}))
+	defer api.Close()
+	b, _ := newBot(t, &contestApp, api.URL)
+	db, err := store.Open(filepath.Join(t.TempDir(), "file.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	b.KeepPanel(db, "", func(string, *Embed) {}, nil)
+	ctx := context.Background()
+	pdf := []byte("%PDF-1.7\n")
+	if err := b.ThreadFile(ctx, "sample", "x", "a.pdf", pdf); !errors.Is(err, shared.ErrNoContestThread) {
+		t.Fatalf("no thread: %v", err)
+	}
+	db.Exec("INSERT INTO contest_threads(contest_id,thread_id,nonce,controls) VALUES('sample','123','n','[]')")
+	if err := b.ThreadFile(ctx, "sample", "📎 신청서\\.pdf \\@everyone", "신청서 (서명).pdf", pdf); err != nil {
+		t.Fatal(err)
+	}
+	got := <-posted
+	mentions, _ := got.payload["allowed_mentions"].(map[string]any)
+	attachments, _ := got.payload["attachments"].([]any)
+	if got.payload["content"] != "📎 신청서\\.pdf \\@everyone" || mentions == nil || len(mentions["parse"].([]any)) != 0 || len(attachments) != 1 ||
+		attachments[0].(map[string]any)["filename"] != "신청서 (서명).pdf" || !bytes.Equal(got.file, pdf) || got.kind != "application/pdf" {
+		t.Fatalf("upload = %+v", got)
+	}
+	if err := b.ThreadFile(ctx, "sample", "x", "a.pdf", make([]byte, maxUpload+1)); err == nil {
+		t.Fatal("sent a file over the limit")
+	}
+	select {
+	case got := <-posted:
+		t.Fatalf("posted %+v", got)
+	default:
 	}
 }

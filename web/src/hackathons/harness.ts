@@ -1,6 +1,6 @@
 // How the contests page reads the contest harness snapshot (GET /api/contest-harness): which contests are in progress,
 // which need the owner, and their deadlines and scores as text.
-import type { HarnessAttention, HarnessEntry, HarnessScore, HarnessSnapshot } from './model.ts';
+import type { HarnessAttention, HarnessEntry, HarnessFinalFile, HarnessScore, HarnessSnapshot } from './model.ts';
 
 const DAY_MS = 86_400_000;
 const SEOUL_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -123,6 +123,13 @@ export function harnessScoreText(score: HarnessScore | null): string {
 /** 'L2 · 우선순위 5', with '-' for what the harness has not set. */
 export function harnessRankText(entry: HarnessEntry): string {
   return `L${entry.level ?? '-'} · 우선순위 ${entry.priority ?? '-'}`;
+}
+
+/** What the harness measured of a final file: '2쪽 · 1.2MB' ('820KB' below 100 KB); '' when it measured nothing. */
+export function finalFileFacts(file: HarnessFinalFile): string {
+  const size = file.size === null ? null
+    : file.size < 100 * 1024 ? `${Math.max(1, Math.round(file.size / 1024))}KB` : `${(file.size / (1024 * 1024)).toFixed(1)}MB`;
+  return [file.pages === null ? null : `${file.pages}쪽`, size].filter((part) => part !== null).join(' · ');
 }
 
 /** How long ago the snapshot was pulled: '방금', '3분 전', '2시간 전', '4일 전'. */

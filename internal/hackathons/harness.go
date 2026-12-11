@@ -50,7 +50,9 @@ type harnessPuller struct {
 	pendingThreads        map[string]pendingThread
 	thread                threadAlert
 	closeThread           threadClose
-	post                  threadPost // the session replies' poster (SendThreadReplies); nil: none
+	post                  threadPost  // the session replies' poster (SendThreadReplies); nil: none
+	upload                finalUpload // the final files' uploader (SendFinalFiles); nil: none
+	finalsPage            string      // the dashboard's 확인 필요 tab, linked for a file not attached
 	host, key, knownHosts string
 	command               string        // harnessSSH; tests point it at a fake
 	timeout               time.Duration // harnessTimeout
@@ -287,6 +289,10 @@ func (s *Server) pullHarness(ctx context.Context) {
 	if h.panel != nil {
 		h.panel(ctx)
 	}
+	// Last: fetching and uploading PDFs may take minutes and must not hold back the alerts.
+	if snap != nil && fail == nil && h.thread != nil && h.upload != nil {
+		s.finalEvents(ctx, snap, now)
+	}
 }
 
 // storeHarnessFailure records a failed pull and returns since when pulls have been failing and
@@ -488,7 +494,8 @@ func (s *Server) getHarness(w http.ResponseWriter, r *http.Request, uid int64) {
 			}
 			e.RequestToken = ""
 			if !view.CanCommand {
-				e.LastReply = nil // the owner's session talking to the owner
+				e.LastReply = nil  // the owner's session talking to the owner
+				e.FinalFiles = nil // signed with the owner's details
 			}
 		}
 	}

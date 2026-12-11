@@ -42,6 +42,12 @@ const (
 	maxHarnessCodes     = 16
 	maxHarnessTime      = 40
 	maxHarnessReply     = 3500
+	// final_files: at most 20 PDFs with names of 5 to 200 characters, a size up to 10^12 bytes
+	// (the export's own bound) and 1 to 100000 pages.
+	maxHarnessFinals = 20
+	maxFinalName     = 200
+	maxFinalSize     = 1e12
+	maxFinalPages    = 100_000
 )
 
 var (
@@ -61,6 +67,8 @@ var (
 	discordURLRe = regexp.MustCompile("^https?://[!#-;=?-\\[\\]_a-z~]+$")
 	// harnessRunIDRe is a last reply's run_id: the hex SHA-256 the VM names the run with.
 	harnessRunIDRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	// harnessSHA256Re is a final file's sha256: lowercase hex, as the readiness record has it.
+	harnessSHA256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // harnessReplyStates are the states whose entries may carry the session's last reply.
@@ -81,22 +89,38 @@ type HarnessSnapshot struct {
 // HarnessEntry is one contest of the harness. URL is "" or an http(s) link; Deadline and
 // UpdatedAt are the harness's own date text.
 type HarnessEntry struct {
-	RequestToken     string        `json:"requestToken,omitempty"`
-	ApprovalEligible bool          `json:"approvalEligible,omitempty"`
-	ID               string        `json:"id"`
-	Title            string        `json:"title"`
-	Organizer        string        `json:"organizer"`
-	URL              string        `json:"url"`
-	Deadline         *string       `json:"deadline"`
-	State            string        `json:"state"`
-	Type             *string       `json:"type"`
-	Level            *int          `json:"level"`
-	Priority         *float64      `json:"priority"`
-	Questions        []string      `json:"questions"`
-	Reasons          []string      `json:"reasons"`
-	LatestScore      *HarnessScore `json:"latestScore"`
-	UpdatedAt        *string       `json:"updatedAt"`
-	LastReply        *HarnessReply `json:"lastReply,omitempty"`
+	RequestToken     string `json:"requestToken,omitempty"`
+	ApprovalEligible bool   `json:"approvalEligible,omitempty"`
+	// SubmitApproved (awaiting_approval only, the export's approved): a valid submit approval is
+	// recorded for the current request. Named apart from HarnessEntryView.Approved (진행).
+	SubmitApproved bool `json:"submitApproved,omitempty"`
+	// FinalFiles (awaiting_approval only): the PDFs the owner approves and sends himself.
+	FinalFiles  []HarnessFinalFile `json:"finalFiles,omitempty"`
+	ID          string             `json:"id"`
+	Title       string             `json:"title"`
+	Organizer   string             `json:"organizer"`
+	URL         string             `json:"url"`
+	Deadline    *string            `json:"deadline"`
+	State       string             `json:"state"`
+	Type        *string            `json:"type"`
+	Level       *int               `json:"level"`
+	Priority    *float64           `json:"priority"`
+	Questions   []string           `json:"questions"`
+	Reasons     []string           `json:"reasons"`
+	LatestScore *HarnessScore      `json:"latestScore"`
+	UpdatedAt   *string            `json:"updatedAt"`
+	LastReply   *HarnessReply      `json:"lastReply,omitempty"`
+}
+
+// HarnessFinalFile is one final PDF of a contest waiting for the submit approval, by name and
+// hash only. Name is untrusted text ending in ".pdf" (two files may share it; SHA256 tells them
+// apart). Size is null when the file is missing or no longer the recorded one; Pages is null when
+// unknown. A file can be fetched (fetch_final) when Size is at most maxFetchSize.
+type HarnessFinalFile struct {
+	Name   string `json:"name"`
+	SHA256 string `json:"sha256"`
+	Size   *int64 `json:"size"`
+	Pages  *int   `json:"pages"`
 }
 
 // HarnessReply is the final message of the latest finished run of a contest's session, as the
@@ -246,22 +270,24 @@ func parseHarnessExport(out []byte) (snap *HarnessSnapshot, fail *harnessFailure
 
 func parseHarnessEntry(raw json.RawMessage) (HarnessEntry, string) {
 	var in struct {
-		RequestToken     *string         `json:"request_token"`
-		ApprovalEligible *bool           `json:"approval_eligible"`
-		ID               *string         `json:"id"`
-		Title            *string         `json:"title"`
-		Organizer        *string         `json:"organizer"`
-		URL              *string         `json:"url"`
-		Deadline         json.RawMessage `json:"deadline"`
-		State            *string         `json:"state"`
-		Type             json.RawMessage `json:"type"`
-		Level            json.RawMessage `json:"level"`
-		Priority         json.RawMessage `json:"priority"`
-		Questions        *[]string       `json:"questions"`
-		Reasons          *[]string       `json:"reasons"`
-		LatestScore      json.RawMessage `json:"latest_score"`
-		UpdatedAt        json.RawMessage `json:"updated_at"`
-		LastReply        json.RawMessage `json:"last_reply"`
+		RequestToken     *string            `json:"request_token"`
+		ApprovalEligible *bool              `json:"approval_eligible"`
+		Approved         *bool              `json:"approved"`
+		FinalFiles       *[]json.RawMessage `json:"final_files"`
+		ID               *string            `json:"id"`
+		Title            *string            `json:"title"`
+		Organizer        *string            `json:"organizer"`
+		URL              *string            `json:"url"`
+		Deadline         json.RawMessage    `json:"deadline"`
+		State            *string            `json:"state"`
+		Type             json.RawMessage    `json:"type"`
+		Level            json.RawMessage    `json:"level"`
+		Priority         json.RawMessage    `json:"priority"`
+		Questions        *[]string          `json:"questions"`
+		Reasons          *[]string          `json:"reasons"`
+		LatestScore      json.RawMessage    `json:"latest_score"`
+		UpdatedAt        json.RawMessage    `json:"updated_at"`
+		LastReply        json.RawMessage    `json:"last_reply"`
 	}
 	if strictJSON(raw, &in) != nil {
 		return HarnessEntry{}, "shape"
@@ -285,8 +311,9 @@ func parseHarnessEntry(raw json.RawMessage) (HarnessEntry, string) {
 		}
 	}
 	e.ID, e.Title, e.Organizer, e.URL, e.State = *in.ID, *in.Title, *in.Organizer, *in.URL, *in.State
+	// An entry ach said nothing usable about comes with an empty token (and not eligible).
 	if in.RequestToken != nil {
-		if e.State != "awaiting_approval" || !harnessText(*in.RequestToken, 1, 1024, false) {
+		if e.State != "awaiting_approval" || !harnessText(*in.RequestToken, 0, 1024, false) {
 			return HarnessEntry{}, "request_token"
 		}
 		e.RequestToken = *in.RequestToken
@@ -296,6 +323,24 @@ func parseHarnessEntry(raw json.RawMessage) (HarnessEntry, string) {
 			return HarnessEntry{}, "approval_eligible"
 		}
 		e.ApprovalEligible = *in.ApprovalEligible
+	}
+	if in.Approved != nil {
+		if e.State != "awaiting_approval" {
+			return HarnessEntry{}, "approved"
+		}
+		e.SubmitApproved = *in.Approved
+	}
+	if in.FinalFiles != nil {
+		if e.State != "awaiting_approval" || len(*in.FinalFiles) > maxHarnessFinals {
+			return HarnessEntry{}, "final_files"
+		}
+		for i, raw := range *in.FinalFiles {
+			f, ok := parseFinalFile(raw)
+			if !ok {
+				return HarnessEntry{}, fmt.Sprintf("final_files[%d]", i)
+			}
+			e.FinalFiles = append(e.FinalFiles, f)
+		}
 	}
 	e.Questions, e.Reasons = *in.Questions, *in.Reasons
 	if in.LastReply != nil {
@@ -342,6 +387,46 @@ func parseHarnessEntry(raw json.RawMessage) (HarnessEntry, string) {
 		e.LatestScore = s
 	}
 	return e, ""
+}
+
+// parseFinalFile reads one final_files item {name, sha256, size, pages}: every key present, a
+// PDF's name (isFinalName), a lowercase hex sha256, size null or 1..maxFinalSize and pages null
+// or 1..maxFinalPages, pages only with a fetchable size (the export measures no other file).
+func parseFinalFile(raw json.RawMessage) (HarnessFinalFile, bool) {
+	var in struct {
+		Name   *string         `json:"name"`
+		SHA256 *string         `json:"sha256"`
+		Size   json.RawMessage `json:"size"`
+		Pages  json.RawMessage `json:"pages"`
+	}
+	if strictJSON(raw, &in) != nil || in.Name == nil || !isFinalName(*in.Name) || in.SHA256 == nil || !harnessSHA256Re.MatchString(*in.SHA256) {
+		return HarnessFinalFile{}, false
+	}
+	f := HarnessFinalFile{Name: *in.Name, SHA256: *in.SHA256}
+	var size int64
+	present, null, err := nullableJSON(in.Size, &size)
+	if !present || err != nil || (!null && (size < 1 || size > maxFinalSize)) {
+		return HarnessFinalFile{}, false
+	}
+	if !null {
+		f.Size = &size
+	}
+	var pages int
+	present, null, err = nullableJSON(in.Pages, &pages)
+	if !present || err != nil || (!null && (pages < 1 || pages > maxFinalPages || !f.fetchable())) {
+		return HarnessFinalFile{}, false
+	}
+	if !null {
+		f.Pages = &pages
+	}
+	return f, true
+}
+
+// isFinalName reports whether s is a final file's name as the export cleans it: 5 to 200
+// characters of one line ending in ".pdf" (any case), no path separators, no surrounding space.
+func isFinalName(s string) bool {
+	return harnessText(s, 5, maxFinalName, false) && strings.HasSuffix(strings.ToLower(s), ".pdf") &&
+		!strings.ContainsAny(s, `/\`) && strings.TrimSpace(s) == s
 }
 
 // parseHarnessScore reads {stage, total, target, verdict}; each may be null or left out, as the

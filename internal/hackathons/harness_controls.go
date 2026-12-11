@@ -17,7 +17,7 @@ func controls(e HarnessEntry, attention []HarnessAttention) []shared.ContestCont
 	case "plan_review":
 		out = append(out, shared.ContestControl{Action: "approve_plan", Label: "계획 승인"})
 	case "awaiting_approval":
-		if e.ApprovalEligible && e.RequestToken != "" {
+		if e.ApprovalEligible && e.RequestToken != "" && !e.SubmitApproved {
 			out = append(out, shared.ContestControl{Action: "approve_submit", Label: "제출 승인", Expected: e.RequestToken})
 		}
 	case "gate_pass", "routed":
@@ -114,7 +114,7 @@ func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSna
 		if baseline && e.State != "running" {
 			continue
 		}
-		if !(firstPull && e.State == "running") && p.State == e.State && p.RequestToken == e.RequestToken && p.ApprovalEligible == e.ApprovalEligible && reflect.DeepEqual(p.Questions, e.Questions) && reflect.DeepEqual(before[e.ID], after[e.ID]) {
+		if !(firstPull && e.State == "running") && p.State == e.State && p.RequestToken == e.RequestToken && p.ApprovalEligible == e.ApprovalEligible && p.SubmitApproved == e.SubmitApproved && reflect.DeepEqual(p.Questions, e.Questions) && reflect.DeepEqual(before[e.ID], after[e.ID]) {
 			continue
 		}
 		if _, ok := closingStates[e.State]; ok && p.State != e.State && !baseline {
@@ -145,7 +145,11 @@ func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSna
 
 // threadLine is a thread alert's text: the contest, its state, its questions and what needs the owner.
 func threadLine(e HarnessEntry, attention []HarnessAttention) string {
-	line := entryName(e) + " · " + harnessStateName(e.State) + harnessItemLines("❓", e.Questions, harnessShownItems)
+	line := entryName(e) + " · " + harnessStateName(e.State)
+	if e.SubmitApproved {
+		line += " · 제출 승인됨"
+	}
+	line += harnessItemLines("❓", e.Questions, harnessShownItems)
 	for _, a := range attention {
 		line += "\n" + attentionText(a, e.Title, a.blockers())
 	}

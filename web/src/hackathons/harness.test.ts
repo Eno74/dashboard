@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  attentionItems, blockerCodes, gatePassEntries, harnessAgeText, harnessDday, harnessScoreText, nextStep, progressEntries,
+  attentionItems, blockerCodes, finalFileFacts, gatePassEntries, harnessAgeText, harnessDday, harnessScoreText, nextStep,
+  progressEntries,
 } from './harness.ts';
 import type { HarnessEntry, HarnessSnapshot } from './model.ts';
 
@@ -84,5 +85,15 @@ describe('harness text', () => {
     expect(harnessAgeText(NOW - 30_000, NOW)).toBe('방금');
     expect(harnessAgeText(NOW - 7 * 60_000, NOW)).toBe('7분 전');
     expect(harnessAgeText(NOW - 3 * 3_600_000, NOW)).toBe('3시간 전');
+  });
+});
+
+describe('finalFileFacts', () => {
+  it('names pages and size, KB below 100 KB, and leaves out what the harness did not measure', () => {
+    const sha256 = 'a'.repeat(64);
+    expect(finalFileFacts({ name: 'a.pdf', sha256, size: 26_303, pages: 2 })).toBe('2쪽 · 26KB');
+    expect(finalFileFacts({ name: 'a.pdf', sha256, size: 12 * 1024 * 1024, pages: null })).toBe('12.0MB');
+    expect(finalFileFacts({ name: 'a.pdf', sha256, size: 100, pages: 1 })).toBe('1쪽 · 1KB');
+    expect(finalFileFacts({ name: 'a.pdf', sha256, size: null, pages: null })).toBe('');
   });
 });

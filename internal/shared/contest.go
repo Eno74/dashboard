@@ -14,6 +14,7 @@ type Command struct {
 	Text      string `json:"text,omitempty"`
 	Concept   int    `json:"concept,omitempty"`
 	Expected  string `json:"expected_request,omitempty"`
+	SHA256    string `json:"sha256,omitempty"` // fetch_final only (hackathons' own path, not the command endpoint)
 	By        string `json:"by"`
 }
 type CommandResult struct {
