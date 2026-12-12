@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"dashboard/internal/shared"
@@ -45,6 +46,10 @@ const (
 	maxDiscordFile = 10_000_000
 	// finalsPerPull is how many files one pull posts, so a long list does not hold up the pulls.
 	finalsPerPull = 4
+	// finalsBudget bounds the whole of a pull's final-file work (fetches and uploads).
+	finalsBudget = 3 * time.Minute
+	// finalRetryAfter is how long a file whose fetch or post failed waits before it is tried again.
+	finalRetryAfter = 30 * time.Minute
 	// finalLock serialises fetches in the command channel: one at a time, whoever asks.
 	finalLock = ":fetch_final"
 
@@ -68,13 +73,14 @@ func (f FinalFile) fetchable() bool { return f.Size != nil && *f.Size <= maxFina
 // without a thread, shared.ErrContestFileTooLarge when Discord refuses the file's size.
 type threadFile func(ctx context.Context, id, content, name string, data []byte) error
 
-// SendThreadFiles makes every pull post the final PDFs of contests waiting for the submit
-// approval through upload, linking page (the dashboard's attention tab) for a file Discord cannot
-// take. Only with commands, thread alerts and replies on and the owner known (fetch_final is the
-// owner's request).
-func (s *Server) SendThreadFiles(upload threadFile, page string) {
+// SendThreadFiles makes every pull tell each contest's thread about the final PDFs of contests
+// waiting for the submit approval. With attach (DISCORD_CONTEST_FINAL_ATTACH=1, for an owner-only
+// channel) a file up to 10 MB is fetched and attached through upload; otherwise, and for a larger
+// file, a note links page (the dashboard's attention tab) where the owner downloads it. Only with
+// commands, thread alerts and replies on and the owner known (fetch_final is the owner's request).
+func (s *Server) SendThreadFiles(upload threadFile, page string, attach bool) {
 	if s.CommandsEnabled() && s.owner != "" {
-		s.harness.upload, s.harness.finalsPage = upload, page
+		s.harness.upload, s.harness.finalsPage, s.harness.attach = upload, page, attach
 	}
 }
 
@@ -119,8 +125,19 @@ func parseFinalFiles(raw json.RawMessage) ([]FinalFile, bool) {
 	return files, true
 }
 
+// isFinalName reports whether name is 5 to 200 characters of one line ending in .pdf, with no
+// control or format (Cf: bidirectional marks, zero-width characters) characters that could make it
+// read as another file's name.
 func isFinalName(name string) bool {
-	return harnessText(name, 5, maxFinalName, false) && strings.HasSuffix(strings.ToLower(name), ".pdf")
+	if !harnessText(name, 5, maxFinalName, false) || !strings.HasSuffix(strings.ToLower(name), ".pdf") {
+		return false
+	}
+	for _, r := range name {
+		if unicode.Is(unicode.Cf, r) {
+			return false
+		}
+	}
+	return true
 }
 
 func validPages(n int) bool { return n >= 1 && n <= maxFinalPages }
@@ -229,11 +246,13 @@ func parseFinalReply(out []byte, req finalRequest, exitOK bool) ([]byte, error) 
 }
 
 // finalEvents posts, for every contest waiting for the submit approval, the final files whose hash
-// harness_finals has not seen go out, each in its own message (attached, or a note when Discord
-// cannot take it), and then one message listing all of them with the contest's buttons. At most
-// finalsPerPull files per pull; a failure stops that contest until the next pull. Rows of
-// contests snap no longer lists are forgotten.
+// harness_finals has not seen go out, each in its own message (attached, or a note with the
+// dashboard's link), and then one message listing all of them with the contest's buttons. At most
+// finalsPerPull files and finalsBudget per pull; a file whose fetch or post failed waits
+// finalRetryAfter, and its contest with it. Rows of contests snap no longer lists are forgotten.
 func (s *Server) finalEvents(ctx context.Context, snap *HarnessSnapshot, now time.Time) {
+	ctx, cancel := context.WithTimeout(ctx, finalsBudget)
+	defer cancel()
 	ids := make([]string, len(snap.Entries))
 	for i, e := range snap.Entries {
 		ids[i] = e.ID
@@ -246,10 +265,19 @@ func (s *Server) finalEvents(ctx context.Context, snap *HarnessSnapshot, now tim
 		log.Printf("contest final files: %v", err)
 		return
 	}
+	h := s.harness
+	if h.finalRetry == nil {
+		h.finalRetry = map[string]time.Time{}
+	}
+	for key, at := range h.finalRetry {
+		if !now.Before(at) {
+			delete(h.finalRetry, key)
+		}
+	}
 	attention := groupedAttention(snap)
 	budget := finalsPerPull
 	for _, e := range snap.Entries {
-		if e.State == "awaiting_approval" && len(e.FinalFiles) > 0 {
+		if e.State == "awaiting_approval" && len(e.FinalFiles) > 0 && ctx.Err() == nil {
 			if err := s.postFinals(ctx, e, attention[e.ID], &budget, now); err != nil {
 				log.Printf("contest final files: %v", err)
 			}
@@ -257,24 +285,60 @@ func (s *Server) finalEvents(ctx context.Context, snap *HarnessSnapshot, now tim
 	}
 }
 
-// postFinals posts what is left of e's final files and then their list.
-func (s *Server) postFinals(ctx context.Context, e HarnessEntry, attention []HarnessAttention, budget *int, now time.Time) error {
-	posted := map[string]bool{} // hash → announced
-	rows, err := s.db.QueryContext(ctx, `SELECT sha256, announced FROM harness_finals WHERE contest_id = ?`, e.ID)
+// postedFinals are the hashes of e's contest in harness_finals, each with whether its list went out.
+func (s *Server) postedFinals(ctx context.Context, id string) (map[string]bool, error) {
+	posted := map[string]bool{}
+	rows, err := s.db.QueryContext(ctx, `SELECT sha256, announced FROM harness_finals WHERE contest_id = ?`, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var sha string
 		var announced bool
 		if err := rows.Scan(&sha, &announced); err != nil {
-			rows.Close()
-			return err
+			return nil, err
 		}
 		posted[sha] = announced
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	return posted, rows.Err()
+}
+
+// finalsReady reports whether every final file e lists went to the owner in its thread (attached,
+// or as a note linking the dashboard's download, which checks the hash). A file the export cannot
+// hand out (size null), one that failed the hash or PDF check and one not posted yet have no row
+// in harness_finals, so until then the approval button is not offered (controls) nor accepted.
+// Without thread files (no contest bot) only the dashboard shows them: every file must then be
+// one the export hands out.
+func (s *Server) finalsReady(ctx context.Context, e HarnessEntry) bool {
+	if len(e.FinalFiles) == 0 {
+		return true
+	}
+	if s.harness == nil || s.harness.upload == nil || s.harness.post == nil || s.harness.thread == nil {
+		for _, f := range e.FinalFiles {
+			if f.Size == nil {
+				return false
+			}
+		}
+		return true
+	}
+	posted, err := s.postedFinals(ctx, e.ID)
+	if err != nil {
+		log.Printf("contest final files: %v", err)
+		return false
+	}
+	for _, f := range e.FinalFiles {
+		if _, ok := posted[f.SHA256]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// postFinals posts what is left of e's final files and then their list.
+func (s *Server) postFinals(ctx context.Context, e HarnessEntry, attention []HarnessAttention, budget *int, now time.Time) error {
+	posted, err := s.postedFinals(ctx, e.ID)
+	if err != nil {
 		return err
 	}
 	var todo []FinalFile
@@ -296,11 +360,15 @@ func (s *Server) postFinals(ctx context.Context, e HarnessEntry, attention []Har
 	}
 	h := s.harness
 	for _, f := range todo {
-		if *budget == 0 {
+		key := e.ID + "/" + f.SHA256
+		if *budget == 0 || now.Before(h.finalRetry[key]) {
 			return nil
 		}
 		*budget--
 		if err := s.postFinal(ctx, e, attention, f); err != nil {
+			if ctx.Err() == nil {
+				h.finalRetry[key] = now.Add(finalRetryAfter)
+			}
 			return err
 		}
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO harness_finals (contest_id, sha256, announced, posted_at) VALUES (?, ?, 0, ?)
@@ -308,42 +376,47 @@ func (s *Server) postFinals(ctx context.Context, e HarnessEntry, attention []Har
 			return err
 		}
 	}
-	if err := h.thread(ctx, e.ID, finalsText(e, h.finalsPage), controls(e, attention), true); err != nil {
+	ready := s.finalsReady(ctx, e)
+	if err := h.thread(ctx, e.ID, finalsText(e, h.finalsPage, ready), controls(e, attention, ready), true); err != nil {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE harness_finals SET announced = 1 WHERE contest_id = ?`, e.ID)
 	return err
 }
 
-// postFinal posts one file in e's thread: attached when it fits Discord, else a note with the
-// dashboard's link. The bytes are dropped when the upload returns.
+// postFinal posts one file in e's thread: attached when attaching is on and it fits Discord, else
+// a note with the dashboard's link. The bytes are dropped when the upload returns.
 func (s *Server) postFinal(ctx context.Context, e HarnessEntry, attention []HarnessAttention, f FinalFile) error {
 	h := s.harness
-	note := func() error {
-		return h.inThread(ctx, e, attention, func() error { return h.post(ctx, e.ID, finalNote(f, h.finalsPage)) })
+	note := func(tooLarge bool) error {
+		return h.inThread(ctx, e, attention, func() error { return h.post(ctx, e.ID, finalNote(f, h.finalsPage, tooLarge)) })
+	}
+	if !h.attach {
+		return note(false)
 	}
 	if *f.Size > maxDiscordFile {
-		return note()
+		return note(true)
 	}
 	data, err := s.fetchFinal(ctx, e.ID, f.SHA256, "dashboard:"+s.owner)
 	if err != nil {
 		return err
 	}
 	if len(data) > maxDiscordFile {
-		return note()
+		return note(true)
 	}
 	err = h.inThread(ctx, e, attention, func() error { return h.upload(ctx, e.ID, "📎 "+finalFileText(f), f.Name, data) })
 	if errors.Is(err, shared.ErrContestFileTooLarge) {
-		return note()
+		return note(true)
 	}
 	return err
 }
 
-// inThread runs send, and when the contest has no thread opens one as an alert does and runs it again.
+// inThread runs send, and when the contest has no thread opens one as an alert does (without the
+// approval button: the files are not all posted yet) and runs it again.
 func (h *harnessPuller) inThread(ctx context.Context, e HarnessEntry, attention []HarnessAttention, send func() error) error {
 	err := send()
 	if errors.Is(err, shared.ErrNoContestThread) {
-		if err = h.thread(ctx, e.ID, threadLine(e, attention), controls(e, attention), true); err == nil {
+		if err = h.thread(ctx, e.ID, threadLine(e, attention), controls(e, attention, false), true); err == nil {
 			err = send()
 		}
 	}
@@ -369,9 +442,12 @@ func finalSizeText(size int64) string {
 	return strconv.FormatFloat(float64(size)/1e6, 'f', 1, 64) + "MB"
 }
 
-// finalNote stands in for a file too large to attach.
-func finalNote(f FinalFile, page string) string {
-	text := "📎 " + finalFileText(f) + "\n디스코드 첨부 한도(10MB)보다 커서 대시보드 확인 필요 탭에서 받아 주세요."
+// finalNote stands in for a file not attached: attaching is off, or it is too large for Discord.
+func finalNote(f FinalFile, page string, tooLarge bool) string {
+	text := "📎 " + finalFileText(f) + "\n대시보드 확인 필요 탭에서 받아 열어 보세요."
+	if tooLarge {
+		text = "📎 " + finalFileText(f) + "\n디스코드 첨부 한도(10MB)보다 커서 대시보드 확인 필요 탭에서 받아 주세요."
+	}
 	if page != "" {
 		text += "\n<" + page + ">"
 	}
@@ -379,14 +455,17 @@ func finalNote(f FinalFile, page string) string {
 }
 
 // finalsText lists e's final files, within the alert's budget, for the message that carries the
-// contest's buttons.
-func finalsText(e HarnessEntry, page string) string {
+// contest's buttons; ready says whether they include the approval (finalsReady).
+func finalsText(e HarnessEntry, page string, ready bool) string {
 	head := []string{fmt.Sprintf("📄 **최종 PDF %d개** · %s", len(e.FinalFiles), entryName(e))}
 	var tail []string
-	if e.SubmitApproved {
+	switch {
+	case e.SubmitApproved:
 		tail = append(tail, finalApprovedText+": 이 파일을 직접 접수하세요.")
-	} else {
-		tail = append(tail, "위 첨부를 열어 확인한 뒤 제출 승인을 눌러 주세요. 승인한 파일을 직접 접수합니다.")
+	case ready:
+		tail = append(tail, "위 파일을 열어 확인한 뒤 제출 승인을 눌러 주세요. 승인한 파일을 직접 접수합니다.")
+	default:
+		tail = append(tail, "받을 수 없는 파일이 있어 제출 승인은 아직 할 수 없어요.")
 	}
 	if page != "" {
 		tail = append(tail, "대시보드: <"+page+">")
@@ -404,10 +483,21 @@ func finalsText(e HarnessEntry, page string) string {
 }
 
 // getFinal hands the owner one final file of an awaiting_approval contest of the stored snapshot,
-// fetched from the VM for this request and not kept: 403 for anyone else or with commands off, 400
-// for a malformed id or hash, 404 when the stored snapshot does not list it as fetchable, 502 when
-// the VM does not hand it out.
+// fetched from the VM for this request and not kept: 405 for HEAD (each request opens ssh), 403
+// unless the browser marks it Sec-Fetch-Site: same-origin (a link clicked on the dashboard, not
+// a cross-site navigation that would make the VM hand the file out), for anyone but the owner or
+// with commands off, 400 for a malformed id or hash, 404 when the stored snapshot does not list
+// it as fetchable, 502 when the VM does not hand it out.
 func (s *Server) getFinal(w http.ResponseWriter, r *http.Request, uid int64) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+		http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+		return
+	}
 	email := s.commandOwner(r.Context(), uid)
 	if email == "" {
 		http.Error(w, "owner required", http.StatusForbidden)
@@ -463,6 +553,6 @@ func (s *Server) getFinal(w http.ResponseWriter, r *http.Request, uid int64) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "sandbox")
+	w.Header().Set("Content-Security-Policy", "sandbox; frame-ancestors 'none'")
 	_, _ = w.Write(data)
 }

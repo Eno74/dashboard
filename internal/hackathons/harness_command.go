@@ -168,7 +168,9 @@ func (s *Server) ExecuteCommand(ctx context.Context, c Command) CommandResult {
 		eligible := false
 		if err == nil && view.Snapshot != nil {
 			for _, e := range view.Snapshot.Entries {
-				if e.ID == c.ID && e.State == "awaiting_approval" && e.ApprovalEligible && e.RequestToken == c.Expected {
+				// The token binds the approval to the listed final files; all of them must have gone to the owner.
+				if e.ID == c.ID && e.State == "awaiting_approval" && e.ApprovalEligible && e.RequestToken == c.Expected &&
+					(len(e.FinalFiles) == 0 || s.finalsReady(ctx, e.HarnessEntry)) {
 					eligible = true
 					break
 				}

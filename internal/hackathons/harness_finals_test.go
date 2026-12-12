@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -204,6 +205,7 @@ func TestFinalEvents(t *testing.T) {
 			calls = append(calls, finalCall{kind: "upload", id: id, text: content, name: name, data: append([]byte(nil), data...)})
 			return nil
 		},
+		attach:  true,
 		timeout: 10 * time.Second,
 	}
 	finalVM(t, s, dir)
@@ -232,10 +234,18 @@ func TestFinalEvents(t *testing.T) {
 	if note := calls[2].text; !strings.Contains(note, "big\\.pdf · 12.0MB") || !strings.Contains(note, "<https://dash.test/#/hackathons/attention>") {
 		t.Fatalf("note %q", note)
 	}
+	// gone.pdf never reached the owner: neither the opener nor the list offers the approval, and
+	// the command is not accepted.
 	list := calls[3]
 	if !strings.Contains(list.text, "최종 PDF 3개") || !strings.Contains(list.text, "gone\\.pdf · 지금 받을 수 없음") ||
-		list.controls[len(list.controls)-1].Action != "approve_submit" || list.controls[len(list.controls)-1].Expected != "tok" {
+		!strings.Contains(list.text, "제출 승인은 아직") || hasApprove(list.controls) || hasApprove(calls[0].controls) || s.finalsReady(ctx, entry) {
 		t.Fatalf("list %+v", list)
+	}
+	// Once the export lists only posted files, the approval is offered, bound to the token.
+	posted := entry
+	posted.FinalFiles = entry.FinalFiles[:2]
+	if got := controls(posted, nil, s.finalsReady(ctx, posted)); !hasApprove(got) || got[len(got)-1].Expected != "tok" {
+		t.Fatalf("controls %+v", got)
 	}
 	requests := fetchCalls(t, dir)
 	if len(requests) != 1 || requests[0].Action != "fetch_final" || requests[0].SHA256 != hashOf(signed) || requests[0].ID != "sample" ||
@@ -261,24 +271,60 @@ func TestFinalEvents(t *testing.T) {
 		t.Fatalf("sha mismatch posted %+v", calls)
 	}
 
-	// Once the VM hands out the right bytes, only that file and a new list go out; the approved
-	// contest's list has no approval button.
+	// The failed file waits before it is fetched again, even once the VM has the right bytes.
 	right := []byte("%PDF-1.7\nthe recorded file\n")
 	serveFinal(t, dir, wrong, right)
+	s.finalEvents(ctx, snap, now.Add(25*time.Minute))
+	if len(calls) != 0 || len(fetchCalls(t, dir)) != 2 {
+		t.Fatalf("retried early %+v", calls)
+	}
+
+	// After the wait only that file and a new list go out; the approved contest's list has no
+	// approval button.
 	snap.Entries[0].SubmitApproved = true
-	s.finalEvents(ctx, snap, now.Add(15*time.Minute))
+	s.finalEvents(ctx, snap, now.Add(45*time.Minute))
 	if len(calls) != 2 || calls[0].kind != "upload" || string(calls[0].data) != string(right) || calls[1].kind != "thread" ||
 		!strings.Contains(calls[1].text, finalApprovedText) {
 		t.Fatalf("new file %+v", calls)
 	}
-	for _, c := range calls[1].controls {
-		if c.Action == "approve_submit" {
-			t.Fatal("approval button after approval")
-		}
+	if hasApprove(calls[1].controls) {
+		t.Fatal("approval button after approval")
 	}
 	var stored int
 	if err := s.db.QueryRow(`SELECT count(*) FROM harness_finals WHERE contest_id = 'sample' AND announced = 1`).Scan(&stored); err != nil || stored != 3 {
 		t.Fatalf("stored %d %v", stored, err)
+	}
+
+	// With attaching off a new file is only announced with the dashboard's link, never fetched.
+	s.harness.attach = false
+	more := hashOf([]byte("%PDF-1.7\nanother\n"))
+	snap.Entries[0].FinalFiles = append(snap.Entries[0].FinalFiles, FinalFile{Name: "c.pdf", SHA256: more, Size: &size})
+	calls = nil
+	s.finalEvents(ctx, snap, now.Add(50*time.Minute))
+	if len(calls) != 2 || calls[0].kind != "post" || !strings.Contains(calls[0].text, "c\\.pdf") ||
+		!strings.Contains(calls[0].text, "<https://dash.test/#/hackathons/attention>") || len(fetchCalls(t, dir)) != 3 {
+		t.Fatalf("attach off %+v", calls)
+	}
+}
+
+func hasApprove(controls []shared.ContestControl) bool {
+	for _, c := range controls {
+		if c.Action == "approve_submit" {
+			return true
+		}
+	}
+	return false
+}
+
+// A final file's name may not hide its real name behind format characters.
+func TestFinalNameFormatChars(t *testing.T) {
+	for _, name := range []string{"a\u202egpj.pdf", "ab\u200bc.pdf", "\ufeffabc.pdf"} {
+		if isFinalName(name) {
+			t.Errorf("%q accepted", name)
+		}
+	}
+	if !isFinalName("신청서 최종.pdf") {
+		t.Error("plain name refused")
 	}
 }
 
@@ -345,6 +391,20 @@ func TestGetFinal(t *testing.T) {
 	serveFinal(t, f.dir, sha, data)
 
 	path := "/api/contest-harness/finals/sample/" + sha
+	// A link opened from another site, or with no fetch metadata, does not make the VM hand it out; nor does HEAD.
+	for _, site := range []string{"cross-site", "same-site", "none", ""} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if site != "" {
+			req.Header.Set("Sec-Fetch-Site", site)
+		}
+		rec := httptest.NewRecorder()
+		owner.ServeHTTP(rec, req)
+		testutil.Expect(t, rec, http.StatusForbidden)
+	}
+	testutil.Expect(t, testutil.Do(owner, http.MethodHead, path, ""), http.StatusMethodNotAllowed)
+	if calls := fetchCalls(t, f.dir); len(calls) != 0 {
+		t.Fatalf("fetched for a refused request: %+v", calls)
+	}
 	rec := testutil.Do(owner, http.MethodGet, path, "")
 	if rec.Code != http.StatusOK || rec.Body.String() != string(data) || rec.Header().Get("Content-Type") != "application/pdf" ||
 		rec.Header().Get("Cache-Control") != "no-store" || !strings.HasPrefix(rec.Header().Get("Content-Disposition"), "attachment; filename*=utf-8''") {

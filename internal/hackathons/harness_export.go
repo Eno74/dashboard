@@ -291,8 +291,8 @@ func parseHarnessEntry(raw json.RawMessage) (HarnessEntry, string) {
 		}
 	}
 	e.ID, e.Title, e.Organizer, e.URL, e.State = *in.ID, *in.Title, *in.Organizer, *in.URL, *in.State
-	if in.RequestToken != nil {
-		if e.State != "awaiting_approval" || !harnessText(*in.RequestToken, 1, 1024, false) {
+	if in.RequestToken != nil { // "" when the harness could not read the approval status: no approval button then
+		if e.State != "awaiting_approval" || !harnessText(*in.RequestToken, 0, 1024, false) {
 			return HarnessEntry{}, "request_token"
 		}
 		e.RequestToken = *in.RequestToken
