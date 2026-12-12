@@ -1,6 +1,6 @@
 // How the contests page reads the contest harness snapshot (GET /api/contest-harness): which contests are in progress,
 // which need the owner, and their deadlines and scores as text.
-import type { HarnessAttention, HarnessEntry, HarnessScore, HarnessSnapshot } from './model.ts';
+import type { HarnessAttention, HarnessEntry, HarnessFinalFile, HarnessScore, HarnessSnapshot } from './model.ts';
 
 const DAY_MS = 86_400_000;
 const SEOUL_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -136,3 +136,19 @@ export function harnessAgeText(pulledAt: number, now: number): string {
 
 /** The export is pulled every 5 minutes; one older than this means pulls have been failing for a while. */
 export const HARNESS_STALE_MS = 30 * 60 * 1000;
+
+/** The largest final file the harness hands out (15 MiB); the server's limit too. */
+const MAX_FINAL_FILE = 15 * 1024 * 1024;
+
+/** Whether the owner can download a final file: it still matches the record and is at most 15 MiB. */
+export function finalFileFetchable(file: HarnessFinalFile): boolean {
+  return file.size !== null && file.size <= MAX_FINAL_FILE;
+}
+
+/** "3쪽 · 1.2MB" (pages and size as known), as the Discord thread writes them. */
+export function finalFileFacts(file: HarnessFinalFile): string {
+  const facts: string[] = [];
+  if (file.pages !== null) facts.push(`${file.pages}쪽`);
+  if (file.size !== null) facts.push(file.size < 1_000_000 ? `${Math.ceil(file.size / 1000)}KB` : `${(file.size / 1e6).toFixed(1)}MB`);
+  return facts.join(' · ');
+}

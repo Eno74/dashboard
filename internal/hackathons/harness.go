@@ -50,7 +50,11 @@ type harnessPuller struct {
 	pendingThreads        map[string]pendingThread
 	thread                threadAlert
 	closeThread           threadClose
-	post                  threadPost // the session replies' poster (SendThreadReplies); nil: none
+	post                  threadPost           // the session replies' poster (SendThreadReplies); nil: none
+	upload                threadFile           // the final PDFs' uploader (SendThreadFiles); nil: none
+	finalsPage            string               // the dashboard's attention tab, linked for a file Discord cannot take
+	attach                bool                 // DISCORD_CONTEST_FINAL_ATTACH: attach final PDFs; otherwise link them
+	finalRetry            map[string]time.Time // "<id>/<sha256>" → when a failed final file may be tried again; pull goroutine only
 	host, key, knownHosts string
 	command               string        // harnessSSH; tests point it at a fake
 	timeout               time.Duration // harnessTimeout
@@ -268,9 +272,12 @@ func (s *Server) pullHarness(ctx context.Context) {
 			lines = append(lines, harnessRecoveredLine)
 		}
 		if h.thread != nil {
-			h.threadEvents(ctx, prev, snap)
+			h.threadEvents(ctx, prev, snap, func(e HarnessEntry) bool { return s.finalsReady(ctx, e) })
 			if h.post != nil {
 				s.replyEvents(ctx, snap, now)
+			}
+			if h.post != nil && h.upload != nil {
+				s.finalEvents(ctx, snap, now)
 			}
 		} else {
 			lines = append(lines, harnessEvents(prev, snap, now)...)
@@ -481,14 +488,15 @@ func (s *Server) getHarness(w http.ResponseWriter, r *http.Request, uid int64) {
 		for i := range view.Snapshot.Entries {
 			e := &view.Snapshot.Entries[i]
 			if view.CanCommand {
-				e.Controls = controls(e.HarnessEntry, attention[e.ID])
+				e.Controls = controls(e.HarnessEntry, attention[e.ID], s.finalsReady(r.Context(), e.HarnessEntry))
 			}
 			if e.State == "gate_pass" {
 				e.Approved, e.Tight = approved[e.ID], launchTight(e.HarnessEntry, now)
 			}
 			e.RequestToken = ""
 			if !view.CanCommand {
-				e.LastReply = nil // the owner's session talking to the owner
+				e.LastReply = nil  // the owner's session talking to the owner
+				e.FinalFiles = nil // the owner's signed papers
 			}
 		}
 	}

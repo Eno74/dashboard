@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -9,8 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"regexp"
 	"strconv"
 	"strings"
@@ -85,6 +89,54 @@ func (b *Bot) ThreadAlert(ctx context.Context, id, content string, controls []sh
 // gone or archived thread is forgotten so the next alert opens a new one. A closing thread is an
 // error: the caller tries again after it closed.
 func (b *Bot) ThreadPost(ctx context.Context, id, content string) error {
+	body, _ := json.Marshal(map[string]any{"content": cut(content, maxContent), "allowed_mentions": noMentions, "flags": flagSuppressEmbeds})
+	return b.inThread(ctx, id, func(thread string) error {
+		return b.call(ctx, http.MethodPost, "/channels/"+thread+"/messages", body, nil)
+	})
+}
+
+// ThreadFile posts content in contest id's thread as ThreadPost does, with one PDF attached under
+// name (Discord shows that name; the bytes go as they are). data is streamed between the
+// multipart framing, not copied. shared.ErrContestFileTooLarge when Discord refuses its size (413
+// or 40005). The caller keeps data only for this call.
+func (b *Bot) ThreadFile(ctx context.Context, id, content, name string, data []byte) error {
+	payload, err := json.Marshal(map[string]any{"content": cut(content, maxContent), "allowed_mentions": noMentions,
+		"flags": flagSuppressEmbeds, "attachments": []map[string]any{{"id": 0, "filename": name}}})
+	if err != nil {
+		return err
+	}
+	var head bytes.Buffer
+	mw := multipart.NewWriter(&head)
+	part, err := mw.CreatePart(textproto.MIMEHeader{"Content-Disposition": {`form-data; name="payload_json"`}, "Content-Type": {"application/json"}})
+	if err != nil {
+		return err
+	}
+	if _, err := part.Write(payload); err != nil {
+		return err
+	}
+	if _, err := mw.CreatePart(textproto.MIMEHeader{"Content-Disposition": {`form-data; name="files[0]"; filename="final.pdf"`}, "Content-Type": {"application/pdf"}}); err != nil {
+		return err
+	}
+	tail := "\r\n--" + mw.Boundary() + "--\r\n" // what mw.Close writes after the file
+	err = b.inThread(ctx, id, func(thread string) error {
+		body := io.MultiReader(bytes.NewReader(head.Bytes()), bytes.NewReader(data), strings.NewReader(tail))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.baseURL+"/channels/"+thread+"/messages", body)
+		if err != nil {
+			return fmt.Errorf("discord POST request: %w", err)
+		}
+		req.ContentLength = int64(head.Len() + len(data) + len(tail))
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		return b.send(b.uploads, req, nil)
+	})
+	var status *statusError
+	if errors.As(err, &status) && (status.code == http.StatusRequestEntityTooLarge || status.discordCode == 40005) {
+		return shared.ErrContestFileTooLarge
+	}
+	return err
+}
+
+// inThread runs post with contest id's confirmed, open thread, with ThreadPost's errors.
+func (b *Bot) inThread(ctx context.Context, id string, post func(thread string) error) error {
 	if !contestKey.MatchString(id) {
 		return errors.New("invalid contest id")
 	}
@@ -100,8 +152,7 @@ func (b *Bot) ThreadPost(ctx context.Context, id, content string) error {
 	case n == "" || !snowflakeRE.MatchString(thread):
 		return shared.ErrNoContestThread
 	}
-	body, _ := json.Marshal(map[string]any{"content": cut(content, maxContent), "allowed_mentions": noMentions, "flags": flagSuppressEmbeds})
-	err = b.call(ctx, http.MethodPost, "/channels/"+thread+"/messages", body, nil)
+	err = post(thread)
 	var status *statusError
 	if errors.As(err, &status) && (status.code == http.StatusNotFound || status.discordCode == 50083) {
 		if _, dbErr := b.panel.db.ExecContext(ctx, "DELETE FROM contest_threads WHERE contest_id=? AND thread_id=?", id, thread); dbErr != nil {

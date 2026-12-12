@@ -94,7 +94,7 @@ func (s *Server) postReply(ctx context.Context, e HarnessEntry, attention []Harn
 	for ; sent < len(messages); sent++ {
 		err := h.post(ctx, e.ID, messages[sent])
 		if errors.Is(err, shared.ErrNoContestThread) {
-			if err = h.thread(ctx, e.ID, threadLine(e, attention), controls(e, attention), true); err == nil {
+			if err = h.thread(ctx, e.ID, threadLine(e, attention), controls(e, attention, s.finalsReady(ctx, e)), true); err == nil {
 				err = h.post(ctx, e.ID, messages[sent])
 			}
 		}

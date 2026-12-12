@@ -37,6 +37,8 @@ const (
 	defaultBaseURL = "https://discord.com/api/v10"
 
 	requestTimeout = 10 * time.Second
+	// uploadTimeout bounds a request that carries a file (up to 10 MB).
+	uploadTimeout = 2 * time.Minute
 	// maxContent is Discord's limit on a message's text, in characters.
 	maxContent = 2000
 	// flagSuppressEmbeds keeps a message from showing link previews (SUPPRESS_EMBEDS).
@@ -101,6 +103,7 @@ type Bot struct {
 	ownerID   string
 	baseURL   string
 	client    *http.Client
+	uploads   *http.Client // for requests that carry a file
 	now       func() time.Time
 
 	panel *Panel  // set by KeepPanel; nil: button presses are refused
@@ -172,6 +175,7 @@ func load(a *app) *Bot {
 		ownerID:   values[ownerEnv],
 		baseURL:   shared.EnvOr(baseURLEnv, defaultBaseURL),
 		client:    &http.Client{Timeout: requestTimeout},
+		uploads:   &http.Client{Timeout: uploadTimeout},
 		now:       time.Now,
 		seen:      &replay{until: map[string]time.Time{}},
 	}
@@ -231,16 +235,23 @@ func isStatus(err error, code int) bool {
 	return errors.As(err, &s) && s.code == code
 }
 
-// call sends one authenticated request and decodes a successful answer into out (nil: ignored).
+// call sends one authenticated JSON request and decodes a successful answer into out (nil: ignored).
 func (b *Bot) call(ctx context.Context, method, path string, body []byte, out any) error {
 	req, err := http.NewRequestWithContext(ctx, method, b.baseURL+path, bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("discord %s request: %w", method, err)
 	}
-	req.Header.Set("Authorization", "Bot "+b.token)
 	req.Header.Set("Content-Type", "application/json")
+	return b.send(b.client, req, out)
+}
+
+// send adds the bot's authorization to req, sends it through client and decodes a successful
+// answer into out (nil: ignored).
+func (b *Bot) send(client *http.Client, req *http.Request, out any) error {
+	method := req.Method
+	req.Header.Set("Authorization", "Bot "+b.token)
 	req.Header.Set("User-Agent", "DiscordBot (https://github.com/Eno74/dashboard, 1)")
-	resp, err := b.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("discord %s: unreachable", method)
 	}

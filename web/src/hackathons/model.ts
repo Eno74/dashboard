@@ -140,6 +140,23 @@ export interface HarnessEntry {
   approved?: boolean;
   /** Sent to the owner only, for routed, running, plan_review, awaiting_approval and hold: the session's latest reply. */
   lastReply?: HarnessReply;
+  /** awaiting_approval only: the harness recorded the owner's submit approval for the current request. */
+  submitApproved?: boolean;
+  /** Sent to the owner only, awaiting_approval only: the final, signed PDFs the owner approves and then sends himself. */
+  finalFiles?: HarnessFinalFile[];
+}
+
+/**
+ * One final PDF of a contest waiting for the submit approval. `name` is an agent's text (shown as text only); the file is
+ * fetched from the harness on each download (`GET /api/contest-harness/finals/{id}/{sha256}`) when `size` is at most 15 MiB.
+ */
+export interface HarnessFinalFile {
+  name: string;
+  /** 64 lowercase hex digits; names the file. */
+  sha256: string;
+  /** Bytes, null when the file no longer matches the record. */
+  size: number | null;
+  pages: number | null;
 }
 
 /**

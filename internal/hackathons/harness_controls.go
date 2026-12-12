@@ -9,7 +9,12 @@ import (
 
 func (s *Server) CommandsEnabled() bool { return s.commands != nil && s.harness != nil }
 
-func controls(e HarnessEntry, attention []HarnessAttention) []shared.ContestControl {
+// controls are the owner's buttons for e. approve_submit sends the export's request_token as
+// expected_request; the harness changes that token whenever the readiness record changes, and that
+// record holds the final files' sha256, so an approval is bound to exactly the files listed. The
+// button is offered only when finalsShown (every listed final file went to the owner, see
+// finalsReady) or when e lists none.
+func controls(e HarnessEntry, attention []HarnessAttention, finalsShown bool) []shared.ContestControl {
 	out := []shared.ContestControl{{Action: "answer", Label: "답하기"}}
 	switch e.State {
 	case "running":
@@ -17,7 +22,7 @@ func controls(e HarnessEntry, attention []HarnessAttention) []shared.ContestCont
 	case "plan_review":
 		out = append(out, shared.ContestControl{Action: "approve_plan", Label: "계획 승인"})
 	case "awaiting_approval":
-		if e.ApprovalEligible && e.RequestToken != "" {
+		if e.ApprovalEligible && e.RequestToken != "" && !e.SubmitApproved && (len(e.FinalFiles) == 0 || finalsShown) {
 			out = append(out, shared.ContestControl{Action: "approve_submit", Label: "제출 승인", Expected: e.RequestToken})
 		}
 	case "gate_pass", "routed":
@@ -85,7 +90,9 @@ type pendingThread struct {
 	closing  string // a closingStates state: close the thread instead of posting
 }
 
-func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSnapshot) {
+// threadEvents sends each contest's thread its changes. finalsShown reports whether an entry's
+// final files all went to the owner (nil: none did), which gates its approval button.
+func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSnapshot, finalsShown func(HarnessEntry) bool) {
 	baseline := prev == nil
 	if baseline {
 		prev = &HarnessSnapshot{}
@@ -114,7 +121,7 @@ func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSna
 		if baseline && e.State != "running" {
 			continue
 		}
-		if !(firstPull && e.State == "running") && p.State == e.State && p.RequestToken == e.RequestToken && p.ApprovalEligible == e.ApprovalEligible && reflect.DeepEqual(p.Questions, e.Questions) && reflect.DeepEqual(before[e.ID], after[e.ID]) {
+		if !(firstPull && e.State == "running") && p.State == e.State && p.RequestToken == e.RequestToken && p.ApprovalEligible == e.ApprovalEligible && p.SubmitApproved == e.SubmitApproved && reflect.DeepEqual(p.Questions, e.Questions) && reflect.DeepEqual(before[e.ID], after[e.ID]) {
 			continue
 		}
 		if _, ok := closingStates[e.State]; ok && p.State != e.State && !baseline {
@@ -122,7 +129,8 @@ func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSna
 			continue
 		}
 		create := e.State == "running" || len(after[e.ID]) > 0 || e.State == "gate_pass" || e.State == "plan_review" || e.State == "awaiting_approval" || (e.State == "hold" && len(e.Questions) > 0)
-		h.pendingThreads[e.ID] = pendingThread{threadLine(e, after[e.ID]), controls(e, after[e.ID]), create || h.pendingThreads[e.ID].create, ""}
+		shown := finalsShown != nil && finalsShown(e)
+		h.pendingThreads[e.ID] = pendingThread{threadLine(e, after[e.ID]), controls(e, after[e.ID], shown), create || h.pendingThreads[e.ID].create, ""}
 	}
 	for id, event := range h.pendingThreads {
 		if !ids[id] && len(after[id]) == 0 {
@@ -143,9 +151,14 @@ func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSna
 	}
 }
 
-// threadLine is a thread alert's text: the contest, its state, its questions and what needs the owner.
+// threadLine is a thread alert's text: the contest, its state (and a recorded submit approval),
+// its questions and what needs the owner.
 func threadLine(e HarnessEntry, attention []HarnessAttention) string {
-	line := entryName(e) + " · " + harnessStateName(e.State) + harnessItemLines("❓", e.Questions, harnessShownItems)
+	line := entryName(e) + " · " + harnessStateName(e.State)
+	if e.SubmitApproved {
+		line += " · " + finalApprovedText
+	}
+	line += harnessItemLines("❓", e.Questions, harnessShownItems)
 	for _, a := range attention {
 		line += "\n" + attentionText(a, e.Title, a.blockers())
 	}

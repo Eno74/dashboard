@@ -3,12 +3,12 @@ import { PageLayout } from '../layout/PageLayout.tsx';
 import { formatTime } from '../widgets/CacheStatus.tsx';
 import { Card, CardState } from '../widgets/Card.tsx';
 import { errorMessage } from '../widgets/SaveStatus.tsx';
-import { getHarnessStatus, putAutoStart, putContestApproval, sendContestCommand } from './api.ts';
+import { finalFileUrl, getHarnessStatus, putAutoStart, putContestApproval, sendContestCommand } from './api.ts';
 import { webUrl } from './briefText.ts';
 import { hackathonDateText } from './hackathons.ts';
 import {
-  attentionItems, blockerCodes, gatePassEntries, HARNESS_STALE_MS, harnessAgeText, harnessDday, harnessNextName, harnessRankText,
-  harnessScoreText, harnessStateName, nextStep, progressEntries,
+  attentionItems, blockerCodes, finalFileFacts, finalFileFetchable, gatePassEntries, HARNESS_STALE_MS, harnessAgeText, harnessDday,
+  harnessNextName, harnessRankText, harnessScoreText, harnessStateName, nextStep, progressEntries,
 } from './harness.ts';
 import type { ContestControl, HarnessAttention, HarnessAutoStart, HarnessEntry, HarnessStatus } from './model.ts';
 
@@ -329,6 +329,34 @@ function LastReply({ entry }: { entry: HarnessEntry }) {
 }
 
 /**
+ * The final, signed PDFs of a contest waiting for the submit approval (owner only): each a download fetched from the
+ * harness for that click. Names are an agent's text, shown as text; the file is saved, not opened in the page.
+ */
+function FinalFiles({ entry }: { entry: HarnessEntry }) {
+  const files = entry.finalFiles;
+  if (files === undefined || files.length === 0) return null;
+  return (
+    <>
+      <p className="hackathons-sub">최종 PDF {files.length}개{entry.submitApproved && ' · 제출 승인됨: 직접 접수하세요'}</p>
+      <ul className="hackathons-harness-list" aria-label="최종 PDF">
+        {files.map((file) => {
+          const facts = finalFileFacts(file);
+          return (
+            <li key={`${file.sha256}\n${file.name}`}>
+              {finalFileFetchable(file)
+                ? <a href={finalFileUrl(entry.id, file)} download>{file.name}</a>
+                : <span>{file.name}</span>}
+              {facts && <span className="hackathons-sub"> · {facts}</span>}
+              {!finalFileFetchable(file) && <span className="hackathons-sub"> · 받을 수 없음</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+/**
  * Progress tab (#/hackathons/progress): the contest harness's contests under way, soonest deadline first, with level,
  * latest score and the next step; then the gate-passed ones, which the owner chooses to run.
  */
@@ -427,6 +455,7 @@ export function HarnessAttentionLayout() {
                         <p className="hackathons-sub">이유: {entry.reasons.join(' · ')}</p>
                       )}
                       <LastReply entry={entry} />
+                      <FinalFiles entry={entry} />
                     </>
                   )}
                   {attention.length > 0 && <AttentionList items={attention} />}

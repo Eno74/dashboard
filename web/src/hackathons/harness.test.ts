@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  attentionItems, blockerCodes, gatePassEntries, harnessAgeText, harnessDday, harnessScoreText, nextStep, progressEntries,
+  attentionItems, blockerCodes, finalFileFacts, finalFileFetchable, gatePassEntries, harnessAgeText, harnessDday, harnessScoreText,
+  nextStep, progressEntries,
 } from './harness.ts';
 import type { HarnessEntry, HarnessSnapshot } from './model.ts';
 
@@ -84,5 +85,19 @@ describe('harness text', () => {
     expect(harnessAgeText(NOW - 30_000, NOW)).toBe('방금');
     expect(harnessAgeText(NOW - 7 * 60_000, NOW)).toBe('7분 전');
     expect(harnessAgeText(NOW - 3 * 3_600_000, NOW)).toBe('3시간 전');
+  });
+});
+
+describe('final files', () => {
+  const sha = 'a'.repeat(64);
+  it('downloads only a file that still matches its record and fits 15 MiB', () => {
+    expect(finalFileFetchable({ name: 'a.pdf', sha256: sha, size: 15 * 1024 * 1024, pages: 1 })).toBe(true);
+    expect(finalFileFetchable({ name: 'a.pdf', sha256: sha, size: 15 * 1024 * 1024 + 1, pages: null })).toBe(false);
+    expect(finalFileFetchable({ name: 'a.pdf', sha256: sha, size: null, pages: 2 })).toBe(false);
+  });
+  it('writes pages and size as known', () => {
+    expect(finalFileFacts({ name: 'a.pdf', sha256: sha, size: 21, pages: 3 })).toBe('3쪽 · 1KB');
+    expect(finalFileFacts({ name: 'a.pdf', sha256: sha, size: 12_000_000, pages: null })).toBe('12.0MB');
+    expect(finalFileFacts({ name: 'a.pdf', sha256: sha, size: null, pages: null })).toBe('');
   });
 });
