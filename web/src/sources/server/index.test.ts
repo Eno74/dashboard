@@ -19,7 +19,7 @@ import {
   refreshTimetableSettings,
 } from './index.ts';
 
-const links = [{ title: 'eclass', url: 'https://eclass.seoultech.ac.kr/' }];
+const links = [{ title: 'eclass', url: 'https://eclass.seoultech.ac.kr/', home: true }];
 
 beforeEach(async () => {
   vi.stubGlobal('localStorage', memoryStorage());

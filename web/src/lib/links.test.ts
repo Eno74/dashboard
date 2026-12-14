@@ -15,19 +15,19 @@ describe('validateLinks', () => {
   it('trims titles and URLs and keeps the order', () => {
     expect(
       validateLinks([
-        { title: ' a ', url: ' https://a.example/ ' },
-        { title: 'b', url: 'https://b.example/' },
+        { title: ' a ', url: ' https://a.example/ ', home: true },
+        { title: 'b', url: 'https://b.example/', home: false },
       ]),
     ).toEqual({
       links: [
-        { title: 'a', url: 'https://a.example/' },
-        { title: 'b', url: 'https://b.example/' },
+        { title: 'a', url: 'https://a.example/', home: true },
+        { title: 'b', url: 'https://b.example/', home: false },
       ],
     });
   });
 
   it('reports the first invalid entry', () => {
-    expect(validateLinks([{ title: ' ', url: 'https://a.example/' }])).toHaveProperty('error');
-    expect(validateLinks([{ title: 'a', url: 'ftp://a.example/' }])).toHaveProperty('error');
+    expect(validateLinks([{ title: ' ', url: 'https://a.example/', home: true }])).toHaveProperty('error');
+    expect(validateLinks([{ title: 'a', url: 'ftp://a.example/', home: true }])).toHaveProperty('error');
   });
 });

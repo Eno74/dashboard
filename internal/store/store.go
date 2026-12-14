@@ -56,6 +56,9 @@ func applySchema(db *sql.DB, schema string) error {
 	if err = addContestMarkSnapshotColumns(tx); err != nil {
 		return err
 	}
+	if err = addLinkHomeColumn(tx); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(schema); err != nil {
 		return err
 	}
@@ -154,6 +157,19 @@ func addSessionCreatedColumn(tx *sql.Tx) error {
 		return err
 	}
 	_, err := tx.Exec(`UPDATE sessions SET created_at = ?`, shared.NowMillis())
+	return err
+}
+
+// addLinkHomeColumn appends links.home. Links saved before it stay start-screen shortcuts.
+func addLinkHomeColumn(tx *sql.Tx) error {
+	var exists, has bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'links')`).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('links') WHERE name = 'home')`).Scan(&has); err != nil || has {
+		return err
+	}
+	_, err := tx.Exec(`ALTER TABLE links ADD COLUMN home INTEGER NOT NULL DEFAULT 1 CHECK (home IN (0, 1))`)
 	return err
 }
 

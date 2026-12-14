@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -133,12 +134,13 @@ func TestLinksReplaceOrderAndPersist(t *testing.T) {
 	}
 
 	testutil.Expect(t, testutil.Do(h, "PUT", "/api/links", `[{"title":"B","url":"https://b.example"},{"title":"A","url":"http://a.example/x"}]`), http.StatusNoContent)
-	testutil.Expect(t, testutil.Do(h, "PUT", "/api/links", `[{"title":"Z","url":"https://z.example"},{"title":"A","url":"https://a.example"}]`), http.StatusNoContent)
+	testutil.Expect(t, testutil.Do(h, "PUT", "/api/links", `[{"title":"Z","url":"https://z.example","home":false},{"title":"A","url":"https://a.example"}]`), http.StatusNoContent)
 	_ = s.db.Close()
 
 	_, h = newTestServer(t, path)
 	rec = testutil.Do(h, "GET", "/api/links", "")
-	want := `[{"title":"Z","url":"https://z.example"},{"title":"A","url":"https://a.example"}]`
+	// A link sent without home stays a start-screen shortcut.
+	want := `[{"title":"Z","url":"https://z.example","home":false},{"title":"A","url":"https://a.example","home":true}]`
 	if got := strings.TrimSpace(rec.Body.String()); got != want {
 		t.Fatalf("links after reopen = %s", got)
 	}
@@ -167,7 +169,42 @@ func TestLinksInvalidInputKeepsExisting(t *testing.T) {
 	}
 
 	got := strings.TrimSpace(testutil.Do(h, "GET", "/api/links", "").Body.String())
-	if got != `[{"title":"A","url":"https://a.example"}]` {
+	if got != `[{"title":"A","url":"https://a.example","home":true}]` {
 		t.Fatalf("links changed by rejected PUT: %s", got)
+	}
+}
+
+// Links saved before the home column existed stay start-screen shortcuts.
+func TestLinksHomeMigrationKeepsShortcuts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "d.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+CREATE TABLE links (
+  id       INTEGER PRIMARY KEY,
+  user_id  INTEGER,
+  position INTEGER NOT NULL,
+  title    TEXT    NOT NULL,
+  url      TEXT    NOT NULL,
+  UNIQUE (user_id, position)
+) STRICT;
+INSERT INTO links (user_id, position, title, url) VALUES (NULL, 0, 'old', 'https://old.example');
+`); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, _ := newTestServer(t, path)
+	var home int
+	if err := s.db.QueryRow(`SELECT home FROM links WHERE title = 'old'`).Scan(&home); err != nil || home != 1 {
+		t.Fatalf("migrated link home = %d, err = %v", home, err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO links (user_id, position, title, url, home) VALUES (NULL, 1, 'bad', 'https://bad.example', 2)`); err == nil {
+		t.Fatal("home outside 0 and 1 accepted")
 	}
 }

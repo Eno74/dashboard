@@ -4,7 +4,7 @@
 -- IDs sent to clients (todos, memo_sections) use AUTOINCREMENT so a deleted ID is
 -- never reused while the other PC may still hold it in its cache.
 -- Columns added later (user_id, then subject_code and section of timetable_entries,
--- then created_at of sessions) are appended last in that order so that migrated
+-- then created_at of sessions, then home of links) are appended last in that order so that migrated
 -- databases (ALTER TABLE ADD COLUMN) and fresh ones have the same column order.
 -- user_id NULL marks rows created before accounts; they remain unowned.
 
@@ -44,12 +44,15 @@ CREATE INDEX IF NOT EXISTS todos_user ON todos (user_id);
 
 -- The whole list of an account is replaced on save; position is the display order.
 -- id is internal and not sent to clients.
+-- home: 1 shows the link as a start-screen shortcut (default, also for links saved before the
+-- column); 0 keeps it in the dashboard links widget only.
 CREATE TABLE IF NOT EXISTS links (
   id       INTEGER PRIMARY KEY,
   user_id  INTEGER REFERENCES users (id) ON DELETE CASCADE,
   position INTEGER NOT NULL,
   title    TEXT    NOT NULL,
   url      TEXT    NOT NULL,
+  home     INTEGER NOT NULL DEFAULT 1 CHECK (home IN (0, 1)),
   UNIQUE (user_id, position)
 ) STRICT;
 

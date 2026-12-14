@@ -87,9 +87,17 @@
   max-width: 100%;
 }
 
-.links-widget-form input:first-of-type { flex: 1 1 8rem; }
-.links-widget-form input[type='url'] { flex: 3 1 12rem; }
+.links-widget-form > input:first-of-type { flex: 1 1 8rem; }
+.links-widget-form > input[type='url'] { flex: 3 1 12rem; }
 .links-widget-form .actions { width: 100%; }
+
+.links-widget-home {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+  color: #c8c4e0;
+}
 
 .links-widget > .actions,
 .memo-widget > .actions { margin-top: 0.5rem; }
