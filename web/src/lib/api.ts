@@ -114,14 +114,14 @@ export async function logout(): Promise<void> {
 
 function isLink(value: unknown): value is Link {
   if (!isRecord(value)) return false;
-  return typeof value.title === 'string' && typeof value.url === 'string';
+  return typeof value.title === 'string' && typeof value.url === 'string' && typeof value.home === 'boolean';
 }
 
 /** GET /api/links */
 export async function getLinks(): Promise<Link[]> {
   const body = await readJson(await request('/api/links', { headers: JSON_HEADERS }));
   if (!Array.isArray(body) || !body.every(isLink)) throw new Error(BAD_SHAPE);
-  return body.map(({ title, url }) => ({ title, url }));
+  return body.map(({ title, url, home }) => ({ title, url, home }));
 }
 
 /** PUT /api/links replaces the whole list in array order. Resolves only on a 204 success. */

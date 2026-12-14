@@ -10,6 +10,8 @@ import { CacheStatus } from './CacheStatus.tsx';
 import { LinkIcon } from './LinkIcon.tsx';
 import { errorMessage, SaveMessage, type SaveState, Toast } from './SaveStatus.tsx';
 
+const EMPTY_LINK: Link = { title: '', url: '', home: true };
+
 /** Which form is open: an existing row by index, or the new-link form. */
 type Editing = { kind: 'row'; index: number } | { kind: 'new' } | null;
 
@@ -23,7 +25,7 @@ export function LinksWidget() {
   const [pending, setPending] = useState<Link[] | null>(null);
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
   const [editing, setEditing] = useState<Editing>(null);
-  const [form, setForm] = useState<Link>({ title: '', url: '' });
+  const [form, setForm] = useState<Link>(EMPTY_LINK);
   const listRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
@@ -65,7 +67,9 @@ export function LinksWidget() {
 
   function open(next: Editing) {
     setEditing(next);
-    setForm(next?.kind === 'row' ? (links[next.index] ?? { title: '', url: '' }) : { title: '', url: '' });
+    // A link cached before the flag existed has no home; it is on the start screen.
+    const link = next?.kind === 'row' ? links[next.index] : undefined;
+    setForm(link ? { ...link, home: link.home !== false } : EMPTY_LINK);
   }
 
   async function submit(event: FormEvent) {
@@ -131,6 +135,15 @@ export function LinksWidget() {
         disabled={saving}
         onChange={(event) => setForm({ ...form, url: event.target.value })}
       />
+      <label className="links-widget-home">
+        <input
+          type="checkbox"
+          checked={form.home}
+          disabled={saving}
+          onChange={(event) => setForm({ ...form, home: event.target.checked })}
+        />
+        메인화면 바로가기
+      </label>
     </>
   );
 

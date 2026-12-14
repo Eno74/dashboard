@@ -12,10 +12,12 @@ export interface Account {
   email: string;
 }
 
-/** One start-screen link. The list order is the display order. */
+/** One saved link. The list order is the display order. */
 export interface Link {
   title: string;
   url: string;
+  /** Shown as a shortcut on the start screen; the dashboard links widget lists every link. */
+  home: boolean;
 }
 
 export interface MemoSection {
