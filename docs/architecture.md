@@ -96,7 +96,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | PATCH | `/api/todos/{id}` | `{title?, done?}` | 200 `Todo` |
 | DELETE | `/api/todos/{id}` | 없음 | 204 |
 | GET | `/api/links` | 없음 | 200 `Link[]` |
-| PUT | `/api/links` | `Link[]` | 204, 배열 순서대로 전체 교체 |
+| PUT | `/api/links` | `Link[]` | 204, 배열 순서대로 전체 교체. `icon`이 허용 형식·크기(데이터 모델 `Link`)가 아니면 400. 본문은 4MiB까지 |
 | GET | `/api/memo/sections` | 없음 | 200 `MemoSection[]`, `position` 순 |
 | POST | `/api/memo/sections` | `{name}` | 201 `MemoSection`, 빈 본문으로 맨 뒤에 추가 |
 | PATCH | `/api/memo/sections/{id}` | `{name?, body?, position?}` | 200 `MemoSection`, 순서 변경도 원자적으로 반영 |

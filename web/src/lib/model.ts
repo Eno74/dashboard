@@ -18,6 +18,12 @@ export interface Link {
   url: string;
   /** Shown as a shortcut on the start screen; the dashboard links widget lists every link. */
   home: boolean;
+  /**
+   * Custom icon as a PNG, JPEG, GIF, WebP, ICO or BMP `data:` URL; '' uses the site's favicon.
+   * Missing only in lists cached before custom icons: saved without it, the link keeps
+   * the server's icon for its URL.
+   */
+  icon?: string;
 }
 
 export interface MemoSection {

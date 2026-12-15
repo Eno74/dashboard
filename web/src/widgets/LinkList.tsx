@@ -115,7 +115,7 @@ export function LinkList() {
                     event.preventDefault();
                   }}
                 >
-                  <LinkIcon key={link.url} url={link.url} title={link.title} />
+                  <LinkIcon key={`${link.url} ${link.icon ?? ''}`} url={link.url} title={link.title} icon={link.icon} />
                   <span className="link-title">{link.title}</span>
                 </a>
               </li>
