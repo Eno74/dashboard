@@ -59,6 +59,9 @@ func applySchema(db *sql.DB, schema string) error {
 	if err = addLinkHomeColumn(tx); err != nil {
 		return err
 	}
+	if err = addLinkIconColumn(tx); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(schema); err != nil {
 		return err
 	}
@@ -170,6 +173,20 @@ func addLinkHomeColumn(tx *sql.Tx) error {
 		return err
 	}
 	_, err := tx.Exec(`ALTER TABLE links ADD COLUMN home INTEGER NOT NULL DEFAULT 1 CHECK (home IN (0, 1))`)
+	return err
+}
+
+// addLinkIconColumn appends links.icon. Links saved before it keep the site favicon.
+// Undo: ALTER TABLE links DROP COLUMN icon.
+func addLinkIconColumn(tx *sql.Tx) error {
+	var exists, has bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'links')`).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('links') WHERE name = 'icon')`).Scan(&has); err != nil || has {
+		return err
+	}
+	_, err := tx.Exec(`ALTER TABLE links ADD COLUMN icon BLOB`)
 	return err
 }
 
