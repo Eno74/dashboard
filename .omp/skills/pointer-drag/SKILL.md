@@ -33,7 +33,7 @@ const suppressClick = useRef(false);
 1. **pointerdown**: 왼쪽 버튼만(`event.button === 0`), 저장 중이면 무시. 상태만 기록한다. 여기서 `setPointerCapture`를 **하지 않는다**.
 2. **pointermove**: 임계값을 넘은 첫 순간에만 `event.currentTarget.setPointerCapture(event.pointerId)`, `moved: true`.
    - 누르자마자 캡처하면 click이 캡처한 요소로 재지정되어 안쪽 `<a>`가 열리지 않는다(시작화면 링크 버그).
-3. **pointerup**: 상태를 지운다. `moved`였으면 `suppressClick.current = true`로 바로 뒤의 click을 삼키고, 위치가 바뀌었을 때만 저장한다. 끌지 않았으면 click이 원래대로 동작한다(링크 열기, 손잡이는 수정 폼 열기, 분할 바는 토글).
+3. **pointerup**: 상태를 지운다. `moved`였으면 `suppressClick.current = true`로 바로 뒤의 click을 삼키고, 위치가 바뀌었을 때만 저장한다. 끌지 않았으면 click이 원래대로 동작한다(링크 열기, 링크 손잡이는 수정 폼 열기, 분할 바는 토글). 메모 손잡이는 끌기 전용이고 읽기·수정은 행과 읽기 칸의 '수정' 버튼이 맡는다.
 4. **pointercancel**: 상태만 지운다.
 5. 링크 안에서 끌면 `<a draggable={false}>`로 브라우저 기본 링크 끌기를 막는다.
 

@@ -171,13 +171,70 @@
   box-sizing: border-box;
 }
 
-.memo-section-line {
-  flex: 1 1 auto;
+/* Rows grow with their text, so the handle sits beside the name line. */
+.memo-row {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.memo-row.open { background: #ffffff0a; }
+
+.memo-row > .links-widget-handle { padding-top: 0.2rem; }
+
+.memo-section-open {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 0.15rem;
   min-width: 0;
+  padding: 0.1rem 0;
+  border: none;
+  background: none;
+  color: #c8c4e0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.memo-section-open:focus-visible {
+  outline: 2px solid #9fb4dc;
+  outline-offset: 2px;
+  border-radius: 0.3rem;
+}
+
+.memo-section-name {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  color: #e6ecf5;
+}
+
+.memo-section-body {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: #a7b4cc;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.memo-row.open .memo-section-body {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: none;
+  white-space: pre-wrap;
   color: #c8c4e0;
+}
+
+.memo-section-body.empty { color: #a7b4cc80; }
+
+.memo-read-actions {
+  width: 100%;
+  margin-top: 0.25rem;
 }
 
 .memo-section-head,
