@@ -9,6 +9,7 @@ import { usePointerDrag } from '../lib/usePointerDrag.ts';
 import { CacheStatus } from './CacheStatus.tsx';
 import { CardState } from './Card.tsx';
 import { errorMessage, SaveMessage, type SaveState } from './SaveStatus.tsx';
+import { clickRow, keepExisting, MEMO_LIST, type MemoView, memoPreview } from './memoView.ts';
 
 /**
  * Runs a server write, then re-fetches the memo cache. Resolves null when
@@ -31,8 +32,9 @@ async function writeThenRefresh(
 }
 
 /**
- * Memo sections as one-line rows ("name - text") with a handle, like the
- * links widget: dragging the handle reorders, clicking it opens the editor.
+ * Memo sections as rows (name, then the first lines of the text) with a handle,
+ * like the links widget. Clicking a row opens it for reading, the read view's
+ * edit button opens the editor, and the handle only reorders.
  * Every change is a server write; only a successful write counts as saved.
  */
 export function MemoWidget() {
@@ -40,7 +42,7 @@ export function MemoWidget() {
   const [newName, setNewName] = useState('');
   const [adding, setAdding] = useState(false);
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
-  const [editing, setEditing] = useState<number | null>(null);
+  const [storedView, setView] = useState<MemoView>(MEMO_LIST);
   const [pending, setPending] = useState<MemoSection[] | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -50,14 +52,16 @@ export function MemoWidget() {
 
   const sections = pending ?? cached.data ?? [];
   const busy = state.kind === 'saving';
+  const view = keepExisting(storedView, sections.map((section) => section.id));
 
   // Rows keep their DOM order while dragging (moving the captured handle would
   // drop pointer capture); the drop position is shown as a line instead.
   function rowClass(index: number): string {
-    if (drag?.moved !== true) return 'links-widget-row';
-    if (index === drag.data.from) return 'links-widget-row dragging';
-    if (index !== drag.data.over) return 'links-widget-row';
-    return drag.data.over < drag.data.from ? 'links-widget-row drop-above' : 'links-widget-row drop-below';
+    const row = 'links-widget-row memo-row';
+    if (drag?.moved !== true) return row;
+    if (index === drag.data.from) return `${row} dragging`;
+    if (index !== drag.data.over) return row;
+    return drag.data.over < drag.data.from ? `${row} drop-above` : `${row} drop-below`;
   }
 
   async function add() {
@@ -102,7 +106,7 @@ export function MemoWidget() {
   const drag = pointer.drag;
 
   function onPointerDown(event: PointerEvent<HTMLButtonElement>, index: number) {
-    if (busy || editing !== null) return;
+    if (busy || view.kind === 'edit') return;
     pointer.start(event, () => ({ from: index, over: index }));
   }
 
@@ -120,34 +124,60 @@ export function MemoWidget() {
       {cached.data !== null && sections.length === 0 && <CardState kind="empty">메모 섹션이 없습니다. 아래에서 추가하세요.</CardState>}
       <ul ref={listRef} className="links-widget-list" aria-label="메모">
         {sections.map((section, index) => {
-          if (editing === section.id) {
+          if (view.kind === 'edit' && view.id === section.id) {
             return (
               <li key={section.id} className="links-widget-row editing">
-                <SectionEditor section={section} onClose={() => setEditing(null)} />
+                <SectionEditor section={section} onClose={() => setView({ kind: 'read', id: section.id })} />
               </li>
             );
           }
-          const preview = section.body.replace(/\s+/g, ' ').trim();
+          const reading = view.kind === 'read' && view.id === section.id;
+          const preview = memoPreview(section.body);
+          const bodyId = `memo-body-${section.id}`;
           return (
-            <li key={section.id} className={rowClass(index)}>
-              <span className="memo-section-line">
-                <strong>{section.name}</strong>
-                {preview !== '' && ` - ${preview}`}
-              </span>
+            <li key={section.id} className={reading ? `${rowClass(index)} open` : rowClass(index)}>
+              <button
+                type="button"
+                className="memo-section-open"
+                aria-expanded={reading}
+                aria-controls={preview === '' ? undefined : bodyId}
+                title={reading ? '접기' : '눌러서 읽기'}
+                onClick={() => setView(clickRow(view, section.id))}
+              >
+                <strong className="memo-section-name">{section.name}</strong>
+                {preview !== '' && (
+                  <span id={bodyId} className="memo-section-body">
+                    {reading ? section.body : preview}
+                  </span>
+                )}
+                {preview === '' && reading && <span className="memo-section-body empty">내용이 없습니다.</span>}
+              </button>
               <button
                 type="button"
                 className="links-widget-handle"
-                aria-label={`${section.name} 수정 (끌거나 위·아래 화살표로 순서 변경)`}
-                title="끌어서 순서 변경, 눌러서 수정"
+                aria-label={`${section.name} 순서 변경 (끌거나 위·아래 화살표)`}
+                title="끌어서 순서 변경"
                 disabled={busy}
                 onPointerDown={(event) => onPointerDown(event, index)}
                 onKeyDown={(event) => onHandleKey(event, index)}
-                onClick={(event) => {
-                  if (!pointer.consumeClick(event)) setEditing(section.id);
-                }}
               >
                 =
               </button>
+              {reading && (
+                <div className="actions memo-read-actions">
+                  <button
+                    type="button"
+                    className="pill pill-quiet"
+                    disabled={busy}
+                    onClick={() => setView({ kind: 'edit', id: section.id })}
+                  >
+                    수정
+                  </button>
+                  <button type="button" className="pill pill-quiet" onClick={() => setView(MEMO_LIST)}>
+                    닫기
+                  </button>
+                </div>
+              )}
             </li>
           );
         })}
