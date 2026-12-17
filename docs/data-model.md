@@ -131,7 +131,7 @@ COMMIT;
 | `WidgetInstance` | `id: string`, `type: string`, `config: Record<string, unknown>` | `id`는 문서 내 유일한 UUID, `type`은 등록 키. `config`에는 표시 옵션·리소스 참조만 두며 비밀값은 넣지 않는다. |
 | `GridItem` | `i: string`, `x: number`, `y: number`, `w: number`, `h: number` | `i = WidgetInstance.id`. 좌표는 0 이상 정수, 크기는 양의 정수. 화면 너비 구간별 같은 `i`는 한 번만 등장한다. |
 
-`layouts`의 키는 `lg`, `md`, `sm` 같은 화면 너비 구간이다. 구간별 격자 열 수는 `web/src/lib/layout.ts`(`COLS`), 최소 크기는 웹 위젯 레지스트리가, 저장된 배치가 없을 때의 기본 배치는 `web/src/lib/layoutConfig.ts`(`DASHBOARD_LAYOUT`)가 정한다. 기본 배치에는 `at`이 있는 위젯만 들어가며 `lg`는 `at`의 `x`·`y` 그대로, `md`·`sm`은 `at.order` 순서로 줄바꿈해 쌓는다. 현재 기본 배치는 링크·할 일(왼쪽), 달력(가운데, 두 줄 높이), 메일·주식(오른쪽)이고 좁은 화면 순서는 달력, 할 일, 링크, 메일, 주식이다. 알 수 없는 위젯 종류는 문서에서 삭제하지 않고 해당 자리만 비활성 표시한다.
+`layouts`의 키는 `lg`, `md`, `sm` 같은 화면 너비 구간이다. 구간별 격자 열 수는 `web/src/lib/layout.ts`(`COLS`), 최소 크기는 웹 위젯 레지스트리가, 저장된 배치가 없을 때의 기본 배치는 `web/src/lib/layoutConfig.ts`(`DASHBOARD_LAYOUT`)가 정한다. 기본 배치에는 `at`이 있는 위젯만 들어가며 `lg`는 `at`의 `x`·`y` 그대로, `md`·`sm`은 `at.order` 순서로 줄바꿈해 쌓는다. 현재 기본 배치는 아침 확인용이다. 윗부분은 달력(왼쪽), 할 일·식단·시간표(가운데), 공모전·메일(오른쪽)이고, 그 아래에 주식·서버 상태, 코인·경제 지표·메모, 링크가 온다. 좁은 화면 순서는 공모전, 달력, 할 일, 메일, 식단, 시간표, 주식, 코인, 경제 지표, 서버 상태, 링크, 메모다. 일정 목록 위젯(`calendar`)은 기본 배치에 없고 추가 목록에만 있다. 알 수 없는 위젯 종류는 문서에서 삭제하지 않고 해당 자리만 비활성 표시한다.
 
 ## 4. 브라우저의 로컬 설정과 캐시
 

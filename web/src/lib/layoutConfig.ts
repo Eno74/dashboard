@@ -80,20 +80,22 @@ export type CardKey<P extends GridPageId> = (typeof PAGE_CARDS)[P][number];
  */
 export const DASHBOARD_LAYOUT: BoardPage = {
   slots: [
-    // Three columns: links over todos, the month calendar the height of both, mail over stocks.
-    { widget: 'links', w: 4, h: 6, at: { x: 0, y: 0, order: 3 } },
-    { widget: 'todos', w: 4, h: 7, at: { x: 0, y: 6, order: 2 } },
-    { widget: 'calendar-month', w: 4, h: 13, at: { x: 4, y: 0, order: 1 } },
-    { widget: 'mail', w: 4, h: 7, at: { x: 8, y: 0, order: 4 } },
-    { widget: 'stocks', w: 4, h: 6, at: { x: 8, y: 7, order: 5 } },
-    { widget: 'memo', w: 4, h: 8 },
-    { widget: 'timetable', w: 8, h: 12 },
+    // Morning check first: the month calendar, then todos, meals and the timetable, then contests
+    // over mail. Markets, server status, links and memo sit below all of them. Narrower screens
+    // stack contests awaiting the owner first, then the calendar, todos, mail and meals.
+    { widget: 'calendar-month', w: 4, h: 17, at: { x: 0, y: 0, order: 2 } },
+    { widget: 'todos', w: 4, h: 6, at: { x: 4, y: 0, order: 3 } },
+    { widget: 'meals', w: 4, h: 5, at: { x: 4, y: 6, order: 5 } },
+    { widget: 'timetable', w: 4, h: 6, at: { x: 4, y: 11, order: 6 } },
+    { widget: 'hackathons', w: 4, h: 9, at: { x: 8, y: 0, order: 1 } },
+    { widget: 'mail', w: 4, h: 8, at: { x: 8, y: 9, order: 4 } },
+    { widget: 'stocks', w: 4, h: 6, at: { x: 0, y: 17, order: 7 } },
+    { widget: 'server-status', w: 4, h: 4, at: { x: 0, y: 23, order: 10 } },
+    { widget: 'crypto', w: 4, h: 4, at: { x: 4, y: 17, order: 8 } },
+    { widget: 'economy', w: 4, h: 4, at: { x: 4, y: 21, order: 9 } },
+    { widget: 'memo', w: 4, h: 7, at: { x: 4, y: 25, order: 12 } },
+    { widget: 'links', w: 4, h: 6, at: { x: 8, y: 17, order: 11 } },
     { widget: 'calendar', w: 4, h: 6 },
-    { widget: 'meals', w: 4, h: 7 },
-    { widget: 'crypto', w: 4, h: 5 },
-    { widget: 'economy', w: 4, h: 5 },
-    { widget: 'server-status', w: 4, h: 5 },
-    { widget: 'hackathons', w: 4, h: 5 },
   ],
 };
 
