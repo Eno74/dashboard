@@ -66,6 +66,10 @@ it('keeps the old stocks addresses on the stocks view', () => {
   expect(routeOf('#/stocksx')).toBe('start');
 });
 
+it('shows the start screen for unknown and removed addresses', () => {
+  for (const hash of ['', '#/', '#/layout', '#/layout/x', '#/nope']) expect(routeOf(hash)).toBe('start');
+});
+
 it('maps every dashboard stocks address, old bookmarks included, to the same stocks service page', () => {
   const origin = 'https://stocks.example.com';
   for (const [hash, href] of [

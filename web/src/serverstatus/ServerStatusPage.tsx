@@ -65,7 +65,7 @@ async function loadDetails(): Promise<Details> {
 }
 
 /** ser8's cards; placement in layoutConfig.ts (GRID_PAGES.serverStatus). */
-export function ServerStatusBoard() {
+function ServerStatusBoard() {
   const cached = useCached(caches.serverStatus);
   const details = usePolled(loadDetails);
 

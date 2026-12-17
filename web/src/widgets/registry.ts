@@ -61,7 +61,7 @@ export function findWidget(type: string): WidgetDefinition | undefined {
  * saved position stays usable.
  */
 export function sizeOf(widget: WidgetInstance): Size {
-  const slot = DASHBOARD_LAYOUT.slots.find((entry) => 'widget' in entry && entry.widget === widget.type);
+  const slot = DASHBOARD_LAYOUT.slots.find((entry) => entry.widget === widget.type);
   return slot === undefined ? FALLBACK_SIZE : { w: slot.w, h: slot.h };
 }
 
@@ -86,7 +86,7 @@ export function defaultLayout(): DashboardLayout {
   const widgets: WidgetInstance[] = [];
   const placements: Placement[] = [];
   for (const slot of DASHBOARD_LAYOUT.slots) {
-    const definition = 'widget' in slot ? findWidget(slot.widget) : undefined;
+    const definition = findWidget(slot.widget);
     if (definition === undefined || slot.at === undefined) continue;
     const instance = createInstance(definition);
     widgets.push(instance);
