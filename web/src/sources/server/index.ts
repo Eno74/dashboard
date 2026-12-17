@@ -15,7 +15,7 @@ import {
   isDorm,
   isSemester,
 } from '../../lib/api.ts';
-import { getContestMarks, getHackathons } from '../../hackathons/api.ts';
+import { getContestMarks, getHackathons, getHarnessStatus } from '../../hackathons/api.ts';
 import { getGmailInbox, getMicrosoftMailBox, postImapMailBox } from '../../mail/api.ts';
 import { getStocksLink, getStocksSummary } from '../../stockslink/api.ts';
 import { getServerStatus } from '../../serverstatus/api.ts';
@@ -113,6 +113,11 @@ export function refreshContestMarks(): Promise<boolean> {
   return refreshCache(caches.contestMarks, getContestMarks);
 }
 
+/** The contest harness snapshot the server pulls every 5 minutes, for the contests widget and page. */
+export function refreshContestHarness(): Promise<boolean> {
+  return refreshCache(caches.contestHarness, getHarnessStatus);
+}
+
 function fetchMailBox(account: MailAccount): Promise<MailBox> {
   if (account.provider === 'gmail') return getGmailInbox(account.username);
   if (account.provider === 'microsoft') return getMicrosoftMailBox();
@@ -173,7 +178,7 @@ export async function refreshServer(): Promise<void> {
     ...[...dorms].map(refreshMeals),
     ...(stocks ? [refreshStocksWidget()] : []),
     ...(economy ? [refreshEconomy()] : []),
-    ...(hackathons ? [refreshHackathons(), refreshContestMarks()] : []),
+    ...(hackathons ? [refreshHackathons(), refreshContestMarks(), refreshContestHarness()] : []),
     ...(mail ? [refreshMail()] : []),
     ...(serverStatus ? [refreshServerStatus()] : []),
     ...(isRefreshTargetActive('crypto') ? [refreshCrypto()] : []),

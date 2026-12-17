@@ -1400,6 +1400,31 @@
 .hackathons-widget-deadline { font-size: .72rem; color: var(--widget-accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hackathons-widget-badge { padding: 1px 5px; border-radius: 999px; background: #ffffff0d; color: #a7b4cc; font-size: .65rem; white-space: nowrap; }
 .hackathons-widget-note { margin: 0; color: #a7b4cc; font-size: .75rem; }
+/* The harness's waiting-for-the-owner summary leads the card; source failures sit below the list. */
+.hackathons-widget-attention {
+  flex: 0 0 auto;
+  padding: .45rem .6rem .2rem;
+  border: 1px solid #f6c17740;
+  border-radius: 12px;
+  background: #f6c1770f;
+}
+.hackathons-widget-attention-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .2rem .6rem;
+  color: #e6ecf5;
+  font-size: .82rem;
+  text-decoration: none;
+}
+.hackathons-widget-attention-head strong { color: #f6c177; }
+.hackathons-widget-attention-head span:last-child { margin-inline-start: auto; color: #a7b4cc; }
+.hackathons-widget-attention-head:hover span:last-child { color: #f6c177; }
+.hackathons-widget-attention-head:focus-visible { outline: 2px solid #9fb4dc; outline-offset: 2px; border-radius: 6px; }
+.hackathons-widget-attention-list { list-style: none; margin: 0; padding: 0; }
+.hackathons-widget-attention-list .hackathons-widget-row:last-child { border-bottom: 0; }
+.hackathons-widget-badge[data-harness-state='awaiting_approval'] { background: #f6c17726; color: #f6c177; }
+.hackathons-widget-failed { margin-top: auto; font-size: .7rem; color: #8592aa; }
 .hackathons-widget-open {
   display: inline-flex;
   flex: 0 0 auto;

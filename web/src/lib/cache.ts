@@ -5,6 +5,7 @@ import {
   isContestTarget,
   isHackathonList,
   isHackathonSource,
+  isHarnessStatus,
 } from '../hackathons/api.ts';
 import { isMailBox } from '../mail/api.ts';
 import { isStocksLink, isStocksSummary } from '../stockslink/api.ts';
@@ -34,6 +35,7 @@ import type {
   HackathonFilter,
   HackathonList,
   HackathonSource,
+  HarnessStatus,
 } from '../hackathons/model.ts';
 import type { MailBox } from '../mail/model.ts';
 import type { StocksLink, StocksSummary } from '../stockslink/model.ts';
@@ -96,6 +98,8 @@ export const caches = {
   hackathons: defineCache<HackathonList>('hackathons', isHackathonList),
   /** This account's interested / applied / hidden marks on contests; a list stored before marks kept their contest is dropped. */
   contestMarks: defineCache<ContestMark[]>('contestMarks', isContestMarkList),
+  /** The contest harness snapshot as the server last pulled it; owner controls differ by account, so it is cleared with the account's caches. */
+  contestHarness: defineCache<HarnessStatus>('contestHarness', isHarnessStatus),
   /** The status owner's view of the server's machine; cleared with the account's caches. Malformed stored shapes are dropped. */
   serverStatus: defineCache<ServerStatus>('serverStatus', isServerStatus),
 };
@@ -113,7 +117,7 @@ const MAIL_CACHE_PREFIX = 'dashboard:cache:mail:';
 // (and the holdings, trade records and rules withdrawn before); values stored before then are still
 // cleared with the account's caches.
 function isAccountCacheKey(key: string): boolean {
-  return /^dashboard:cache:(links|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|stocksEvents|stocksWeather|stocksGrades|stocksRules|stocksSummary|contestMarks|serverStatus)$/.test(key) ||
+  return /^dashboard:cache:(links|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|stocksEvents|stocksWeather|stocksGrades|stocksRules|stocksSummary|contestMarks|contestHarness|serverStatus)$/.test(key) ||
     key.startsWith('dashboard:cache:timetable:') || key.startsWith(MAIL_CACHE_PREFIX);
 }
 

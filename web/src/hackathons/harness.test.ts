@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getHarnessStatus, isHarnessStatus } from './api.ts';
 import {
-  attentionItems, blockerCodes, finalFileFacts, finalFileFetchable, gatePassEntries, harnessAgeText, harnessDday, harnessScoreText,
+  attentionItems, attentionSummary, blockerCodes, finalFileFacts, finalFileFetchable, gatePassEntries, harnessAgeText, harnessDday, harnessScoreText,
   nextStep, progressEntries,
 } from './harness.ts';
 import type { HarnessEntry, HarnessSnapshot } from './model.ts';
@@ -54,6 +55,53 @@ describe('attentionItems', () => {
     expect(items.map((item) => item.id)).toEqual(['approve', 'review', 'held', 'flagged', 'gone']);
     expect(items[0]?.attention.map((a) => a.code)).toEqual(['approval_needed']);
     expect(items[4]?.entry).toBeNull();
+  });
+});
+
+describe('attentionSummary', () => {
+  it('counts the submissions awaiting approval and everything the attention tab lists, approvals first', () => {
+    const snap = snapshot([
+      entry('held', 'hold', { deadline: '2026-12-05' }),
+      entry('late-approval', 'awaiting_approval', { deadline: '2026-12-30' }),
+      entry('review', 'plan_review'),
+      entry('quiet', 'running'),
+      entry('soon-approval', 'awaiting_approval', { deadline: '2026-12-06' }),
+    ], [{ id: 'gone', code: 'missing', next: null }]);
+    const summary = attentionSummary(snap, 3);
+    expect(summary.approvals).toBe(2);
+    expect(summary.total).toBe(5);
+    expect(summary.top.map((item) => item.id)).toEqual(['soon-approval', 'late-approval', 'review']);
+  });
+
+  it('has nothing to show when no contest waits for the owner', () => {
+    expect(attentionSummary(snapshot([entry('quiet', 'running')]), 3)).toEqual({ approvals: 0, total: 0, top: [] });
+  });
+});
+
+describe('harness status cache', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps what getHarnessStatus returns valid once stored and read back', async () => {
+    const sent = {
+      enabled: true, canCommand: true, pulledAt: NOW, attemptedAt: NOW, error: null, failingSince: null,
+      autoStart: { enabled: true, stoppedCode: null, stoppedAt: null, launchedId: null, launchedAt: null },
+      snapshot: {
+        generatedAt: '2026-12-04T09:00:00+09:00', counts: { awaiting_approval: 1 },
+        entries: [{
+          ...entry('approve', 'awaiting_approval', { deadline: '2026-12-07' }),
+          controls: [{ action: 'approve_submit', label: '제출 승인', expected_request: 'r1' }],
+          approved: false, submitApproved: false,
+          lastReply: { runId: 'run-1', at: '2026-12-04T08:00:00+09:00', text: 'done' },
+          finalFiles: [{ name: 'plan.pdf', sha256: 'a'.repeat(64), size: 1000, pages: 2 }],
+        }],
+        attention: [{ id: 'approve', code: 'none', next: 'user_submit_approval' }],
+      },
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(sent)));
+    const status = await getHarnessStatus();
+    expect(isHarnessStatus(JSON.parse(JSON.stringify(status)))).toBe(true);
   });
 });
 

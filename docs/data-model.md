@@ -159,6 +159,7 @@ COMMIT;
 | `dashboard:cache:economy` | `Cached<EconomyIndicator[]>` | ECOS 100대 통계지표 전체. 위젯은 `config.names`(지표 이름 배열)에 있는 것만 표시하며, 없으면 이름에 `기준금리`·`원/달러`·`소비자물가지수`·`국고채`가 들어간 첫 지표를 고른다. 공개 통계라 계정 캐시가 아니다. |
 | `dashboard:cache:hackathons` | `Cached<HackathonList>` | 서버가 모은 해커톤·대회 목록. 위젯과 `#/hackathons` 화면이 `settings.hackathonFilter`로 걸러 보여 주며, 캐시가 오래됐을 수 있어 끝난 항목(`end`가 지난 것)은 표시할 때 다시 뺀다. 공개 자료라 계정 캐시가 아니다. `targets`·`others`·`addedAt`·`previousEnd`가 없는 예전 모양의 저장값은 버리고 미수집으로 시작한다. |
 | `dashboard:cache:contestMarks` | `Cached<ContestMark[]>` | 계정의 공모전 표시(`GET /api/contest-marks`, `updatedAt` 내림차순). 화면이 표시를 먼저 반영하고 `PUT`이 성공하면 다시 받으며, 실패하면 되돌린다. 계정 캐시다. `title`·`url`·`end`가 없는 예전 모양의 저장값은 버리고 다시 받는다. |
+| `dashboard:cache:contestHarness` | `Cached<HarnessStatus>` | 서버가 받아 둔 공모전 하네스 자료(`GET /api/contest-harness`). 공모전 위젯(승인 대기·확인 필요 요약)과 공모전 화면(진행·확인 필요 탭, 탭의 개수 배지)이 같이 쓰며, 둘 중 하나가 열려 있는 동안 1분마다 갱신한다. 소유자에게만 오는 필드가 있어 계정 캐시다. 형식이 맞지 않는 저장값은 버린다. |
 | `dashboard:contests:seenAt` | `number \| null` | 이 기기의 `#/hackathons` 화면에 마지막으로 보인 목록의 `fetchedAt`, Unix 밀리초. 화면은 열 때의 값을 기준으로 `addedAt`이 이보다 큰 항목을 `새 공고`로 보이고, 목록이 보일 때마다 그 `fetchedAt`으로 올린다(내리지 않음). 새로 받기가 실패하거나 끝나기 전에 떠나면 그 뒤에 서버가 본 공고는 다음 방문에도 새 공고다. 위젯은 읽기만 한다. 서버에 올리지 않는다. |
 | `dashboard:mailAccounts:<accountId>` | `MailAccount[]` | 이 계정·기기의 메일 위젯 계정 목록(표시 순서). 서버에 올리지 않으며 로그아웃·계정 전환에도 보존한다. `gmail`은 서버에 연결된 Gmail마다 하나(`username` = `GmailAccount.id`, 중복 없음, 5개까지), `microsoft`는 하나까지, `naver`·`imap`은 합쳐 10개까지다. 메일 화면은 열 때 `GET /api/mail/gmail`에 있는데 목록에 없는 Gmail을 추가한다. 형식이 틀린 항목은 버린다. 비밀번호를 넣지 않는다. |
 | `dashboard:cache:mail:<mailAccountId>` | `Cached<MailBox>` | 메일 계정 하나의 받은편지함 요약. 계정 캐시이며 메일 계정을 삭제하면 그 키도 지운다. |
@@ -166,7 +167,7 @@ COMMIT;
 
 `Todo`는 3절의 기존 서버 엔티티를 그대로 캐시하며 브라우저 전용 엔티티를 따로 두지 않는다. 할 일 위젯은 추가(`POST`), 완료 전환(`PATCH`), 삭제(`DELETE`)를 서버에 먼저 반영하고 성공한 뒤 `todos` 캐시를 다시 받는다.
 
-계정이 바뀌거나 로그아웃·401 응답이 발생하면 계정 캐시(`links`·`memo`·`todos`·`calendar`·`timetable`·`timetable:*`·`timetableSettings`·`stocksSummary`·`contestMarks`·`serverStatus`·`mail:*`)를 지운다. 주식 화면을 주식 서비스로 옮기기 전의 캐시 키(`stocksWatchlist`·`stocksQuotes`·`stocksIndices`·`stocksEvents`·`stocksWeather`·`stocksGrades`)와 거둬들인 보유·매매 기록·내 규칙의 키(`stocksPortfolio`·`stocksTrades`·`stocksAccounts`·`stocksRules`)도 이전에 저장된 값이 남지 않게 함께 지운다. 아직 메모리에 등록되지 않은 학기 키도 삭제하고, 초기화 전에 시작한 갱신은 이후 계정 캐시에 결과나 오류를 쓰지 않는다. 날씨·식단·설정·계정별 배치·메일 계정 목록과 앱 비밀번호는 유지한다. 네트워크 실패로 로그인 상태를 확인할 수 없을 때는 저장된 계정과 캐시를 유지한다.
+계정이 바뀌거나 로그아웃·401 응답이 발생하면 계정 캐시(`links`·`memo`·`todos`·`calendar`·`timetable`·`timetable:*`·`timetableSettings`·`stocksSummary`·`contestMarks`·`contestHarness`·`serverStatus`·`mail:*`)를 지운다. 주식 화면을 주식 서비스로 옮기기 전의 캐시 키(`stocksWatchlist`·`stocksQuotes`·`stocksIndices`·`stocksEvents`·`stocksWeather`·`stocksGrades`)와 거둬들인 보유·매매 기록·내 규칙의 키(`stocksPortfolio`·`stocksTrades`·`stocksAccounts`·`stocksRules`)도 이전에 저장된 값이 남지 않게 함께 지운다. 아직 메모리에 등록되지 않은 학기 키도 삭제하고, 초기화 전에 시작한 갱신은 이후 계정 캐시에 결과나 오류를 쓰지 않는다. 날씨·식단·설정·계정별 배치·메일 계정 목록과 앱 비밀번호는 유지한다. 네트워크 실패로 로그인 상태를 확인할 수 없을 때는 저장된 계정과 캐시를 유지한다.
 
 기존 위젯 `config.semester`·`config.eclassCourses`는 계정 설정을 조회한 뒤에만 이전한다. 계정 설정이 비어 있으면 유효한 기기 설정을 서버에 저장하고 갱신한 뒤 배치에서 옛 키를 지운다. 계정 설정이 이미 있으면 서버 값을 우선하고 옛 키만 지운다. 저장 실패 시 옛 설정을 유지한다.
 
