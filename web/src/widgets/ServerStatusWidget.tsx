@@ -7,7 +7,7 @@ import { useCached } from '../lib/useCached.ts';
 import { STATUS_NOT_OWNER } from '../serverstatus/api.ts';
 import { formatDuration, fullestDisk, reasonText } from '../serverstatus/serverStatus.ts';
 import { diveIntoWidget } from '../space/portalTransition.ts';
-import { CacheStatus, formatTime } from './CacheStatus.tsx';
+import { CacheStatus, ErrorState, formatTime } from './CacheStatus.tsx';
 import { CardState } from './Card.tsx';
 import { StatusLevelBadge, StatusMeter } from './StatusMeter.tsx';
 import type { WidgetProps } from './types.ts';
@@ -61,7 +61,7 @@ export function ServerStatusWidget({ headerActionsTarget }: WidgetProps) {
     <div className="server-status-widget" onDoubleClick={(event) => open(event)}>
       {headerActionsTarget ? createPortal(openButton, headerActionsTarget) : openButton}
       {notOwner && <CardState kind="empty">{STATUS_NOT_OWNER}</CardState>}
-      {!notOwner && data === null && cached.error !== null && <CardState kind="error">{cached.error.message}</CardState>}
+      {!notOwner && data === null && cached.error !== null && <ErrorState error={cached.error} />}
       {!notOwner && data === null && cached.error === null && <CardState kind="loading">서버 상태를 불러오는 중입니다.</CardState>}
       {data !== null && (
         <>

@@ -8,6 +8,7 @@ import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { MAIL_HASH } from '../lib/route.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useStore } from '../lib/useCached.ts';
+import { coveredByOutage, useServerReach } from '../lib/serverReach.ts';
 import { CardState } from './Card.tsx';
 import type { WidgetProps } from './types.ts';
 
@@ -140,6 +141,7 @@ function MailSummary({ accountId, folder, onFolder, onOpen }: MailSummaryProps) 
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the rows change
   useLayoutEffect(() => measureRef.current?.(), [sorted]);
   const recent = sorted.slice(0, fit);
+  const reach = useServerReach();
 
   if (accounts.length === 0) {
     return (
@@ -163,6 +165,7 @@ function MailSummary({ accountId, folder, onFolder, onOpen }: MailSummaryProps) 
   const reportsUnread = fetched.some((mail) => boxes.get(mail.id)?.unread != null);
   const failed = shown.find((mail) => caches.get(mail.id)?.error != null);
   const failedError = failed === undefined ? null : caches.get(failed.id)?.error ?? null;
+  const failureCovered = failedError !== null && coveredByOutage(failedError, reach);
   const untouched = shown.every((mail) => {
     const cached = caches.get(mail.id);
     return cached === undefined || (cached.data === null && cached.error === null);
@@ -191,9 +194,10 @@ function MailSummary({ accountId, folder, onFolder, onOpen }: MailSummaryProps) 
           </svg>
         </button>
       </div>
-      {failed !== undefined && failedError !== null && (
+      {failed !== undefined && failedError !== null && !failureCovered && (
         <p className="cache-error" role="status">{failed.label}: {failedError.message}</p>
       )}
+      {failureCovered && fetched.length === 0 && <CardState kind="empty">서버에 연결되면 불러옵니다.</CardState>}
       {untouched && <CardState kind="empty">아직 자료를 가져오지 않았습니다.</CardState>}
       {!untouched && fetched.length > 0 && recent.length === 0 && <CardState kind="empty">받은 메일이 없습니다.</CardState>}
       <ul className="mail-widget-list" ref={listRef}>

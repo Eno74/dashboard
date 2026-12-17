@@ -2,6 +2,7 @@
 // carry only a fixed description and the HTTP status; the response body is
 // never read into an error or a log.
 import { isNum, isNumOrNull, isRecord, isStringArray } from './guards.ts';
+import { noteNoAnswer, noteServerAnswer, serverErrorMessage, unreachableMessage } from './serverReach.ts';
 import type {
   Account,
   CalendarEvent,
@@ -33,7 +34,7 @@ export class ServerError extends Error {
   readonly status: number;
 
   constructor(status: number) {
-    super(`서버가 오류를 반환했습니다. (HTTP ${status})`);
+    super(serverErrorMessage(status));
     this.name = 'ServerError';
     this.status = status;
   }
@@ -64,8 +65,11 @@ export async function request(path: string, init: RequestInit): Promise<Response
     }
   } catch (err) {
     // The kind tells apart a timeout (TimeoutError), a cancelled request (AbortError) and a network failure (TypeError).
-    throw new Error(`서버에 연결할 수 없습니다. (${err instanceof Error ? err.name : 'unknown'})`);
+    const kind = err instanceof Error ? err.name : 'unknown';
+    if (kind !== 'AbortError') noteNoAnswer();
+    throw new Error(unreachableMessage(kind));
   }
+  noteServerAnswer(response.status);
   if (response.status === 401) unauthorizedHandler?.();
   if (!response.ok) throw new ServerError(response.status);
   return response;
