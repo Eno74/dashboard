@@ -8,6 +8,8 @@ export interface PageTab<T extends string> {
   hash: string;
   /** A coloured dot after the label ('ok', 'warn', 'problem') and its spoken name. */
   status?: { level: string; name: string };
+  /** A count badge after the label, shown when above zero ('확인 필요 3'). */
+  count?: number;
 }
 
 interface TabsProps<T extends string> {
@@ -38,6 +40,7 @@ export function PageTabs<T extends string>({ name, label, tabs, current }: TabsP
           onClick={() => pushHash(tab.hash)}
         >
           {tab.label}
+          {tab.count !== undefined && tab.count > 0 && <span className="page-tab-count" title={`${tab.count}개`}>{tab.count}</span>}
           {tab.status !== undefined && (
             <span className="page-tab-dot" data-level={tab.status.level} role="img" aria-label={tab.status.name} title={tab.status.name} />
           )}

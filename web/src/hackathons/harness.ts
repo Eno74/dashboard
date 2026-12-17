@@ -102,6 +102,22 @@ export function attentionItems(snapshot: HarnessSnapshot): AttentionItem[] {
     (a.entry !== null && b.entry !== null ? byDeadline(a.entry, b.entry) : a.entry === null ? 1 : -1));
 }
 
+/** What the dashboard widget leads with: submissions awaiting approval, everything the attention tab lists, and its first few. */
+export interface AttentionSummary {
+  approvals: number;
+  total: number;
+  top: AttentionItem[];
+}
+
+export function attentionSummary(snapshot: HarnessSnapshot, limit: number): AttentionSummary {
+  const items = attentionItems(snapshot);
+  return {
+    approvals: items.filter((item) => item.entry?.state === 'awaiting_approval').length,
+    total: items.length,
+    top: items.slice(0, limit),
+  };
+}
+
 /** D-3, D-day or D+2 from today in Seoul to the deadline's date as written; '마감 없음' without one. */
 export function harnessDday(deadline: string | null, now: number): string {
   if (deadline === null) return '마감 없음';

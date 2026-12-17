@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PageLayout } from '../layout/PageLayout.tsx';
+import { caches } from '../lib/cache.ts';
+import { requestRefresh } from '../lib/refresh.ts';
+import { useCached } from '../lib/useCached.ts';
 import { formatTime } from '../widgets/CacheStatus.tsx';
 import { Card, CardState } from '../widgets/Card.tsx';
 import { errorMessage } from '../widgets/SaveStatus.tsx';
-import { finalFileUrl, getHarnessStatus, putAutoStart, putContestApproval, sendContestCommand } from './api.ts';
+import { finalFileUrl, putAutoStart, putContestApproval, sendContestCommand } from './api.ts';
 import { webUrl } from './briefText.ts';
 import { hackathonDateText } from './hackathons.ts';
 import {
@@ -12,27 +15,26 @@ import {
 } from './harness.ts';
 import type { ContestControl, HarnessAttention, HarnessAutoStart, HarnessEntry, HarnessStatus } from './model.ts';
 
-const REFRESH_MS = 60_000;
+const TICK_MS = 60_000;
 
-/** The server's pull state, read again every minute while a harness tab is open; reload reads it now. */
+/**
+ * The server's pull state from the shared cache; the contests page keeps it refreshed (bootstrap.ts, about once a
+ * minute) and reload reads it now.
+ */
 function useHarnessStatus() {
-  // undefined: not loaded yet.
-  const [status, setStatus] = useState<HarnessStatus | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
+  const cached = useCached(caches.contestHarness);
   const [now, setNow] = useState(() => Date.now());
-  const live = useRef(true);
-
-  const reload = useCallback(() => getHarnessStatus().then(
-    (next) => { if (live.current) { setStatus(next); setError(null); setNow(Date.now()); } },
-    (err: unknown) => { if (live.current) { setError(errorMessage(err)); setNow(Date.now()); } },
-  ), []);
+  // Ages and D-days move with the clock.
   useEffect(() => {
-    live.current = true;
-    void reload();
-    const timer = setInterval(() => void reload(), REFRESH_MS);
-    return () => { live.current = false; clearInterval(timer); };
-  }, [reload]);
-  return { status, error, now, reload };
+    const timer = setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
+  const reload = useCallback(async () => {
+    await requestRefresh('contestHarness');
+  }, []);
+  // undefined: not loaded yet.
+  const status: HarnessStatus | undefined = cached.data ?? undefined;
+  return { status, error: cached.error?.message ?? null, now, reload };
 }
 
 /** Where the snapshot came from and how old it is, the latest pull's failure, and the count of each state. */

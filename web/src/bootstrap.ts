@@ -15,6 +15,7 @@ import {
 } from './lib/session.ts';
 import {
   refreshCalendar,
+  refreshContestHarness,
   refreshContestMarks,
   refreshCrypto,
   refreshEconomy,
@@ -39,6 +40,8 @@ const WEATHER_PERIOD_MS = WEATHER_REFRESH_MINUTES * 60_000;
 const STOCKS_SUMMARY_PERIOD_MS = 55_000;
 /** The server reads its own machine once a minute. */
 const SERVER_STATUS_PERIOD_MS = 55_000;
+/** The server pulls the contest harness every 5 minutes; a shown widget or contests page reads it about once a minute. */
+const CONTEST_HARNESS_PERIOD_MS = 55_000;
 /** Mail summaries; also covered by every server refresh, which restarts this period. */
 const MAIL_PERIOD_MS = 295_000;
 /** Crypto trades around the clock; its own timer polls while a crypto widget is on screen. */
@@ -70,6 +73,7 @@ export function startApp(): () => void {
     economy: () => canRefresh() ? refreshEconomy() : Promise.resolve(false),
     hackathons: () => canRefresh() ? refreshHackathons() : Promise.resolve(false),
     contestMarks: () => canRefresh() ? refreshContestMarks() : Promise.resolve(false),
+    contestHarness: () => canRefresh() ? refreshContestHarness() : Promise.resolve(false),
     mail: (options) => canRefresh() ? refreshMail(options) : Promise.resolve(false),
     serverStatus: () => canRefresh() ? refreshServerStatus() : Promise.resolve(false),
   });
@@ -79,6 +83,7 @@ export function startApp(): () => void {
   let stocksSummaryAt = 0;
   let mailAt = 0;
   let serverStatusAt = 0;
+  let contestHarnessAt = 0;
   let checkedAt = Date.now();
   let refreshedFor: string | null = null;
   const unsubscribeSession = subscribeSession(() => {
@@ -118,6 +123,10 @@ export function startApp(): () => void {
     if (canRefresh() && isRefreshTargetActive('serverStatus') && now - serverStatusAt >= SERVER_STATUS_PERIOD_MS) {
       serverStatusAt = now;
       void refreshServerStatus();
+    }
+    if (canRefresh() && isRefreshTargetActive('contestHarness') && now - contestHarnessAt >= CONTEST_HARNESS_PERIOD_MS) {
+      contestHarnessAt = now;
+      void refreshContestHarness();
     }
     if (now - weatherAt >= WEATHER_PERIOD_MS) {
       weatherAt = now;

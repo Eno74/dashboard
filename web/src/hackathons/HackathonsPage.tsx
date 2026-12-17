@@ -6,6 +6,7 @@ import { type PageTab, PageTabPanel, PageTabs } from '../layout/PageTabs.tsx';
 import { CALENDAR_NOT_CONNECTED, createCalendarEvent, LOGIN_PATH } from '../lib/api.ts';
 import { type ContestMarkSnapshot, putContestMark } from './api.ts';
 import { HarnessAttentionLayout, HarnessProgressLayout } from './HarnessTab.tsx';
+import { attentionItems } from './harness.ts';
 import { caches, contestsSeenAt, settings, updateSettings } from '../lib/cache.ts';
 import {
   CONTEST_FIELD_NAMES, CONTEST_FIELDS, CONTEST_TARGET_NAMES, CONTEST_TARGETS, contestCalendarInput, contestFieldCounts,
@@ -27,11 +28,14 @@ const NO_ITEMS: Hackathon[] = [];
 const NO_MARKS: ContestMark[] = [];
 const CARDS_PER_PAGE = 48;
 
-const TABS: readonly PageTab<HackathonsTab>[] = [
-  { id: 'apply', label: '신청', hash: hackathonsHash('apply') },
-  { id: 'progress', label: '진행', hash: hackathonsHash('progress') },
-  { id: 'attention', label: '확인 필요', hash: hackathonsHash('attention') },
-];
+/** The tabs; 확인 필요 carries the count of what it lists once the harness snapshot is in. */
+function hackathonsTabs(attention: number | undefined): readonly PageTab<HackathonsTab>[] {
+  return [
+    { id: 'apply', label: '신청', hash: hackathonsHash('apply') },
+    { id: 'progress', label: '진행', hash: hackathonsHash('progress') },
+    { id: 'attention', label: '확인 필요', hash: hackathonsHash('attention'), count: attention },
+  ];
+}
 
 type ContestView = 'all' | 'new' | ContestMarkStatus;
 
@@ -47,10 +51,18 @@ const VIEW_NAMES: readonly (readonly [ContestView, string])[] = [['all', '전체
 export function HackathonsPage() {
   const { session, account } = useActiveAccount();
   const tab = hackathonsTabOf(useShownHash());
+  const harness = useCached(caches.contestHarness);
+  useEffect(() => {
+    const stop = trackRefreshTarget('contestHarness', {});
+    void requestRefresh('contestHarness');
+    return stop;
+  }, []);
+  const snap = harness.data?.snapshot ?? null;
+  const tabs = hackathonsTabs(snap === null ? undefined : attentionItems(snap).length);
 
   return (
     <DivePage className="hackathons" bar={account === null ? <h1>공모전</h1>
-      : <PageTabs name="hackathons" label="공모전 화면" tabs={TABS} current={tab} />}>
+      : <PageTabs name="hackathons" label="공모전 화면" tabs={tabs} current={tab} />}>
       {account === null ? <LoginPanel session={session} /> : (
         <PageTabPanel name="hackathons" current={tab}>
           {tab === 'apply' && <HackathonsBoard />}

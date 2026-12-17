@@ -344,13 +344,14 @@ export async function diveIntoWidget(frame: HTMLElement, hash: string, signal: A
     }
     await Promise.all(animations.map((animation) => animation.finished));
     if (!signal.aborted) {
-      const origin = { hash, x, y, scrollY: window.scrollY, at: performance.now() };
+      // A sub-page hash ('#/hackathons/attention') dives into its page; the origin belongs to the page.
+      const origin = { hash: pageHash(hash), x, y, scrollY: window.scrollY, at: performance.now() };
       dive = origin;
       // Leaving that page drops the origin. route.ts listens to hashchange from app start, before
       // this listener, so the way back to the dashboard (DivePage) still reads it first.
       const clearOnDeparture = (event: HashChangeEvent) => {
         // Moving between the page's own sub-pages stays on the page.
-        if (pageHash(new URL(event.oldURL).hash) !== hash || pageHash(location.hash) === hash) return;
+        if (pageHash(new URL(event.oldURL).hash) !== origin.hash || pageHash(location.hash) === origin.hash) return;
         if (dive === origin) dive = null;
         window.removeEventListener('hashchange', clearOnDeparture);
       };
