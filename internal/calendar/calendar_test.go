@@ -70,10 +70,46 @@ func TestCalendarNotConnected(t *testing.T) {
 
 func TestCalendarInvalidDays(t *testing.T) {
 	_, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	for _, q := range []string{"?days=0", "?days=61", "?days=abc"} {
+	for _, q := range []string{"?days=0", "?days=61", "?days=abc", "?past=-1", "?past=63", "?past=x"} {
 		if rec := getCalendar(h, q); rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s: status = %d, want 400", q, rec.Code)
 		}
+	}
+}
+
+func TestCalendarPastStartsAtSeoulMidnight(t *testing.T) {
+	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"tok","expires_in":3600}`))
+	}))
+	defer token.Close()
+	var timeMin atomic.Value
+	cal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		timeMin.Store(r.URL.Query().Get("timeMin"))
+		_, _ = w.Write([]byte(`{"items":[]}`))
+	}))
+	defer cal.Close()
+	h := setCalendarEnv(t, token.URL, cal.URL)
+
+	before := time.Now()
+	testutil.Expect(t, getCalendar(h, "?days=60&past=40"), http.StatusOK)
+	after := time.Now()
+	got, err := time.Parse(time.RFC3339, timeMin.Load().(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The Seoul date may roll over between before and after.
+	want := func(at time.Time) time.Time {
+		y, m, d := at.In(shared.Seoul).Date()
+		return time.Date(y, m, d-40, 0, 0, 0, 0, shared.Seoul)
+	}
+	if !got.Equal(want(before)) && !got.Equal(want(after)) {
+		t.Fatalf("timeMin = %s, want Seoul midnight 40 days ago (%s)", got, want(before))
+	}
+
+	testutil.Expect(t, getCalendar(h, "?days=7"), http.StatusOK)
+	got, err = time.Parse(time.RFC3339, timeMin.Load().(string))
+	if err != nil || got.Before(after.Add(-time.Second)) {
+		t.Fatalf("timeMin without past = %v (%v), want now", got, err)
 	}
 }
 
@@ -132,7 +168,8 @@ func TestCalendarEventsMappingAndTokenReuse(t *testing.T) {
 		t.Fatalf("path = %q", got)
 	}
 	q := lastQuery.Load().(map[string][]string)
-	if q["singleEvents"][0] != "true" || q["orderBy"][0] != "startTime" || q["maxResults"][0] != "250" || q["timeMin"][0] == "" || q["timeMax"][0] == "" {
+	if q["singleEvents"][0] != "true" || q["orderBy"][0] != "startTime" || q["maxResults"][0] != "2500" ||
+		q["fields"][0] != calendarFields || q["timeMin"][0] == "" || q["timeMax"][0] == "" {
 		t.Fatalf("unexpected upstream query: %v", q)
 	}
 

@@ -1,13 +1,5 @@
-import {
-  type CSSProperties,
-  type PointerEvent,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type CSSProperties, useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CALENDAR_NOT_CONNECTED, createCalendarEvent, deleteCalendarEvent, LOGIN_PATH, updateCalendarEvent } from '../lib/api.ts';
 import { caches } from '../lib/cache.ts';
 import type { CalendarEvent, CalendarEventInput, CalendarView } from '../lib/model.ts';
@@ -17,41 +9,43 @@ import { usePointerDrag } from '../lib/usePointerDrag.ts';
 import { CalendarDayEvents } from './CalendarDayEvents.tsx';
 import { CalendarStatus } from './CalendarStatus.tsx';
 import {
+  type AgendaGroup,
+  type AgendaItem,
+  addDays,
+  agenda,
   dateKey,
   dayHeading,
+  EVENT_KINDS,
+  eventKind,
   eventStartKey,
   eventsOnDay,
+  isMultiDay,
+  layoutWeek,
   monthMatrix,
   monthTitle,
   moveEvent,
   parseKey,
   previewEvent,
+  rangeTitle,
   shiftMonth,
   WEEKDAYS,
+  type WeekLayout,
+  weekKeys,
+  weekStart,
 } from './calendarMonth.ts';
 import { CardState } from './Card.tsx';
 import { errorMessage, SaveMessage, type SaveState, Toast } from './SaveStatus.tsx';
 import type { WidgetProps } from './types.ts';
 
-/** Event titles per day in the month view, and bars per day in the agenda view. */
-const MAX_CHIPS = 3;
-const MAX_BARS = 3;
-/** Splitter travel (px) that switches the view on release. */
-const SWITCH_DISTANCE = 40;
-/** Pointer travel (px) before a press on the splitter counts as a drag instead of a click. */
+/** Event lanes per week row in the month view, and multi-day bar lanes in the two-week strip. */
+const MONTH_LANES = 3;
+const STRIP_LANES = 2;
+/** Dots per day in the strip. */
+const MAX_DOTS = 3;
+/** Pointer travel (px) before a press on an event counts as a drag instead of a click. */
 const DRAG_THRESHOLD = 4;
-/** Snap after a drag release or a day pick: ease in and out from where it was. */
-const SNAP: KeyframeAnimationOptions = { duration: 220, easing: 'ease-in-out' };
-/** Clicking the grip: a strong ease-out, fast start and a long settle. */
-const TOGGLE: KeyframeAnimationOptions = { duration: 420, easing: 'cubic-bezier(.16, 1, .3, 1)' };
 
-interface Drag {
-  startHeight: number;
-  /** Grid height bounds for this drag. */
-  min: number;
-  max: number;
-  dy: number;
-}
+const GROUP_NAMES: Record<AgendaGroup['kind'], string> = { today: '오늘', tomorrow: '내일', week: '이번 주', next: '다음 주' };
 
 interface ChipDrag {
   event: CalendarEvent;
@@ -86,15 +80,37 @@ function zoomTop(cellTop: number, gridHeight: number, height: number): number {
   return Math.min(Math.max(cellTop - 6, 4), Math.max(gridHeight - height - 4, 4));
 }
 
+/** The day button under a point; event bars lie over the day buttons. */
+function dayAt(x: number, y: number): HTMLElement | null {
+  for (const element of document.elementsFromPoint(x, y)) {
+    if (element instanceof HTMLElement && element.classList.contains('calendar-month-day')) return element;
+  }
+  return null;
+}
+
+function weekdayClass(key: string): string {
+  const weekday = parseKey(key).getDay();
+  return weekday === 0 ? ' is-sunday' : weekday === 6 ? ' is-saturday' : '';
+}
+
+/** One piece of a bar: square ends where the event goes on into the neighbouring week. */
+function barClass(bar: WeekLayout['bars'][number], base: string): string {
+  let classes = `${base} is-${eventKind(bar.event)}`;
+  if (bar.event.allDay || bar.from !== bar.to || bar.continuesBefore || bar.continuesAfter) classes += ' is-filled';
+  if (bar.continuesBefore) classes += ' is-continued-before';
+  if (bar.continuesAfter) classes += ' is-continued-after';
+  return classes;
+}
+
 /**
- * Month calendar of the account's Google Calendar. Clicking a day selects it; in the month view a
- * second click on the selected day opens it as a card over the grid (the agenda view shows it in
- * the list below) where events are added, edited and deleted; a chip
- * dragged onto another day moves that event. Dragging the bar between the grid and the day list
- * switches between the full month view and the compact grid with the selected day's agenda; the
- * choice stays in this browser.
+ * Google Calendar of the account. The default view is a two-week strip (this week and next,
+ * past days dimmed) over a list of today, tomorrow and the rest of the two weeks; "월 보기"
+ * switches to the month grid, and the choice stays in this browser. Multi-day events are one
+ * continuous bar in both grids, wrapping at week rows. A day picked in the strip shows its events
+ * below, where they are added, edited and deleted. In the month view a second click on the
+ * selected day opens it as a card over the grid, and an event dragged onto another day moves it.
  */
-export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
+export function CalendarMonthWidget({ instance, onConfigChange, headerActionsTarget }: WidgetProps) {
   const cached = useCached(caches.calendar);
   const todayKey = dateKey(new Date());
   const [view, setView] = useState(() => {
@@ -102,49 +118,24 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
     return { year: today.getFullYear(), month: today.getMonth() };
   });
   const [selected, setSelected] = useState(todayKey);
-  // Month view: the clicked day grows into a card over the grid instead of collapsing the grid.
+  // Strip view: the day whose events replace the list, null for the list.
+  const [picked, setPicked] = useState<string | null>(null);
+  const [showPast, setShowPast] = useState(false);
+  // Month view: the clicked day grows into a card over the grid.
   const [zoom, setZoom] = useState<ZoomCard | null>(null);
   const [zoomEditing, setZoomEditing] = useState(false);
+  const [grid, setGrid] = useState<HTMLDivElement | null>(null);
   // Shown instead of the cache from a write until the refetch lands (or the write fails).
   const [pendingEvents, setPendingEvents] = useState<CalendarEvent[] | null>(null);
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' });
   const busy = saveState.kind === 'saving';
   const mode: CalendarView = instance.config.view === 'month' ? 'month' : 'agenda';
-  const gridRef = useRef<HTMLDivElement>(null);
-  const detailRef = useRef<HTMLDivElement>(null);
-  // Grid height in the agenda view, the lower bound when dragging up from the month view.
-  const compactHeight = useRef<number | null>(null);
-  // Grid height to animate from, and how, on the next render that is not dragging.
-  const pending = useRef<{ from: number; timing: KeyframeAnimationOptions } | null>(null);
-  const pointer = usePointerDrag<Drag>({
-    threshold: DRAG_THRESHOLD,
-    axis: 'y',
-    capture: 'down',
-    onMove: (press) => {
-      const current = press.data;
-      const height = Math.min(Math.max(current.startHeight + press.dy, current.min), current.max);
-      return { ...current, dy: height - current.startHeight };
-    },
-    onEnd: (press) => {
-      const current = press.data;
-      // Keep the splitter's clamped-height switch semantics, not list drop semantics.
-      const moved = Math.abs(current.dy) > DRAG_THRESHOLD;
-      if (moved) pending.current = { from: current.startHeight + current.dy, timing: SNAP };
-      if (!moved) setMode(mode === 'month' ? 'agenda' : 'month', TOGGLE);
-      else if (current.dy <= -SWITCH_DISTANCE) setMode('agenda');
-      else if (current.dy >= SWITCH_DISTANCE) setMode('month');
-    },
-  });
-  const drag = pointer.drag?.data ?? null;
   const chipPointer = usePointerDrag<ChipDrag>({
     threshold: DRAG_THRESHOLD,
     axis: 'distance',
-    // A plain press on a chip still opens its day.
+    // A plain press on an event still opens its day.
     capture: 'threshold',
-    onMove: (press, event) => {
-      const cell = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.calendar-month-day');
-      return { ...press.data, over: cell?.dataset.key ?? null };
-    },
+    onMove: (press, event) => ({ ...press.data, over: dayAt(event.clientX, event.clientY)?.dataset.key ?? null }),
     onEnd: (press) => {
       const { event, over } = press.data;
       if (!press.moved || over === null || over === eventStartKey(event)) return;
@@ -157,31 +148,13 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
   });
   const chipDrag = chipPointer.drag?.moved ? chipPointer.drag.data : null;
 
-  useLayoutEffect(() => {
-    const grid = gridRef.current;
-    if (grid === null || drag !== null) return;
-    const to = grid.getBoundingClientRect().height;
-    if (mode === 'agenda') compactHeight.current = to;
-    const next = pending.current;
-    pending.current = null;
-    if (next === null || Math.abs(next.from - to) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    // flex-basis (not height) because the month view sizes the grid with flex-grow.
-    grid.animate(
-      [
-        { flexGrow: 0, flexShrink: 0, flexBasis: `${next.from}px` },
-        { flexGrow: 0, flexShrink: 0, flexBasis: `${to}px` },
-      ],
-      next.timing,
-    );
-  });
-
   /** Plays the shrink-out animation, then the card unmounts (see onAnimationEnd). */
   const closeZoom = useCallback(() => {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     setZoom((current) => (current === null || reduced ? null : { ...current, closing: true }));
   }, []);
 
-  // The zoom card closes on Escape or a press outside it (a press on a day button toggles it itself).
+  // The zoom card closes on Escape or a press outside it (a press on a day toggles it itself).
   useEffect(() => {
     if (zoom === null) return;
     const onKey = (event: KeyboardEvent) => {
@@ -189,7 +162,7 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
     };
     const onPress = (event: Event) => {
       const target = event.target;
-      if (target instanceof Element && target.closest('.calendar-month-zoom, .calendar-month-day') !== null) return;
+      if (target instanceof Element && target.closest('.calendar-month-zoom, .calendar-month-day, .calendar-bar') !== null) return;
       closeZoom();
     };
     document.addEventListener('keydown', onKey);
@@ -204,13 +177,20 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
     void requestRefresh('calendar');
   }, []);
 
-  const weeks = useMemo(() => monthMatrix(view.year, view.month), [view]);
   const events = useMemo<CalendarEvent[]>(() => pendingEvents ?? cached.data ?? [], [pendingEvents, cached.data]);
-  const byDay = useMemo(() => {
-    const map = new Map<string, CalendarEvent[]>();
-    for (const cell of weeks.flat()) map.set(cell.key, eventsOnDay(events, cell.key));
-    return map;
-  }, [weeks, events]);
+  const weeks = useMemo(() => {
+    if (mode === 'month') return monthMatrix(view.year, view.month).map((week) => week[0]?.key ?? todayKey);
+    const first = weekStart(todayKey);
+    return [first, addDays(first, 7)];
+  }, [mode, view, todayKey]);
+  const layouts = useMemo(
+    () =>
+      mode === 'month'
+        ? weeks.map((first) => layoutWeek(events, first, MONTH_LANES))
+        : weeks.map((first) => layoutWeek(events.filter(isMultiDay), first, STRIP_LANES)),
+    [mode, weeks, events],
+  );
+  const list = useMemo(() => agenda(events, todayKey), [events, todayKey]);
 
   /** Shows `next` at once, sends the write, then refetches; a failure goes back to the cache. */
   async function commit(next: CalendarEvent[], send: () => Promise<unknown>): Promise<boolean> {
@@ -238,47 +218,48 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
   const remove = (event: CalendarEvent) =>
     commit(events.filter((item) => item.id !== event.id), () => deleteCalendarEvent(event.id));
 
-  function setMode(next: CalendarView, timing: KeyframeAnimationOptions = SNAP) {
+  function setMode(next: CalendarView) {
     setZoom(null);
-    if (next === mode) return;
-    const from = gridRef.current?.getBoundingClientRect().height;
-    if (pending.current === null && from !== undefined) pending.current = { from, timing };
+    setPicked(null);
+    if (next === 'month') {
+      const today = parseKey(todayKey);
+      setView({ year: today.getFullYear(), month: today.getMonth() });
+      setSelected(todayKey);
+    }
     onConfigChange({ ...instance.config, view: next });
-  }
-
-  function showMonth(year: number, month: number) {
-    setView({ year, month });
-    const today = parseKey(todayKey);
-    const inToday = today.getFullYear() === year && today.getMonth() === month;
-    setSelected(dateKey(new Date(year, month, inToday ? today.getDate() : 1)));
   }
 
   function shift(delta: number) {
     setZoom(null);
     const next = shiftMonth(view.year, view.month, delta);
-    showMonth(next.year, next.month);
+    setView(next);
+    const today = parseKey(todayKey);
+    const inToday = today.getFullYear() === next.year && today.getMonth() === next.month;
+    setSelected(dateKey(new Date(next.year, next.month, inToday ? today.getDate() : 1)));
   }
 
-  function selectDay(key: string, inMonth: boolean, cell: HTMLElement) {
-    if (!inMonth) {
-      const date = parseKey(key);
-      setView({ year: date.getFullYear(), month: date.getMonth() });
+  function selectDay(key: string, cell: HTMLElement) {
+    if (mode === 'agenda') {
+      setPicked(picked === key ? null : key);
+      return;
     }
+    const date = parseKey(key);
+    const inMonth = date.getFullYear() === view.year && date.getMonth() === view.month;
+    if (!inMonth) setView({ year: date.getFullYear(), month: date.getMonth() });
     const wasSelected = key === selected;
     setSelected(key);
-    // Month view: the first click only highlights the day; a click on the highlighted day opens it.
-    if (mode !== 'month' || !inMonth || !wasSelected) {
+    // The first click only highlights the day; a click on the highlighted day opens it.
+    if (!inMonth || !wasSelected) {
       closeZoom();
       return;
     }
-    const grid = gridRef.current;
     if (grid === null) return;
     if (zoom !== null && !zoom.closing && zoom.key === key) {
       closeZoom();
       return;
     }
     // Height follows the number of events, up to a cap (the card scrolls beyond it).
-    const count = byDay.get(key)?.length ?? 0;
+    const count = eventsOnDay(events, key).length;
     const gridHeight = grid.clientHeight;
     const height = Math.min(
       Math.max(ZOOM_BASE_HEIGHT + count * ZOOM_EVENT_HEIGHT, ZOOM_MIN_HEIGHT),
@@ -303,22 +284,6 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
     });
   }
 
-  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
-    pointer.start(event, () => {
-      const startHeight = gridRef.current?.getBoundingClientRect().height ?? 0;
-      // The grid moves only between the two views' heights.
-      const [min, max] =
-        mode === 'month'
-          ? [Math.min(compactHeight.current ?? startHeight * 0.45, startHeight), startHeight]
-          : [startHeight, startHeight + (detailRef.current?.getBoundingClientRect().height ?? 0)];
-      return { startHeight, min, max, dy: 0 };
-    });
-  }
-
-  const selectedEvents = byDay.get(selected) ?? eventsOnDay(events, selected);
-  const zoomEvents = zoom === null ? [] : (byDay.get(zoom.key) ?? []);
-  const zoomHeight = zoom === null ? 0 : zoomEditing ? Math.min(ZOOM_EDIT_HEIGHT, zoom.gridHeight - 8) : zoom.height;
-  const zoomTopNow = zoom === null ? 0 : zoomTop(zoom.cellTop, zoom.gridHeight, zoomHeight);
   const dayEventsProps = {
     loaded: cached.data !== null,
     busy,
@@ -326,93 +291,160 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
     onUpdate: update,
     onDelete: remove,
   };
-  // While dragging, the grid follows the pointer; on release it snaps to a view.
-  const gridStyle =
-    drag !== null && Math.abs(drag.dy) > DRAG_THRESHOLD ? { flex: `0 0 ${drag.startHeight + drag.dy}px` } : undefined;
+  const zoomHeight = zoom === null ? 0 : zoomEditing ? Math.min(ZOOM_EDIT_HEIGHT, zoom.gridHeight - 8) : zoom.height;
+  const zoomTopNow = zoom === null ? 0 : zoomTop(zoom.cellTop, zoom.gridHeight, zoomHeight);
 
-  return (
-    <div className={`calendar-month is-${mode}${drag !== null ? ' is-dragging' : ''}${chipDrag !== null ? ' is-moving-event' : ''}`}>
-      <CalendarStatus cached={cached} />
-      <div className="calendar-month-nav">
-        <button type="button" aria-label="이전 달" onClick={() => shift(-1)}>
-          ‹
-        </button>
-        <strong className="calendar-month-title" aria-live="polite">
-          {monthTitle(view.year, view.month)}
-        </strong>
-        <button type="button" aria-label="다음 달" onClick={() => shift(1)}>
-          ›
-        </button>
-      </div>
-      <div
-        ref={gridRef}
-        className="calendar-month-grid"
-        style={{
-          ...gridStyle,
-          gridTemplateRows: `auto repeat(${weeks.length}, minmax(0, 1fr))`,
-        }}
-      >
-        {WEEKDAYS.map((weekday) => (
-          <span key={weekday} className="calendar-month-weekday">
-            {weekday}
-          </span>
-        ))}
-        {weeks.flat().map((cell) => {
-          const dayEvents = byDay.get(cell.key) ?? [];
-          const count = dayEvents.length;
-          const classes = ['calendar-month-day'];
-          if (!cell.inMonth) classes.push('is-outside');
-          if (cell.key === todayKey) classes.push('is-today');
-          const weekday = parseKey(cell.key).getDay();
-          if (weekday === 0) classes.push('is-sunday');
-          if (weekday === 6) classes.push('is-saturday');
-          if (chipDrag !== null && chipDrag.over === cell.key) classes.push('is-drop-target');
-          return (
+  function renderWeek(first: string, layout: WeekLayout) {
+    const keys = weekKeys(first);
+    const lanes = mode === 'month' ? MONTH_LANES : STRIP_LANES;
+    // Month: day number, event lanes, '+n'. Strip: day number, dots, multi-day bar lanes.
+    const rows = mode === 'month' ? `auto repeat(${lanes + 1}, auto) minmax(0, 1fr)` : `auto auto repeat(${lanes}, auto)`;
+    return (
+      <div key={first} className="calendar-week" style={{ gridTemplateRows: rows }}>
+        {keys.map((key, column) => {
+          const dayEvents = eventsOnDay(events, key);
+          const date = parseKey(key);
+          let classes = `calendar-month-day${weekdayClass(key)}`;
+          if (mode === 'month' && (date.getMonth() !== view.month || date.getFullYear() !== view.year)) classes += ' is-outside';
+          if (mode === 'agenda' && key < todayKey) classes += ' is-past';
+          if (key === todayKey) classes += ' is-today';
+          if (chipDrag !== null && chipDrag.over === key) classes += ' is-drop-target';
+          const pressed = mode === 'month' ? key === selected : key === picked;
+          const dots = mode === 'agenda' ? dayEvents.filter((event) => !isMultiDay(event)).slice(0, MAX_DOTS) : [];
+          return [
             <button
-              key={cell.key}
+              key={key}
               type="button"
-              className={classes.join(' ')}
-              data-key={cell.key}
-              aria-pressed={cell.key === selected}
-              aria-label={`${dayHeading(cell.key)}${count > 0 ? `, 일정 ${count}개` : ''}`}
+              className={classes}
+              data-key={key}
+              style={{ gridColumn: column + 1, gridRow: mode === 'month' ? '1 / -1' : '1 / 3' }}
+              aria-pressed={pressed}
+              aria-label={`${dayHeading(key)}${dayEvents.length > 0 ? `, 일정 ${dayEvents.length}개` : ''}`}
               onClick={(event) => {
                 if (chipPointer.consumeClick(event)) return;
-                selectDay(cell.key, cell.inMonth, event.currentTarget);
+                selectDay(key, event.currentTarget);
+              }}
+            />,
+            <span
+              key={`${key}-num`}
+              className={`calendar-day-num${weekdayClass(key)}`}
+              style={{ gridColumn: column + 1, gridRow: 1 }}
+              aria-hidden="true"
+            >
+              {date.getDate()}
+            </span>,
+            dots.length > 0 && (
+              <span key={`${key}-dots`} className="calendar-day-dots" style={{ gridColumn: column + 1, gridRow: 2 }} aria-hidden="true">
+                {dots.map((event) => (
+                  <i key={event.id} className={`calendar-dot is-${eventKind(event)}`} />
+                ))}
+              </span>
+            ),
+            mode === 'month' && (layout.hidden[column] ?? 0) > 0 && (
+              <span key={`${key}-more`} className="calendar-month-more" style={{ gridColumn: column + 1, gridRow: lanes + 2 }} aria-hidden="true">
+                +{layout.hidden[column]}
+              </span>
+            ),
+          ];
+        })}
+        {layout.bars.map((bar) => {
+          const style: CSSProperties = { gridColumn: `${bar.from + 1} / ${bar.to + 2}`, gridRow: bar.lane + (mode === 'month' ? 2 : 3) };
+          if (mode === 'agenda') {
+            const past = (keys[bar.to] ?? '') < todayKey;
+            return (
+              <i
+                key={bar.event.id}
+                className={`${barClass(bar, 'calendar-bar calendar-strip-bar')}${past ? ' is-past' : ''}`}
+                style={style}
+                aria-hidden="true"
+              />
+            );
+          }
+          return (
+            <span
+              key={bar.event.id}
+              className={`${barClass(bar, 'calendar-bar')}${chipDrag?.event.id === bar.event.id ? ' is-dragging' : ''}`}
+              style={style}
+              title={`${bar.event.title} · 끌어서 다른 날로 옮기기`}
+              aria-hidden="true"
+              onPointerDown={(press) => {
+                if (!busy) chipPointer.start(press, () => ({ event: bar.event, over: null }));
+              }}
+              onClick={(click) => {
+                if (chipPointer.consumeClick(click)) return;
+                const cell = dayAt(click.clientX, click.clientY);
+                if (cell?.dataset.key !== undefined) selectDay(cell.dataset.key, cell);
               }}
             >
-              <span className="calendar-month-num">{cell.day}</span>
-              {count > 0 &&
-                (mode === 'month' ? (
-                  <span className="calendar-month-chips" aria-hidden="true">
-                    {dayEvents.slice(0, MAX_CHIPS).map((event) => {
-                      const chipClasses = ['calendar-month-chip'];
-                      if (event.allDay) chipClasses.push('is-all-day');
-                      if (chipDrag?.event.id === event.id) chipClasses.push('is-dragging');
-                      return (
-                        <span
-                          key={event.id}
-                          className={chipClasses.join(' ')}
-                          title="끌어서 다른 날로 옮기기"
-                          onPointerDown={(press) => {
-                            if (!busy) chipPointer.start(press, () => ({ event, over: null }));
-                          }}
-                        >
-                          {event.title}
-                        </span>
-                      );
-                    })}
-                    {count > MAX_CHIPS && <span className="calendar-month-more">+{count - MAX_CHIPS}</span>}
-                  </span>
-                ) : (
-                  <span className="calendar-month-bars" aria-hidden="true">
-                    {dayEvents.slice(0, MAX_BARS).map((event) => (
-                      <i key={event.id} className="calendar-month-bar" />
-                    ))}
-                  </span>
-                ))}
-            </button>
+              {bar.event.title}
+            </span>
           );
         })}
+      </div>
+    );
+  }
+
+  function renderItem(item: AgendaItem, past = false) {
+    const { event } = item;
+    return (
+      <li key={`${item.dayKey}-${event.id}`}>
+        <button
+          type="button"
+          className={`calendar-agenda-row is-${eventKind(event)}${past ? ' is-past' : ''}`}
+          aria-label={`${event.title}, ${dayHeading(item.dayKey)} 일정 보기`}
+          onClick={() => setPicked(item.dayKey)}
+        >
+          <span className="calendar-agenda-time">{item.label}</span>
+          <span className="calendar-agenda-title">{event.title}</span>
+          {event.location !== undefined && event.location !== '' && <span className="calendar-agenda-sub">{event.location}</span>}
+        </button>
+      </li>
+    );
+  }
+
+  function groupMeta(group: AgendaGroup): string {
+    if (group.kind === 'today') return `${dayHeading(group.from)} · ${group.items.length > 0 ? `${group.items.length}개` : '일정 없음'}`;
+    if (group.kind === 'tomorrow') return `${dayHeading(group.from)} · D-1`;
+    return rangeTitle(group.from, group.to);
+  }
+
+  const toggle = (
+    <button
+      type="button"
+      className="calendar-view-toggle"
+      aria-pressed={mode === 'month'}
+      onClick={() => setMode(mode === 'month' ? 'agenda' : 'month')}
+    >
+      {mode === 'month' ? '2주 보기 ▴' : '월 보기 ▾'}
+    </button>
+  );
+
+  return (
+    <div className={`calendar-month is-${mode}${chipDrag !== null ? ' is-moving-event' : ''}`}>
+      {headerActionsTarget ? createPortal(toggle, headerActionsTarget) : toggle}
+      <CalendarStatus cached={cached} />
+      {mode === 'month' && (
+        <div className="calendar-month-nav">
+          <button type="button" aria-label="이전 달" onClick={() => shift(-1)}>
+            ‹
+          </button>
+          <strong className="calendar-month-title" aria-live="polite">
+            {monthTitle(view.year, view.month)}
+          </strong>
+          <button type="button" aria-label="다음 달" onClick={() => shift(1)}>
+            ›
+          </button>
+        </div>
+      )}
+      <div ref={setGrid} className="calendar-month-grid">
+        <div className="calendar-weekdays" aria-hidden="true">
+          {WEEKDAYS.map((weekday, index) => (
+            <span key={weekday} className={index === 0 ? 'is-sunday' : index === 6 ? 'is-saturday' : undefined}>
+              {weekday}
+            </span>
+          ))}
+        </div>
+        {weeks.map((first, index) => renderWeek(first, layouts[index] ?? { bars: [], hidden: [] }))}
         {zoom !== null && (
           <div
             className={`calendar-month-zoom${zoom.closing ? ' is-closing' : ''}`}
@@ -421,15 +453,13 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
             onAnimationEnd={(event) => {
               if (zoom.closing && event.target === event.currentTarget) setZoom(null);
             }}
-            style={
-              {
-                left: zoom.left,
-                top: zoomTopNow,
-                width: zoom.width,
-                height: zoomHeight,
-                transformOrigin: `${zoom.originX}px ${zoom.originY}px`,
-              } as CSSProperties
-            }
+            style={{
+              left: zoom.left,
+              top: zoomTopNow,
+              width: zoom.width,
+              height: zoomHeight,
+              transformOrigin: `${zoom.originX}px ${zoom.originY}px`,
+            }}
           >
             <div className="calendar-month-zoom-head">
               <h3>{dayHeading(zoom.key)}</h3>
@@ -440,30 +470,57 @@ export function CalendarMonthWidget({ instance, onConfigChange }: WidgetProps) {
             <CalendarDayEvents
               key={zoom.key}
               dayKey={zoom.key}
-              events={zoomEvents}
+              events={eventsOnDay(events, zoom.key)}
               onEditingChange={setZoomEditing}
               {...dayEventsProps}
             />
           </div>
         )}
       </div>
-      {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter has no native element */}
-      <div
-        className="calendar-month-splitter"
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label={mode === 'month' ? '끌어 올려 일정 목록 보기' : '끌어 내려 달력 크게 보기'}
-        title="끌거나 눌러서 달력·일정 보기 전환"
-        onPointerDown={onPointerDown}
-      >
-        <span className="calendar-month-grip" />
-      </div>
       {mode === 'agenda' && (
-        <div ref={detailRef} className="calendar-month-detail">
-          <h3>{dayHeading(selected)}</h3>
-          {cached.data === null && cached.error === null && <CardState kind="empty">아직 일정을 가져오지 않았습니다.</CardState>}
-          <CalendarDayEvents key={selected} dayKey={selected} events={selectedEvents} {...dayEventsProps} />
+        <div className="calendar-agenda">
+          {picked !== null ? (
+            <div className="calendar-agenda-day">
+              <div className="calendar-agenda-day-head">
+                <h3>{dayHeading(picked)}</h3>
+                <button type="button" className="pill pill-quiet" onClick={() => setPicked(null)}>
+                  목록
+                </button>
+              </div>
+              <CalendarDayEvents key={picked} dayKey={picked} events={eventsOnDay(events, picked)} {...dayEventsProps} />
+            </div>
+          ) : cached.data === null && pendingEvents === null ? (
+            cached.error === null && <CardState kind="empty">아직 일정을 가져오지 않았습니다.</CardState>
+          ) : (
+            <>
+              {list.groups.map((group) => (
+                <section key={group.kind} className="calendar-agenda-group">
+                  <h3>
+                    <strong className="calendar-agenda-name">{GROUP_NAMES[group.kind]}</strong> {groupMeta(group)}
+                  </h3>
+                  {group.items.length > 0 && <ul className="calendar-agenda-list">{group.items.map((item) => renderItem(item))}</ul>}
+                </section>
+              ))}
+              {list.past.length > 0 && (
+                <section className="calendar-agenda-group">
+                  <button type="button" className="calendar-agenda-past" aria-expanded={showPast} onClick={() => setShowPast(!showPast)}>
+                    지난 일정 (이번 주 {list.past.length}개) {showPast ? '▾' : '▸'}
+                  </button>
+                  {showPast && <ul className="calendar-agenda-list">{list.past.map((item) => renderItem(item, true))}</ul>}
+                </section>
+              )}
+            </>
+          )}
         </div>
+      )}
+      {mode === 'agenda' && (
+        <ul className="calendar-legend" aria-label="색 구분">
+          {EVENT_KINDS.map(({ kind, label }) => (
+            <li key={kind} className={`is-${kind}`}>
+              {label}
+            </li>
+          ))}
+        </ul>
       )}
       {busy && <Toast>일정을 저장하는 중입니다…</Toast>}
       <SaveMessage state={saveState} />

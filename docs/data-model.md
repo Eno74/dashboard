@@ -146,7 +146,7 @@ COMMIT;
 | `dashboard:cache:todos` | `Cached<Todo[]>` | 서버 할 일 목록(`GET /api/todos`, id 순). 할 일 위젯이 먼저 표시하고 기기 사이 공유는 서버가 기준이다. |
 | `dashboard:layout:<accountId>` | `DashboardLayout` | 이 계정·기기의 대시보드 배치와 위젯 설정. 서버에 올리지 않는다. 로그아웃·계정 전환에도 보존한다. |
 | `dashboard:layout` | `DashboardLayout` | 계정 도입 전 기기 배치. 그 기기에서 처음 로그인한 계정의 배치로 이전한다. 기존 계정 배치는 덮어쓰지 않으며, 계정 배치가 이미 있거나 저장에 성공했을 때만 원본을 지운다. 저장 실패 시 원본을 유지한다. 예전 서버 배치 캐시(`dashboard:cache:layout`)도 먼저 이 키로 이전한다. |
-| `dashboard:cache:calendar` | `Cached<CalendarEvent[]>` | 로그인한 계정의 Google Calendar `primary` 일정. |
+| `dashboard:cache:calendar` | `Cached<CalendarEvent[]>` | 로그인한 계정의 Google Calendar `primary` 일정. 40일 전 0시부터 60일 뒤까지(달력의 지난 날짜용). '일정' 위젯은 끝나지 않은 일정만 보인다. |
 | `dashboard:cache:timetable:<semester>` | `Cached<Timetable>` | 학기별 서버 시간표. 다른 학기 위젯의 데이터·오류·갱신 시각과 분리한다. |
 | `dashboard:cache:timetableSettings` | `Cached<TimetableSettings>` | 계정 공통 표시 학기·eclass 과목 연결의 읽기용 사본. 원본은 `GET/PUT /api/timetable-settings`이며 갱신 대상 이름은 `timetableSettings`다. |
 | `dashboard:cache:weather` | `Cached<Weather>` | Open-Meteo 직접 조회. 위치를 바꾸면 이전 위치 캐시는 초기화한다. |

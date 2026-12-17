@@ -4,6 +4,7 @@ import type { CalendarEvent } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { CalendarStatus } from './CalendarStatus.tsx';
+import { dateKey, eventSpan } from './calendarMonth.ts';
 import { CardState } from './Card.tsx';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -54,7 +55,12 @@ export function CalendarWidget() {
     void requestRefresh('calendar');
   }, []);
 
-  const events = cached.data ?? [];
+  // The cache also holds past days for the month widget; this list starts now.
+  const now = new Date();
+  const today = dateKey(now);
+  const events = (cached.data ?? []).filter((event) =>
+    event.allDay ? eventSpan(event).end >= today : new Date(event.end).getTime() > now.getTime(),
+  );
   return (
     <div className="calendar-widget">
       <CalendarStatus cached={cached} />

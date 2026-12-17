@@ -26,9 +26,12 @@ const (
 	defaultGoogleCalendarBaseURL = "https://www.googleapis.com/calendar/v3"
 	defaultCalendarDays          = 14
 	maxCalendarDays              = 60
-	calendarMaxResults           = "250"
-	maxCalendarUpstreamBody      = 4 << 20
-	untitledEvent                = "(제목 없음)"
+	maxCalendarPast              = 62
+	// Google's page maximum; with calendarFields the window (past and ahead) fits one page.
+	calendarMaxResults      = "2500"
+	calendarFields          = "items(id,status,summary,location,start,end)"
+	maxCalendarUpstreamBody = 4 << 20
+	untitledEvent           = "(제목 없음)"
 )
 
 var googleClient = &http.Client{Timeout: 15 * time.Second}
@@ -156,16 +159,18 @@ func (s *Server) disconnectCalendar(ctx context.Context, uid int64) error {
 	return errCalendarNotConnected
 }
 
-// listCalendarEvents serves upcoming primary-calendar events.
+// listCalendarEvents serves primary-calendar events from now, or from the start of the Seoul
+// day `past` days ago, until `days` days from now.
 func (s *Server) listCalendarEvents(w http.ResponseWriter, r *http.Request, uid int64) {
-	days := defaultCalendarDays
-	if v := r.URL.Query().Get("days"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > maxCalendarDays {
-			http.Error(w, "invalid days", http.StatusBadRequest)
-			return
-		}
-		days = n
+	days, ok := queryInt(r, "days", defaultCalendarDays, 1, maxCalendarDays)
+	if !ok {
+		http.Error(w, "invalid days", http.StatusBadRequest)
+		return
+	}
+	past, ok := queryInt(r, "past", -1, 0, maxCalendarPast)
+	if !ok {
+		http.Error(w, "invalid past", http.StatusBadRequest)
+		return
 	}
 
 	token, err := s.calendarAccessToken(r.Context(), uid)
@@ -179,12 +184,18 @@ func (s *Server) listCalendarEvents(w http.ResponseWriter, r *http.Request, uid 
 	}
 
 	now := time.Now()
+	from := now
+	if past >= 0 {
+		y, m, d := now.In(shared.Seoul).Date()
+		from = time.Date(y, m, d-past, 0, 0, 0, 0, shared.Seoul)
+	}
 	q := url.Values{
 		"singleEvents": {"true"},
 		"orderBy":      {"startTime"},
-		"timeMin":      {now.Format(time.RFC3339)},
+		"timeMin":      {from.Format(time.RFC3339)},
 		"timeMax":      {now.AddDate(0, 0, days).Format(time.RFC3339)},
 		"maxResults":   {calendarMaxResults},
+		"fields":       {calendarFields},
 	}
 	endpoint := shared.EnvOr("GOOGLE_CALENDAR_BASE_URL", defaultGoogleCalendarBaseURL) + "/calendars/primary/events?" + q.Encode()
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, endpoint, nil)
@@ -227,6 +238,19 @@ func (s *Server) listCalendarEvents(w http.ResponseWriter, r *http.Request, uid 
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(events)
+}
+
+// queryInt reads an optional integer query value in [lo, hi]; missing gives def.
+func queryInt(r *http.Request, name string, def, lo, hi int) (int, bool) {
+	v := r.URL.Query().Get(name)
+	if v == "" {
+		return def, true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < lo || n > hi {
+		return 0, false
+	}
+	return n, true
 }
 
 // eventLess groups events by their Asia/Seoul calendar day, all-day events

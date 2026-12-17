@@ -64,7 +64,7 @@ describe('account API', () => {
 
   it('maps calendar 403 to the reconnect message', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('private', { status: 403 })));
-    await expect(getCalendarEvents()).rejects.toThrow(CALENDAR_NOT_CONNECTED);
+    await expect(getCalendarEvents(60, 40)).rejects.toThrow(CALENDAR_NOT_CONNECTED);
   });
 });
 

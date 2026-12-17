@@ -53,7 +53,7 @@ export function shiftMonth(year: number, month: number, delta: number): { year: 
   return { year: date.getFullYear(), month: date.getMonth() };
 }
 
-/** '2026년 11월' for a 0-based month. */
+/** '2026년 12월' for a 0-based month. */
 export function monthTitle(year: number, month: number): string {
   return `${year}년 ${month + 1}월`;
 }
@@ -64,25 +64,43 @@ export function dayHeading(key: string): string {
   return `${date.getMonth() + 1}월 ${date.getDate()}일 (${WEEKDAYS[date.getDay()] ?? ''})`;
 }
 
+const DAY_MS = 86_400_000;
+
 /**
- * Whether an event shows on a local date key. All-day events cover every date from start up
- * to but excluding end (an end not after start still covers the start date); timed events
- * belong to the local date of their start.
+ * First and last local date (inclusive) an event is drawn on. All-day events cover every date
+ * from start up to but excluding end (an end not after start still covers the start date).
+ * Timed events shorter than a day stay on the local date of their start, as Google Calendar
+ * draws them; longer ones cover every date up to the one their end falls in.
  */
-export function eventCoversDay(event: CalendarEvent, key: string): boolean {
+export function eventSpan(event: CalendarEvent): { start: string; end: string } {
   if (event.allDay) {
     const start = event.start.slice(0, 10);
-    const end = event.end.slice(0, 10);
-    return key >= start && (key < end || key === start);
+    const exclusiveEnd = event.end.slice(0, 10);
+    return { start, end: exclusiveEnd > start ? addDays(exclusiveEnd, -1) : start };
   }
-  return dateKey(new Date(event.start)) === key;
+  const start = new Date(event.start);
+  const startKey = dateKey(start);
+  const endMs = new Date(event.end).getTime();
+  if (!(endMs - start.getTime() >= DAY_MS)) return { start: startKey, end: startKey };
+  return { start: startKey, end: dateKey(new Date(endMs - 1)) };
+}
+
+export function isMultiDay(event: CalendarEvent): boolean {
+  const span = eventSpan(event);
+  return span.end > span.start;
+}
+
+/** Whether an event shows on a local date key (see eventSpan). */
+export function eventCoversDay(event: CalendarEvent, key: string): boolean {
+  const span = eventSpan(event);
+  return key >= span.start && key <= span.end;
 }
 
 export function eventsOnDay(events: readonly CalendarEvent[], key: string): CalendarEvent[] {
   return events.filter((event) => eventCoversDay(event, key));
 }
 
-function clock(iso: string): string {
+export function clock(iso: string): string {
   const date = new Date(iso);
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
@@ -92,7 +110,7 @@ export function timeLabel(event: CalendarEvent): string {
   return event.allDay ? '종일' : `${clock(event.start)}–${clock(event.end)}`;
 }
 
-/** The key shifted by whole days. */
+/** The key shifted by whole days (calendar days, across daylight-saving changes too). */
 export function addDays(key: string, days: number): string {
   const date = parseKey(key);
   date.setDate(date.getDate() + days);
@@ -100,7 +118,190 @@ export function addDays(key: string, days: number): string {
 }
 
 function dayDiff(from: string, to: string): number {
-  return Math.round((parseKey(to).getTime() - parseKey(from).getTime()) / 86_400_000);
+  return Math.round((parseKey(to).getTime() - parseKey(from).getTime()) / DAY_MS);
+}
+
+/** The Sunday that starts the week of a date key. */
+export function weekStart(key: string): string {
+  return addDays(key, -parseKey(key).getDay());
+}
+
+/** Seven date keys from the given first day. */
+export function weekKeys(first: string): string[] {
+  return Array.from({ length: 7 }, (_, index) => addDays(first, index));
+}
+
+/** What an event is, by its title first: the colour of its dot or bar. */
+export type EventKind = 'exam' | 'deadline' | 'meeting' | 'allday';
+
+export const EVENT_KINDS: readonly { kind: EventKind; label: string }[] = [
+  { kind: 'exam', label: '시험' },
+  { kind: 'deadline', label: '마감' },
+  { kind: 'meeting', label: '약속' },
+  { kind: 'allday', label: '종일' },
+];
+
+const EXAM_TITLE = /시험|고사|퀴즈|\bexam|\bquiz|midterm/i;
+const DEADLINE_TITLE = /마감|제출|기한|\bdue\b|deadline/i;
+
+export function eventKind(event: CalendarEvent): EventKind {
+  if (EXAM_TITLE.test(event.title)) return 'exam';
+  if (DEADLINE_TITLE.test(event.title)) return 'deadline';
+  return event.allDay ? 'allday' : 'meeting';
+}
+
+/** Earlier first; on the same day, longer spans, then all-day events, then by start time. */
+export function compareEvents(a: CalendarEvent, b: CalendarEvent): number {
+  const spanA = eventSpan(a);
+  const spanB = eventSpan(b);
+  if (spanA.start !== spanB.start) return spanA.start < spanB.start ? -1 : 1;
+  const lengthDiff = dayDiff(spanB.start, spanB.end) - dayDiff(spanA.start, spanA.end);
+  if (lengthDiff !== 0) return lengthDiff;
+  if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
+  return new Date(a.start).getTime() - new Date(b.start).getTime();
+}
+
+/** One event's piece in one week row: columns 0-6, inclusive. */
+export interface WeekBar {
+  event: CalendarEvent;
+  from: number;
+  to: number;
+  lane: number;
+  /** The event goes on before this week / after it, so that end of the bar stays square. */
+  continuesBefore: boolean;
+  continuesAfter: boolean;
+}
+
+export interface WeekLayout {
+  bars: WeekBar[];
+  /** Per column, events that did not fit in maxLanes. */
+  hidden: number[];
+}
+
+/**
+ * Places the events of one week (Sunday `first`) in lanes so that a multi-day event is one
+ * continuous bar. Longer events take the upper lanes; an event goes in the lowest lane free on
+ * all its days, and is counted in `hidden` on its days when that lane is maxLanes or below.
+ */
+export function layoutWeek(events: readonly CalendarEvent[], first: string, maxLanes: number): WeekLayout {
+  const last = addDays(first, 6);
+  const lanes: boolean[][] = [];
+  const bars: WeekBar[] = [];
+  const hidden = [0, 0, 0, 0, 0, 0, 0];
+  const pieces = events
+    .map((event) => {
+      const span = eventSpan(event);
+      return { event, span, from: Math.max(0, dayDiff(first, span.start)), to: Math.min(6, dayDiff(first, span.end)) };
+    })
+    .filter(({ span }) => span.start <= last && span.end >= first)
+    .sort((a, b) => b.to - b.from - (a.to - a.from) || compareEvents(a.event, b.event));
+  for (const { event, span, from, to } of pieces) {
+    let lane = 0;
+    while (lanes[lane]?.slice(from, to + 1).some(Boolean)) lane += 1;
+    if (lane >= maxLanes) {
+      for (let column = from; column <= to; column += 1) hidden[column] = (hidden[column] ?? 0) + 1;
+      continue;
+    }
+    const row = lanes[lane] ?? Array<boolean>(7).fill(false);
+    lanes[lane] = row;
+    for (let column = from; column <= to; column += 1) row[column] = true;
+    bars.push({ event, from, to, lane, continuesBefore: span.start < first, continuesAfter: span.end > last });
+  }
+  return { bars, hidden };
+}
+
+/** '20일', or '1월 2일' when the month differs from `sameMonthAs`. */
+function shortDay(key: string, sameMonthAs: string): string {
+  const date = parseKey(key);
+  return key.slice(0, 7) === sameMonthAs.slice(0, 7) ? `${date.getDate()}일` : `${date.getMonth() + 1}월 ${date.getDate()}일`;
+}
+
+/** '12월 20일 ~ 26일', '12월 27일 ~ 1월 2일'. */
+export function rangeTitle(from: string, to: string): string {
+  const start = parseKey(from);
+  return `${start.getMonth() + 1}월 ${start.getDate()}일 ~ ${shortDay(to, from)}`;
+}
+
+/** Time column of an event in a one-day list: '19:00', '종일', or '2/3일' for a multi-day event. */
+export function dayLabel(event: CalendarEvent, key: string): string {
+  const span = eventSpan(event);
+  if (span.end > span.start) return `${dayDiff(span.start, key) + 1}/${dayDiff(span.start, span.end) + 1}일`;
+  return event.allDay ? '종일' : clock(event.start);
+}
+
+/** Time column of an event in a list over several days: '22일 14:00', '26일', '20일 ~ 26일'. */
+export function rangeLabel(event: CalendarEvent): string {
+  const span = eventSpan(event);
+  const day = shortDay(span.start, span.start);
+  if (span.end > span.start) return `${day} ~ ${shortDay(span.end, span.start)}`;
+  return event.allDay ? day : `${day} ${clock(event.start)}`;
+}
+
+export interface AgendaItem {
+  event: CalendarEvent;
+  label: string;
+  /** The day the row opens in the day panel. */
+  dayKey: string;
+}
+
+export type AgendaKind = 'today' | 'tomorrow' | 'week' | 'next';
+
+export interface AgendaGroup {
+  kind: AgendaKind;
+  from: string;
+  to: string;
+  items: AgendaItem[];
+}
+
+export interface Agenda {
+  /** Today always; the others only when they have events. */
+  groups: AgendaGroup[];
+  /** Events of this week that ended before today. */
+  past: AgendaItem[];
+}
+
+/**
+ * The list under the two-week strip: today and tomorrow day by day, then the rest of this week
+ * and next week as ranges. A multi-day event is listed on each of today and tomorrow it covers
+ * and once more in the first range that it reaches and that did not list it yet.
+ */
+export function agenda(events: readonly CalendarEvent[], today: string): Agenda {
+  const first = weekStart(today);
+  const tomorrow = addDays(today, 1);
+  const sorted = [...events].sort(compareEvents);
+  const listed = new Set<string>();
+  const overlapping = (from: string, to: string) =>
+    sorted.filter((event) => {
+      const span = eventSpan(event);
+      return span.start <= to && span.end >= from;
+    });
+  const dayGroup = (kind: AgendaKind, key: string): AgendaGroup => {
+    const items = overlapping(key, key).map((event) => ({ event, label: dayLabel(event, key), dayKey: key }));
+    for (const item of items) listed.add(item.event.id);
+    return { kind, from: key, to: key, items };
+  };
+  const rangeGroup = (kind: AgendaKind, from: string, to: string): AgendaGroup => {
+    const items = overlapping(from, to)
+      .filter((event) => !listed.has(event.id))
+      .map((event) => {
+        const offset = Math.max(0, dayDiff(from, eventSpan(event).start));
+        return { event, label: rangeLabel(event), dayKey: addDays(from, offset) };
+      });
+    for (const item of items) listed.add(item.event.id);
+    return { kind, from, to, items };
+  };
+  const groups = [dayGroup('today', today), dayGroup('tomorrow', tomorrow)];
+  const nextWeek = addDays(first, 7);
+  const afterTomorrow = addDays(today, 2);
+  if (afterTomorrow < nextWeek) groups.push(rangeGroup('week', afterTomorrow, addDays(first, 6)));
+  // On a Saturday tomorrow is already next week's Sunday.
+  groups.push(rangeGroup('next', parseKey(today).getDay() === 6 ? afterTomorrow : nextWeek, addDays(first, 13)));
+  const past = sorted.flatMap((event) => {
+    const span = eventSpan(event);
+    if (span.end >= today || span.end < first) return [];
+    return [{ event, label: rangeLabel(event), dayKey: addDays(first, Math.max(0, dayDiff(first, span.start))) }];
+  });
+  return { groups: groups.filter((group) => group.kind === 'today' || group.items.length > 0), past };
 }
 
 /** RFC 3339 in local time with its offset, e.g. '2026-11-20T09:00:00+09:00'. */
@@ -114,7 +315,7 @@ export function localIso(date: Date): string {
 
 /** The local date an event is drawn on first (its start day). */
 export function eventStartKey(event: CalendarEvent): string {
-  return event.allDay ? event.start.slice(0, 10) : dateKey(new Date(event.start));
+  return eventSpan(event).start;
 }
 
 /**

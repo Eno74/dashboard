@@ -106,7 +106,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | PUT | `/api/timetable/{semester}` | `TimetableEntry[]` | 204, 해당 학기만 전체 교체. `subjectCode`는 6자리·`section`은 5자리 숫자 또는 빈 문자열이며 형식이 틀리면 400, 생략하면 `''` |
 | GET | `/api/timetable-settings` | 세션 쿠키 | 200 `TimetableSettings { semester: string \| null, eclassCourses: {학기: {과목명: ID}} }`, 미저장 시 `{"semester":null,"eclassCourses":{}}` |
 | PUT | `/api/timetable-settings` | `TimetableSettings`, 본문 최대 64KiB | 204, 계정의 표시 학기·eclass 과목 연결 전체 교체. JSON·학기 형식 오류, 누락·null인 `eclassCourses`, 빈 과목명, `A`+숫자가 아닌 ID는 400 |
-| GET | `/api/calendar/events?days=14` | `days` 1~60(기본 14), 세션 쿠키 | 200 `CalendarEvent[]`, 해당 계정의 `primary` 캘린더를 서울 날짜별 종일 일정 우선·시간 일정은 실제 시작 시각 순으로 반환. 반복 일정은 인스턴스로 펼침. 캘린더 미연결·권한 만료 403, 상위 실패 502, `days` 오류 400 |
+| GET | `/api/calendar/events?days=14&past=40` | `days` 1~60(기본 14): 지금부터 며칠 뒤까지. `past` 0~62(생략하면 지금부터): 서울 날짜로 며칠 전 0시부터. 세션 쿠키 | 200 `CalendarEvent[]`, 해당 계정의 `primary` 캘린더를 서울 날짜별 종일 일정 우선·시간 일정은 실제 시작 시각 순으로 반환. 반복 일정은 인스턴스로 펼침. 캘린더 미연결·권한 만료 403, 상위 실패 502, `days`·`past` 오류 400 |
 | POST | `/api/calendar/events` | `CalendarEventInput { title, start, end, allDay, location }`, `Content-Type: application/json`(아니면 415), 본문 최대 64KiB, 세션 쿠키 | 201 `CalendarEvent`. 제목 공백·500자 초과, 장소 1000자 초과, `allDay`와 맞지 않는 형식(종일 `YYYY-MM-DD`, 아니면 RFC 3339), `end`가 `start` 이후가 아니면 400. 제목이 `(제목 없음)`이면 Google에 제목을 보내지 않아 제목 없는 일정으로 남는다. 미연결이거나 저장된 권한에 쓰기 범위가 없으면 403, 상위 실패 502 |
 | PATCH | `/api/calendar/events/{id}` | `CalendarEventInput` | 200 `CalendarEvent`. 제목·장소·시간만 바꾸고 설명·참석자 등은 유지. `id`는 `[A-Za-z0-9_]` 1~1000자(아니면 400). 없거나 삭제된 일정 404, 그 밖은 POST와 같음 |
 | DELETE | `/api/calendar/events/{id}` | 없음 | 204. 오류는 PATCH와 같음 |
