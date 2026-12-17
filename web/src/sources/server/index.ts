@@ -48,9 +48,12 @@ export function refreshTimetable(semester: string): Promise<boolean> {
   return refreshCache(getTimetableCache(semester), async () => ({ semester, entries: await getTimetable(semester) }));
 }
 
-/** Upcoming events of the next 60 days (the server maximum), enough for the month widget. */
+/**
+ * Events from 40 days back, so this month's grid and the two-week strip show past days, to 60
+ * days ahead (the server maximum).
+ */
 export function refreshCalendar(): Promise<boolean> {
-  return refreshCache(caches.calendar, () => getCalendarEvents(60));
+  return refreshCache(caches.calendar, () => getCalendarEvents(60, 40));
 }
 
 /** Fetches one dormitory menu without replacing another dormitory's last good data. */

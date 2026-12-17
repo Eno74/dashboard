@@ -109,7 +109,7 @@ export interface Settings {
   hackathonFilter: HackathonFilter;
 }
 
-/** 'month': titles in a full-height grid. 'agenda': compact grid with the selected day's events. */
+/** 'month': titles in a full-height month grid. 'agenda': two-week strip over the list by day. */
 export type CalendarView = 'month' | 'agenda';
 
 export interface GeoLocation {

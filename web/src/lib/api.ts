@@ -351,11 +351,14 @@ function isCalendarEvent(value: unknown): value is CalendarEvent {
   );
 }
 
-/** GET /api/calendar/events, sorted by start. A 403 means this account needs to connect Calendar. */
-export async function getCalendarEvents(days = 14): Promise<CalendarEvent[]> {
+/**
+ * GET /api/calendar/events, sorted by start: events from `past` days before today (Seoul) to
+ * `days` days from now. A 403 means this account needs to connect Calendar.
+ */
+export async function getCalendarEvents(days: number, past: number): Promise<CalendarEvent[]> {
   let response: Response;
   try {
-    response = await request(`/api/calendar/events?days=${encodeURIComponent(String(days))}`, { headers: JSON_HEADERS });
+    response = await request(`/api/calendar/events?days=${days}&past=${past}`, { headers: JSON_HEADERS });
   } catch (error) {
     if (error instanceof ServerError && error.status === 403) throw new Error(CALENDAR_NOT_CONNECTED);
     throw error;
