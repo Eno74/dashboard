@@ -13,6 +13,7 @@ import { LoginPanel } from './LoginPanel.tsx';
 import { useDragAutoScroll } from './useDragAutoScroll.ts';
 import { WidgetFrame } from './WidgetFrame.tsx';
 import { Toast } from '../widgets/SaveStatus.tsx';
+import { ServerBanner } from '../layout/ServerBanner.tsx';
 
 const MARGIN = [GRID_GAP, GRID_GAP] as const;
 /** The page shell already pads the grid. */
@@ -161,6 +162,7 @@ export function Dashboard() {
       <div className="dashboard-search">
         <SearchBox />
       </div>
+      {account !== null && <ServerBanner />}
       {account !== null && dashboard.unsaved && (
         <Toast alert>이 브라우저에 배치를 저장하지 못했습니다. 이 탭을 닫으면 방금 바꾼 배치가 사라집니다.</Toast>
       )}

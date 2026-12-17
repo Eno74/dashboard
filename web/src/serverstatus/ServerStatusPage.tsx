@@ -9,7 +9,7 @@ import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { type ServerTab, serverHash, serverTabOf, useShownHash } from '../lib/route.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useCached } from '../lib/useCached.ts';
-import { CacheStatus, formatTime, RefreshButton } from '../widgets/CacheStatus.tsx';
+import { CacheStatus, ErrorState, formatTime, RefreshButton } from '../widgets/CacheStatus.tsx';
 import { Card, CardState } from '../widgets/Card.tsx';
 import { StatusLevelBadge, StatusMeter } from '../widgets/StatusMeter.tsx';
 import { getServerHistory, getServerProcesses, STATUS_NOT_OWNER } from './api.ts';
@@ -81,7 +81,7 @@ function ServerStatusBoard() {
     return (
       <Card title="서버 상태">
         {notOwner && <CardState kind="empty">{STATUS_NOT_OWNER}</CardState>}
-        {!notOwner && cached.error !== null && <CardState kind="error">{cached.error.message}</CardState>}
+        {!notOwner && cached.error !== null && <ErrorState error={cached.error} />}
         {!notOwner && cached.error === null && <CardState kind="loading">서버 상태를 불러오는 중입니다.</CardState>}
       </Card>
     );

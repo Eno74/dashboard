@@ -6,6 +6,7 @@ import { requestRefresh } from '../lib/refresh.ts';
 import { stocksServiceHref, useShownHash } from '../lib/route.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useCached } from '../lib/useCached.ts';
+import { ErrorState } from '../widgets/CacheStatus.tsx';
 import { Card, CardState } from '../widgets/Card.tsx';
 
 /**
@@ -45,7 +46,9 @@ export function StocksRedirect() {
         <LoginPanel session={session} />
       ) : (
         <Card title="주식 서비스">
-          <CardState kind="error">{link.error?.message ?? '주식 서비스 주소를 가져오지 못했습니다.'}</CardState>
+          {link.error === null
+            ? <CardState kind="error">주식 서비스 주소를 가져오지 못했습니다.</CardState>
+            : <ErrorState error={link.error} />}
         </Card>
       )}
     </DivePage>

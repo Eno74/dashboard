@@ -7,7 +7,7 @@ import { stocksServicePage } from '../lib/route.ts';
 import { SUMMARY_NOT_OWNER } from '../stockslink/api.ts';
 import type { SummaryWeather } from '../stockslink/model.ts';
 import { useCached } from '../lib/useCached.ts';
-import { CacheStatus, formatTime } from './CacheStatus.tsx';
+import { CacheStatus, ErrorState, formatTime } from './CacheStatus.tsx';
 import { CardState } from './Card.tsx';
 import { StockChange } from './StockChange.tsx';
 import type { WidgetProps } from './types.ts';
@@ -42,7 +42,7 @@ export function StocksWidget({ headerActionsTarget }: WidgetProps) {
 
   const url = link.data?.url ?? null;
   if (url !== null) return <StocksSummary url={url} headerActionsTarget={headerActionsTarget} />;
-  if (link.error !== null) return <CardState kind="error">{link.error.message}</CardState>;
+  if (link.error !== null) return <ErrorState error={link.error} />;
   return <CardState kind="loading">불러오는 중입니다.</CardState>;
 }
 
@@ -71,7 +71,7 @@ function StocksSummary({ url, headerActionsTarget }: { url: string; headerAction
         </p>
       )}
       {notOwner && <CardState kind="empty">{SUMMARY_NOT_OWNER}</CardState>}
-      {!notOwner && data === null && summary.error !== null && <CardState kind="error">{summary.error.message}</CardState>}
+      {!notOwner && data === null && summary.error !== null && <ErrorState error={summary.error} />}
       {data !== null && <CacheStatus cached={summary} label="요약 자료" />}
       {data === null && summary.error === null && <CardState kind="loading">요약을 불러오는 중입니다.</CardState>}
       {data !== null && data.items.length === 0 && (

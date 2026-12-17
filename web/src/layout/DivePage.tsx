@@ -1,6 +1,7 @@
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { surfaceToDashboard, useDiveArrival } from '../space/portalTransition.ts';
 import { DASHBOARD_HASH, holdRoute } from '../lib/route.ts';
+import { ServerBanner } from './ServerBanner.tsx';
 
 /** Blocks the dive transition flies in and out: every card on the page. */
 const PANELS = '.card';
@@ -82,6 +83,7 @@ export function DivePage({ className, bar, children }: Props) {
           </svg>
         </button>
       </header>
+      <ServerBanner />
       {children}
     </main>
   );

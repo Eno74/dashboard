@@ -4,6 +4,7 @@
 // the caches, on start and then on a timer while the page is visible.
 import { adoptLegacyCalendarViews, adoptLegacyLayout, settings } from './lib/cache.ts';
 import { isRefreshTargetActive, registerRefreshers } from './lib/refresh.ts';
+import { getServerReach, probeServer, subscribeServerReach } from './lib/serverReach.ts';
 import {
   activeAccount,
   canRefresh,
@@ -99,9 +100,28 @@ export function startApp(): () => void {
     }
   });
   void checkSession();
+
+  // Back from an outage: every source fetches again, so no widget waits up to a full period.
+  let down = getServerReach().downSince !== null;
+  const unsubscribeReach = subscribeServerReach(() => {
+    const wasDown = down;
+    down = getServerReach().downSince !== null;
+    if (!wasDown || down) return;
+    // A session that could not be checked during the outage refreshes through its own change above.
+    if (getSession().kind !== 'signedIn') {
+      void checkSession();
+    } else if (canRefresh()) {
+      serverAt = Date.now();
+      mailAt = serverAt;
+      void refreshServer();
+    }
+  });
+
   const refreshDue = () => {
     if (document.hidden) return;
     const now = Date.now();
+    // While the server is down nothing else polls it; this notices it coming back.
+    if (getServerReach().downSince !== null) void probeServer();
     if (getSession().kind === 'offline' && now - checkedAt >= CHECK_MS) {
       checkedAt = now;
       void checkSession();
@@ -156,6 +176,7 @@ export function startApp(): () => void {
     window.clearInterval(cryptoTimer);
     document.removeEventListener('visibilitychange', refreshDue);
     unwatch();
+    unsubscribeReach();
     unsubscribeSession();
     unwatchSession();
   };
