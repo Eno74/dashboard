@@ -35,6 +35,8 @@ const (
 	// Button custom_ids are "panel:<view>" and the refresh button's; no other is accepted.
 	panelPrefix = "panel:"
 	refreshID   = panelPrefix + "refresh"
+	// The auto-start switch's custom_id names the state it sets: "autostart:on" or "autostart:off".
+	autoStartPrefix = "autostart:"
 
 	refreshLabel = "새로고침"
 	linkLabel    = "대시보드에서 보기"
@@ -43,6 +45,7 @@ const (
 	componentButton = 2
 	buttonPrimary   = 1 // the view shown
 	buttonSecondary = 2
+	buttonSuccess   = 3
 	buttonLink      = 5
 )
 
@@ -288,17 +291,30 @@ func (p *Panel) buttons(view string) []component {
 	if p.link != "" {
 		tools = append(tools, component{Type: componentButton, Style: buttonLink, Label: linkLabel, URL: p.link})
 	}
-	return []component{{Type: componentRow, Components: views}, {Type: componentRow, Components: tools}}
+	rows := []component{{Type: componentRow, Components: views}, {Type: componentRow, Components: tools}}
+	if p.bot.setAutoStart != nil {
+		toggle := component{Type: componentButton, Style: buttonSuccess, Label: "자동 시작 켜기", CustomID: autoStartPrefix + "on"}
+		if p.bot.autoStart() {
+			toggle = component{Type: componentButton, Style: buttonSecondary, Label: "자동 시작 끄기", CustomID: autoStartPrefix + "off"}
+		}
+		rows = append(rows, component{Type: componentRow, Components: []component{toggle}})
+	}
+	return rows
 }
 
 // press answers the owner's button on the message messageID and returns its new body. A view
 // button shows its view; 새로고침 (view "") asks for a pull and shows the latest stored content
-// again. On the panel the view is kept for the next Update; an older panel message is only
-// redrawn (새로고침 there shows the first view).
+// again.
 func (p *Panel) press(view, messageID string) ([]byte, error) {
 	if view == "" && p.refresh != nil {
 		p.refresh()
 	}
+	return p.show(view, messageID)
+}
+
+// show redraws the message messageID in view ("" keeps the panel's). On the panel the view is
+// kept for the next Update; an older panel message is only redrawn ("" there shows the first view).
+func (p *Panel) show(view, messageID string) ([]byte, error) {
 	p.mu.Lock()
 	panel := messageID != "" && messageID == p.messageID
 	switch {

@@ -62,10 +62,8 @@ export interface BoardPage {
  */
 export const PAGE_CARDS = {
   hackathons: ['filters', 'status', 'contests'],
-  hackathonsProgress: ['status', 'entries'],
+  hackathonsProgress: ['status', 'entries', 'gatePass'],
   hackathonsAttention: ['status', 'items'],
-  hackathonsRunner: ['status', 'runs'],
-  hackathonsBriefs: ['summary', 'briefs'],
   mail: ['folders', 'messages', 'reader'],
   serverStatus: ['summary', 'cpu', 'memory', 'disks', 'history', 'services', 'processes', 'network', 'temperatures'],
   serverStatusVm: ['summary', 'cpu', 'memory', 'disk', 'container', 'history'],
@@ -105,19 +103,10 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
     columns: [{ span: 12, slots: ['filters', 'status', 'contests'] }],
   },
   hackathonsProgress: {
-    columns: [{ span: 12, slots: ['status', 'entries'] }],
+    columns: [{ span: 12, slots: ['status', 'entries', 'gatePass'] }],
   },
   hackathonsAttention: {
     columns: [{ span: 12, slots: ['status', 'items'] }],
-  },
-  hackathonsRunner: {
-    columns: [
-      { span: 5, slots: ['status'] },
-      { span: 7, slots: ['runs'] },
-    ],
-  },
-  hackathonsBriefs: {
-    columns: [{ span: 12, slots: ['summary', 'briefs'] }],
   },
   mail: {
     columns: [

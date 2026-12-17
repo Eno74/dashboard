@@ -1,6 +1,6 @@
 // How the contests page reads the contest harness snapshot (GET /api/contest-harness): which contests are in progress,
 // which need the owner, and their deadlines and scores as text.
-import type { HarnessAttention, HarnessEntry, HarnessScore, HarnessSnapshot } from './model.ts';
+import type { HarnessAttention, HarnessEntry, HarnessFinalFile, HarnessScore, HarnessSnapshot } from './model.ts';
 
 const DAY_MS = 86_400_000;
 const SEOUL_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -26,8 +26,8 @@ export function harnessStateName(state: string): string {
   return HARNESS_STATE_NAMES[state] ?? state;
 }
 
-/** States the progress tab lists, in the order of the harness pipeline. */
-export const PROGRESS_STATES: readonly string[] = ['gate_pass', 'routed', 'running', 'plan_review', 'awaiting_approval'];
+/** States the progress tab's main list shows, in the order of the harness pipeline; gate_pass has a section of its own. */
+export const PROGRESS_STATES: readonly string[] = ['routed', 'running', 'plan_review', 'awaiting_approval'];
 
 /** States that wait for the owner, most urgent first. */
 const OWNER_STATES: readonly string[] = ['awaiting_approval', 'plan_review', 'hold'];
@@ -42,9 +42,14 @@ function byDeadline(a: HarnessEntry, b: HarnessEntry): number {
   return (b.priority ?? -Infinity) - (a.priority ?? -Infinity) || a.title.localeCompare(b.title, 'ko');
 }
 
-/** The contests the progress tab lists: gate-passed, routed, running or waiting on review or approval, by deadline. */
+/** The contests the progress tab lists: routed, running or waiting on review or approval, by deadline. */
 export function progressEntries(snapshot: HarnessSnapshot): HarnessEntry[] {
   return snapshot.entries.filter((e) => PROGRESS_STATES.includes(e.state)).sort(byDeadline);
+}
+
+/** The gate-passed contests the progress tab's 게이트 통과 section lists, by deadline as auto-start takes them. */
+export function gatePassEntries(snapshot: HarnessSnapshot): HarnessEntry[] {
+  return snapshot.entries.filter((e) => e.state === 'gate_pass').sort(byDeadline);
 }
 
 /** The next step the harness gives for a contest: its first attention item's, by name. */
@@ -131,3 +136,19 @@ export function harnessAgeText(pulledAt: number, now: number): string {
 
 /** The export is pulled every 5 minutes; one older than this means pulls have been failing for a while. */
 export const HARNESS_STALE_MS = 30 * 60 * 1000;
+
+/** The largest final file the harness hands out (15 MiB); the server's limit too. */
+const MAX_FINAL_FILE = 15 * 1024 * 1024;
+
+/** Whether the owner can download a final file: it still matches the record and is at most 15 MiB. */
+export function finalFileFetchable(file: HarnessFinalFile): boolean {
+  return file.size !== null && file.size <= MAX_FINAL_FILE;
+}
+
+/** "3쪽 · 1.2MB" (pages and size as known), as the Discord thread writes them. */
+export function finalFileFacts(file: HarnessFinalFile): string {
+  const facts: string[] = [];
+  if (file.pages !== null) facts.push(`${file.pages}쪽`);
+  if (file.size !== null) facts.push(file.size < 1_000_000 ? `${Math.ceil(file.size / 1000)}KB` : `${(file.size / 1e6).toFixed(1)}MB`);
+  return facts.join(' · ');
+}

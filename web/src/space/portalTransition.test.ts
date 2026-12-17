@@ -133,7 +133,7 @@ it('keeps the dive origin while moving between the page sub-pages', async () => 
   const stage = diveStage();
   const { diveIntoWidget, surfaceToDashboard, useDashboardSurface } = await import('./portalTransition.ts');
   await diveIntoWidget(stage.a, '#/hackathons', new AbortController().signal);
-  for (const [from, to] of [['#/hackathons', '#/hackathons/runner'], ['#/hackathons/runner', '#/hackathons/briefs']] as const) {
+  for (const [from, to] of [['#/hackathons', '#/hackathons/progress'], ['#/hackathons/progress', '#/hackathons/attention']] as const) {
     location.hash = to;
     stage.navigation.dispatchEvent(Object.assign(new Event('hashchange'), { oldURL: `https://example.test/${from}` }));
   }

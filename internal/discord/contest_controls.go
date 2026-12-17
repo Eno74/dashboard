@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -9,8 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"regexp"
 	"strconv"
 	"strings"
@@ -49,6 +53,12 @@ func (b *Bot) EnableCommands(run func(context.Context, shared.Command) shared.Co
 	b.gateNonce = nonce()
 }
 
+// EnableAutoStart gives the panel a switch for contest auto-start: get reads whether it is on, set
+// turns it on or off. Only the owner can press it.
+func (b *Bot) EnableAutoStart(get func() bool, set func(context.Context, bool) error) {
+	b.autoStart, b.setAutoStart = get, set
+}
+
 func (b *Bot) ThreadAlert(ctx context.Context, id, content string, controls []shared.ContestControl, create bool) error {
 	if !contestKey.MatchString(id) {
 		return errors.New("invalid contest id")
@@ -70,6 +80,138 @@ func (b *Bot) ThreadAlert(ctx context.Context, id, content string, controls []sh
 		create = true
 	}
 	return nil
+}
+
+// ThreadPost posts content in contest id's thread as one plain message: no buttons, mentions or
+// link previews, and nothing else of the thread changes (its buttons stay valid). content must
+// already be escaped and at most 2000 characters. shared.ErrNoContestThread when the contest has
+// no thread, its thread is not confirmed yet, or it is gone (404) or archived (50083); the row of a
+// gone or archived thread is forgotten so the next alert opens a new one. A closing thread is an
+// error: the caller tries again after it closed.
+func (b *Bot) ThreadPost(ctx context.Context, id, content string) error {
+	body, _ := json.Marshal(map[string]any{"content": cut(content, maxContent), "allowed_mentions": noMentions, "flags": flagSuppressEmbeds})
+	return b.inThread(ctx, id, func(thread string) error {
+		return b.call(ctx, http.MethodPost, "/channels/"+thread+"/messages", body, nil)
+	})
+}
+
+// ThreadFile posts content in contest id's thread as ThreadPost does, with one PDF attached under
+// name (Discord shows that name; the bytes go as they are). data is streamed between the
+// multipart framing, not copied. shared.ErrContestFileTooLarge when Discord refuses its size (413
+// or 40005). The caller keeps data only for this call.
+func (b *Bot) ThreadFile(ctx context.Context, id, content, name string, data []byte) error {
+	payload, err := json.Marshal(map[string]any{"content": cut(content, maxContent), "allowed_mentions": noMentions,
+		"flags": flagSuppressEmbeds, "attachments": []map[string]any{{"id": 0, "filename": name}}})
+	if err != nil {
+		return err
+	}
+	var head bytes.Buffer
+	mw := multipart.NewWriter(&head)
+	part, err := mw.CreatePart(textproto.MIMEHeader{"Content-Disposition": {`form-data; name="payload_json"`}, "Content-Type": {"application/json"}})
+	if err != nil {
+		return err
+	}
+	if _, err := part.Write(payload); err != nil {
+		return err
+	}
+	if _, err := mw.CreatePart(textproto.MIMEHeader{"Content-Disposition": {`form-data; name="files[0]"; filename="final.pdf"`}, "Content-Type": {"application/pdf"}}); err != nil {
+		return err
+	}
+	tail := "\r\n--" + mw.Boundary() + "--\r\n" // what mw.Close writes after the file
+	err = b.inThread(ctx, id, func(thread string) error {
+		body := io.MultiReader(bytes.NewReader(head.Bytes()), bytes.NewReader(data), strings.NewReader(tail))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.baseURL+"/channels/"+thread+"/messages", body)
+		if err != nil {
+			return fmt.Errorf("discord POST request: %w", err)
+		}
+		req.ContentLength = int64(head.Len() + len(data) + len(tail))
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		return b.send(b.uploads, req, nil)
+	})
+	var status *statusError
+	if errors.As(err, &status) && (status.code == http.StatusRequestEntityTooLarge || status.discordCode == 40005) {
+		return shared.ErrContestFileTooLarge
+	}
+	return err
+}
+
+// inThread runs post with contest id's confirmed, open thread, with ThreadPost's errors.
+func (b *Bot) inThread(ctx context.Context, id string, post func(thread string) error) error {
+	if !contestKey.MatchString(id) {
+		return errors.New("invalid contest id")
+	}
+	var thread, n string
+	err := b.panel.db.QueryRowContext(ctx, "SELECT thread_id,nonce FROM contest_threads WHERE contest_id=?", id).Scan(&thread, &n)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return shared.ErrNoContestThread
+	case err != nil:
+		return err
+	case n == threadClosing:
+		return errors.New("contest thread is closing")
+	case n == "" || !snowflakeRE.MatchString(thread):
+		return shared.ErrNoContestThread
+	}
+	err = post(thread)
+	var status *statusError
+	if errors.As(err, &status) && (status.code == http.StatusNotFound || status.discordCode == 50083) {
+		if _, dbErr := b.panel.db.ExecContext(ctx, "DELETE FROM contest_threads WHERE contest_id=? AND thread_id=?", id, thread); dbErr != nil {
+			return dbErr
+		}
+		return shared.ErrNoContestThread
+	}
+	return err
+}
+
+// threadClosing is the nonce of a thread whose last line is posted but whose archive has not
+// gone through yet: its buttons and the owner's messages there are no longer taken.
+const threadClosing = "closing"
+
+// CloseThread ends contest id's thread: it posts text there and marks the thread closing, then
+// archives it, locked when lock is set, and forgets it so a later alert opens a new one. A
+// contest without a thread is left alone. When posting or archiving fails the thread stays
+// stored (closing after the post) and the caller tries again with the next pull. Without Manage
+// Threads (403) the thread is forgotten unarchived and the log says so once.
+func (b *Bot) CloseThread(ctx context.Context, id, text string, lock bool) error {
+	if !contestKey.MatchString(id) {
+		return errors.New("invalid contest id")
+	}
+	var thread, n string
+	err := b.panel.db.QueryRowContext(ctx, "SELECT thread_id,nonce FROM contest_threads WHERE contest_id=?", id).Scan(&thread, &n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	forget := func() error {
+		_, err := b.panel.db.ExecContext(ctx, "DELETE FROM contest_threads WHERE contest_id=? AND thread_id=?", id, thread)
+		return err
+	}
+	if !snowflakeRE.MatchString(thread) {
+		return forget()
+	}
+	if n != threadClosing {
+		body, _ := json.Marshal(map[string]any{"content": cut(text, maxContent), "allowed_mentions": noMentions})
+		err = b.call(ctx, http.MethodPost, "/channels/"+thread+"/messages", body, nil)
+		var status *statusError
+		if err != nil && !(errors.As(err, &status) && (status.code == http.StatusNotFound || status.discordCode == 50083)) {
+			return err // the thread is gone (404) or archived (50083): close it anyway
+		}
+		if _, err := b.panel.db.ExecContext(ctx, "UPDATE contest_threads SET nonce=?, controls='[]' WHERE contest_id=? AND thread_id=?", threadClosing, id, thread); err != nil {
+			return err
+		}
+	}
+	body, _ := json.Marshal(map[string]bool{"archived": true, "locked": lock})
+	switch err := b.call(ctx, http.MethodPatch, "/channels/"+thread, body, nil); {
+	case err == nil, isStatus(err, http.StatusNotFound):
+	case isStatus(err, http.StatusForbidden):
+		if b.closeDenied.CompareAndSwap(false, true) {
+			log.Printf("contest thread close: no Manage Threads permission; threads stay open")
+		}
+	default:
+		return err
+	}
+	return forget()
 }
 
 func (b *Bot) sendThreadAlert(ctx context.Context, id, content string, controls []shared.ContestControl, create bool) error {
@@ -111,6 +253,9 @@ func (b *Bot) sendThreadAlert(ctx context.Context, id, content string, controls 
 		}
 	}
 	n := nonce()
+	if priorNonce == "" && b.threadInput {
+		content = cut(content, 1900) + "\n" + threadIntro
+	}
 	saved, _ := json.Marshal(controls)
 	if _, err = b.panel.db.ExecContext(ctx, "INSERT INTO contest_threads(contest_id,thread_id,nonce,controls) VALUES(?,?,?,?) ON CONFLICT(contest_id) DO UPDATE SET nonce=excluded.nonce,controls=excluded.controls", id, thread, n, string(saved)); err != nil {
 		return err
@@ -123,7 +268,7 @@ func (b *Bot) sendThreadAlert(ctx context.Context, id, content string, controls 
 		row := &rows[len(rows)-1]
 		row.Components = append(row.Components, component{Type: componentButton, Style: buttonSecondary, Label: a.Label, CustomID: fmt.Sprintf("act:%s:%s:%d", contestAlias(id), n, i)})
 	}
-	body, _ := json.Marshal(map[string]any{"content": cut(content, 1900), "components": rows, "allowed_mentions": noMentions})
+	body, _ := json.Marshal(map[string]any{"content": cut(content, 1950), "components": rows, "allowed_mentions": noMentions})
 	return b.call(ctx, "POST", "/channels/"+thread+"/messages", body, nil)
 }
 
@@ -197,11 +342,10 @@ func (b *Bot) commandPress(w http.ResponseWriter, in *interaction) {
 		}
 		text += result.Message + " (" + result.Code + ")"
 		// Escape markup and suppress mentions, including in owner-supplied text.
-		escape := strings.NewReplacer("\\", "\\\\", "*", "\\*", "_", "\\_", "~", "\\~", "`", "\\`", "|", "\\|", ">", "\\>", "[", "\\[", "<", "\\<", "#", "\\#", "@", "@\u200b")
 		runes := []rune(text)
 		for len(runes) > 0 {
 			n := min(len(runes), 950)
-			body, _ := json.Marshal(map[string]any{"content": escape.Replace(string(runes[:n])), "allowed_mentions": noMentions, "flags": 4})
+			body, _ := json.Marshal(map[string]any{"content": escapeMarkup.Replace(string(runes[:n])), "allowed_mentions": noMentions, "flags": 4})
 			if err := b.call(ctx, "POST", "/channels/"+in.ChannelID+"/messages", body, nil); err != nil {
 				log.Printf("contest command reply: %v", err)
 				return
@@ -210,3 +354,6 @@ func (b *Bot) commandPress(w http.ResponseWriter, in *interaction) {
 		}
 	}()
 }
+
+// escapeMarkup keeps owner and VM text from rendering as Discord markup or mentions.
+var escapeMarkup = strings.NewReplacer("\\", "\\\\", "*", "\\*", "_", "\\_", "~", "\\~", "`", "\\`", "|", "\\|", ">", "\\>", "[", "\\[", "<", "\\<", "#", "\\#", "@", "@\u200b")

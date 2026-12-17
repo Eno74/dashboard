@@ -3,7 +3,9 @@ package discord
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -184,5 +186,150 @@ func TestGlobalStopControls(t *testing.T) {
 			t.Fatal(c)
 		}
 		<-posted
+	}
+}
+
+// A session reply goes into the contest's thread as plain text: no buttons, no mentions, no link
+// previews, and the thread's buttons stay valid. Without a usable thread it says so.
+func TestThreadPost(t *testing.T) {
+	var gone atomic.Bool
+	posted := make(chan map[string]any, 4)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/threads"):
+			fmt.Fprint(w, `{"id":"123"}`)
+		case r.URL.Path == "/channels/123/messages":
+			if gone.Load() {
+				w.WriteHeader(404)
+				fmt.Fprint(w, `{"code":10003}`)
+				return
+			}
+			var msg map[string]any
+			json.NewDecoder(r.Body).Decode(&msg)
+			posted <- msg
+			fmt.Fprint(w, `{}`)
+		default:
+			fmt.Fprint(w, `{"id":"123"}`)
+		}
+	}))
+	defer api.Close()
+	b, _ := newBot(t, &contestApp, api.URL)
+	db, err := store.Open(filepath.Join(t.TempDir(), "post.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	b.KeepPanel(db, "", func(string, *Embed) {}, nil)
+	ctx := context.Background()
+	if err := b.ThreadPost(ctx, "sample", "x"); !errors.Is(err, shared.ErrNoContestThread) {
+		t.Fatalf("no thread: %v", err)
+	}
+	if err := b.ThreadPost(ctx, "../x", "x"); err == nil || errors.Is(err, shared.ErrNoContestThread) {
+		t.Fatalf("bad id: %v", err)
+	}
+	if err := b.ThreadAlert(ctx, "sample", "검수", []shared.ContestControl{{Action: "answer", Label: "답하기"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	<-posted
+	var before string
+	db.QueryRow("SELECT nonce FROM contest_threads WHERE contest_id='sample'").Scan(&before)
+	if err := b.ThreadPost(ctx, "sample", "**세션 답변**\n\\@everyone"); err != nil {
+		t.Fatal(err)
+	}
+	msg := <-posted
+	mentions, _ := msg["allowed_mentions"].(map[string]any)
+	if msg["content"] != "**세션 답변**\n\\@everyone" || msg["flags"] != float64(4) || msg["components"] != nil ||
+		mentions == nil || len(mentions["parse"].([]any)) != 0 {
+		t.Fatalf("message = %v", msg)
+	}
+	var after string
+	db.QueryRow("SELECT nonce FROM contest_threads WHERE contest_id='sample'").Scan(&after)
+	if after != before {
+		t.Fatal("a reply changed the thread's buttons")
+	}
+	// A thread that is gone is forgotten, so the next alert opens a new one.
+	gone.Store(true)
+	if err := b.ThreadPost(ctx, "sample", "x"); !errors.Is(err, shared.ErrNoContestThread) {
+		t.Fatalf("gone thread: %v", err)
+	}
+	var n int
+	db.QueryRow("SELECT count(*) FROM contest_threads").Scan(&n)
+	if n != 0 {
+		t.Fatal("gone thread kept")
+	}
+	// A closing thread is neither posted in nor reopened.
+	db.Exec("INSERT INTO contest_threads(contest_id,thread_id,nonce,controls) VALUES('sample','123','closing','[]')")
+	if err := b.ThreadPost(ctx, "sample", "x"); err == nil || errors.Is(err, shared.ErrNoContestThread) {
+		t.Fatalf("closing thread: %v", err)
+	}
+}
+
+// A final PDF goes into the contest's thread as one attachment under its own name, with plain text
+// and no mentions; Discord refusing its size is told apart, and so is a contest without a thread.
+func TestThreadFile(t *testing.T) {
+	var tooLarge atomic.Bool
+	type upload struct {
+		payload map[string]any
+		name    string
+		data    []byte
+		length  int64
+	}
+	got := make(chan upload, 2)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/channels/123/messages" || !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+			fmt.Fprint(w, `{"id":"123"}`)
+			return
+		}
+		if tooLarge.Load() {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			fmt.Fprint(w, `{"code":40005}`)
+			return
+		}
+		var u upload
+		u.length = r.ContentLength
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Error(err)
+		}
+		json.Unmarshal([]byte(r.FormValue("payload_json")), &u.payload)
+		file, header, err := r.FormFile("files[0]")
+		if err != nil {
+			t.Error(err)
+		} else {
+			u.name = header.Filename
+			u.data, _ = io.ReadAll(file)
+		}
+		got <- u
+		fmt.Fprint(w, `{}`)
+	}))
+	defer api.Close()
+	b, _ := newBot(t, &contestApp, api.URL)
+	db, err := store.Open(filepath.Join(t.TempDir(), "file.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	b.KeepPanel(db, "", func(string, *Embed) {}, nil)
+	ctx := context.Background()
+	pdf := []byte("%PDF-1.7\n" + strings.Repeat("x", 5000))
+	if err := b.ThreadFile(ctx, "sample", "x", "a.pdf", pdf); !errors.Is(err, shared.ErrNoContestThread) {
+		t.Fatalf("no thread: %v", err)
+	}
+	db.Exec("INSERT INTO contest_threads(contest_id,thread_id,nonce,controls) VALUES('sample','123','n','[]')")
+	if err := b.ThreadFile(ctx, "sample", "📎 신청서\\.pdf · 3쪽", "신청서 \"최종\".pdf", pdf); err != nil {
+		t.Fatal(err)
+	}
+	u := <-got
+	attachments, _ := u.payload["attachments"].([]any)
+	mentions, _ := u.payload["allowed_mentions"].(map[string]any)
+	if u.payload["content"] != "📎 신청서\\.pdf · 3쪽" || u.payload["flags"] != float64(4) || len(attachments) != 1 ||
+		attachments[0].(map[string]any)["filename"] != "신청서 \"최종\".pdf" || mentions == nil || len(mentions["parse"].([]any)) != 0 {
+		t.Fatalf("payload = %v", u.payload)
+	}
+	if string(u.data) != string(pdf) || u.name != "final.pdf" || u.length <= int64(len(pdf)) {
+		t.Fatalf("file %q (%d bytes of %d)", u.name, len(u.data), u.length)
+	}
+	tooLarge.Store(true)
+	if err := b.ThreadFile(ctx, "sample", "x", "a.pdf", pdf); !errors.Is(err, shared.ErrContestFileTooLarge) {
+		t.Fatalf("too large: %v", err)
 	}
 }

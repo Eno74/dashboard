@@ -4,7 +4,7 @@
 -- IDs sent to clients (todos, memo_sections) use AUTOINCREMENT so a deleted ID is
 -- never reused while the other PC may still hold it in its cache.
 -- Columns added later (user_id, then subject_code and section of timetable_entries,
--- then created_at of sessions) are appended last in that order so that migrated
+-- then created_at of sessions, then home and icon of links) are appended last in that order so that migrated
 -- databases (ALTER TABLE ADD COLUMN) and fresh ones have the same column order.
 -- user_id NULL marks rows created before accounts; they remain unowned.
 
@@ -44,12 +44,18 @@ CREATE INDEX IF NOT EXISTS todos_user ON todos (user_id);
 
 -- The whole list of an account is replaced on save; position is the display order.
 -- id is internal and not sent to clients.
+-- home: 1 shows the link as a start-screen shortcut (default, also for links saved before the
+-- column); 0 keeps it in the dashboard links widget only.
+-- icon: bytes of a custom raster icon (PNG, JPEG, GIF, WebP, ICO or BMP, at most 64 KiB);
+-- NULL uses the site's own favicon. It is deleted with its row.
 CREATE TABLE IF NOT EXISTS links (
   id       INTEGER PRIMARY KEY,
   user_id  INTEGER REFERENCES users (id) ON DELETE CASCADE,
   position INTEGER NOT NULL,
   title    TEXT    NOT NULL,
   url      TEXT    NOT NULL,
+  home     INTEGER NOT NULL DEFAULT 1 CHECK (home IN (0, 1)),
+  icon     BLOB,
   UNIQUE (user_id, position)
 ) STRICT;
 
@@ -120,50 +126,6 @@ CREATE TABLE IF NOT EXISTS contest_seen (
   end_at         TEXT    NOT NULL,
   prev_end_at    TEXT,
   end_changed_at INTEGER
-) STRICT;
-
--- Briefs of contests (not per account): a signed-in account requests one on the contests page,
--- the contest runner (docs/contest-runner-api.md) stores it. title, url and end_at are the
--- contest as shown when requested. The brief columns are '' / '[]' / NULL until stored_at is set;
--- a request is pending while stored_at IS NULL OR stored_at < requested_at.
--- requirements and source_urls: JSON arrays of strings.
-CREATE TABLE IF NOT EXISTS contest_briefs (
-  contest_id   TEXT    PRIMARY KEY,
-  requested_by INTEGER REFERENCES users (id) ON DELETE SET NULL,
-  requested_at INTEGER NOT NULL,
-  title        TEXT    NOT NULL,
-  url          TEXT    NOT NULL,
-  end_at       TEXT,
-  summary_md   TEXT    NOT NULL DEFAULT '',
-  eligibility  TEXT    NOT NULL DEFAULT '',
-  deadline     TEXT    NOT NULL DEFAULT '',
-  requirements TEXT    NOT NULL DEFAULT '[]',
-  judging      TEXT    NOT NULL DEFAULT '',
-  draft_md     TEXT    NOT NULL DEFAULT '',
-  source_urls  TEXT    NOT NULL DEFAULT '[]',
-  backend      TEXT    NOT NULL DEFAULT '',
-  model        TEXT    NOT NULL DEFAULT '',
-  generated_at INTEGER,
-  stored_at    INTEGER
-) STRICT;
-
--- The contest runner's latest status report (one row, id 1): report is the validated JSON body of
--- PUT /api/runner/status, received_at the server's time of receipt (staleness is judged on it).
-CREATE TABLE IF NOT EXISTS runner_status (
-  id          INTEGER PRIMARY KEY CHECK (id = 1),
-  received_at INTEGER NOT NULL,
-  report      TEXT    NOT NULL
-) STRICT;
-
--- Runs the contest runner reported as lastRun, keyed by their end time; the latest 20 are kept.
-CREATE TABLE IF NOT EXISTS runner_runs (
-  at          INTEGER PRIMARY KEY,
-  received_at INTEGER NOT NULL,
-  contest_id  TEXT,
-  result      TEXT    NOT NULL CHECK (result IN ('ok', 'failed', 'skipped')),
-  backend     TEXT    NOT NULL,
-  model       TEXT    NOT NULL,
-  error       TEXT    NOT NULL
 ) STRICT;
 
 -- The contest harness export (internal/hackathons/harness.go), pulled over ssh every 5 minutes; one
@@ -276,3 +238,48 @@ CREATE TABLE IF NOT EXISTS contest_threads (
     nonce TEXT NOT NULL,
     controls TEXT NOT NULL
 );
+
+-- Gate-passed contests the owner chose to run (진행) on the progress tab
+-- (internal/hackathons/harness_launch.go); a contest without a row is on hold (보류). Rows leave
+-- when a stored snapshot no longer lists the contest as gate_pass.
+CREATE TABLE IF NOT EXISTS contest_approvals (
+  contest_id  TEXT    PRIMARY KEY,
+  approved_at INTEGER NOT NULL
+) STRICT;
+
+-- The last session reply of each contest the dashboard posted to the contest's Discord thread
+-- (internal/hackathons/harness_replies.go). run_id: the export's last_reply.run_id; sent: how many
+-- of its messages went out (all of them once done; a reply too old to post when first seen is
+-- recorded as done); updated_at: Unix ms of the last change. Rows leave with their contest.
+CREATE TABLE IF NOT EXISTS harness_replies (
+  contest_id TEXT    PRIMARY KEY,
+  run_id     TEXT    NOT NULL,
+  sent       INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+
+-- The final PDFs of contests waiting for the submit approval that the dashboard posted to the
+-- contest's Discord thread (internal/hackathons/harness_finals.go). sha256: the export's
+-- final_files[].sha256 of a file that went out (attached, or a note with the dashboard's link
+-- when Discord cannot take it); announced: 1 once the message listing the contest's files with
+-- its buttons went out after it; posted_at: Unix ms. Only hashes: the PDF bytes are never stored.
+-- Rows leave with their contest.
+CREATE TABLE IF NOT EXISTS harness_finals (
+  contest_id TEXT    NOT NULL,
+  sha256     TEXT    NOT NULL,
+  announced  INTEGER NOT NULL,
+  posted_at  INTEGER NOT NULL,
+  PRIMARY KEY (contest_id, sha256)
+) STRICT;
+
+-- The contest auto-start switch (internal/hackathons/harness_launch.go); one row, id 1, after the
+-- owner first sets it. stopped_code/stopped_at: the command result that turned it off (NULL when
+-- the owner set it). launched_id/launched_at: its latest accepted launch, which it waits on.
+CREATE TABLE IF NOT EXISTS contest_autostart (
+  id           INTEGER PRIMARY KEY CHECK (id = 1),
+  enabled      INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  stopped_code TEXT,
+  stopped_at   INTEGER,
+  launched_id  TEXT,
+  launched_at  INTEGER
+) STRICT;

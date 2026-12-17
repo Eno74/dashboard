@@ -15,19 +15,25 @@ describe('validateLinks', () => {
   it('trims titles and URLs and keeps the order', () => {
     expect(
       validateLinks([
-        { title: ' a ', url: ' https://a.example/ ' },
-        { title: 'b', url: 'https://b.example/' },
+        { title: ' a ', url: ' https://a.example/ ', home: true, icon: 'data:image/png;base64,AAAA' },
+        { title: 'b', url: 'https://b.example/', home: false, icon: '' },
       ]),
     ).toEqual({
       links: [
-        { title: 'a', url: 'https://a.example/' },
-        { title: 'b', url: 'https://b.example/' },
+        { title: 'a', url: 'https://a.example/', home: true, icon: 'data:image/png;base64,AAAA' },
+        { title: 'b', url: 'https://b.example/', home: false, icon: '' },
       ],
     });
   });
 
+  it('leaves out an icon a link cached before custom icons does not have', () => {
+    // An absent icon tells the server to keep the one it has; '' would remove it.
+    const checked = validateLinks([{ title: 'a', url: 'https://a.example/', home: true }]);
+    expect('links' in checked && JSON.stringify(checked.links)).toBe('[{"title":"a","url":"https://a.example/","home":true}]');
+  });
+
   it('reports the first invalid entry', () => {
-    expect(validateLinks([{ title: ' ', url: 'https://a.example/' }])).toHaveProperty('error');
-    expect(validateLinks([{ title: 'a', url: 'ftp://a.example/' }])).toHaveProperty('error');
+    expect(validateLinks([{ title: ' ', url: 'https://a.example/', home: true }])).toHaveProperty('error');
+    expect(validateLinks([{ title: 'a', url: 'ftp://a.example/', home: true }])).toHaveProperty('error');
   });
 });

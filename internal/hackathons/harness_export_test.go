@@ -136,6 +136,24 @@ func TestHarnessExportRefusesMalformed(t *testing.T) {
 			}
 			d["version"], d["error"] = 1, "registry_locked"
 		}, "remote:registry_locked"},
+		{"reply with a short run_id", func(d map[string]any) { setReply(d, map[string]any{"run_id": "abc"}) }, "invalid:entries[2].last_reply"},
+		{"reply with an upper-case run_id", func(d map[string]any) {
+			setReply(d, map[string]any{"run_id": strings.Repeat("A", 64)})
+		}, "invalid:entries[2].last_reply"},
+		{"reply too long", func(d map[string]any) {
+			setReply(d, map[string]any{"text": strings.Repeat("가", maxHarnessReply+1)})
+		}, "invalid:entries[2].last_reply"},
+		{"empty reply", func(d map[string]any) { setReply(d, map[string]any{"text": " \n"}) }, "invalid:entries[2].last_reply"},
+		{"reply with a control character", func(d map[string]any) { setReply(d, map[string]any{"text": "a\x1b[31mb"}) }, "invalid:entries[2].last_reply"},
+		{"reply with a bidi override", func(d map[string]any) { setReply(d, map[string]any{"text": "a\u202Eb"}) }, "invalid:entries[2].last_reply"},
+		{"reply time not RFC 3339", func(d map[string]any) { setReply(d, map[string]any{"at": "2026-12-11 15:12"}) }, "invalid:entries[2].last_reply"},
+		{"reply answering no UUID", func(d map[string]any) {
+			setReply(d, map[string]any{"answered_request_id": "x; rm -rf"})
+		}, "invalid:entries[2].last_reply"},
+		{"reply with an extra field", func(d map[string]any) { setReply(d, map[string]any{"html": "<b>"}) }, "invalid:entries[2].last_reply"},
+		{"reply without text", func(d map[string]any) { setReply(d, map[string]any{"text": nil}) }, "invalid:entries[2].last_reply"},
+		{"null reply", func(d map[string]any) { d["entries"].([]any)[2].(map[string]any)["last_reply"] = nil }, "invalid:entries[2].last_reply"},
+		{"reply on a gate-passed contest", func(d map[string]any) { firstEntry(d)["last_reply"] = goodReply() }, "invalid:entries[0].last_reply"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := harnessFixture(t)
@@ -158,5 +176,46 @@ func TestHarnessExportRefusesMalformed(t *testing.T) {
 		if _, fail := parseHarnessExport([]byte(raw)); fail == nil {
 			t.Errorf("%s accepted", name)
 		}
+	}
+}
+
+func goodReply() map[string]any {
+	return map[string]any{"run_id": strings.Repeat("0f", 32), "at": "2026-12-11T15:12:14+09:00",
+		"text": "답 @everyone\n[링크](https://x.example)\t**굵게**", "answered_request_id": "b1edc9f2-bf05-4461-8550-acadd12e89fc"}
+}
+
+// setReply gives the fixture's awaiting_approval entry a last reply with change applied (nil deletes).
+func setReply(d map[string]any, change map[string]any) {
+	reply := goodReply()
+	for k, v := range change {
+		if v == nil {
+			delete(reply, k)
+		} else {
+			reply[k] = v
+		}
+	}
+	d["entries"].([]any)[2].(map[string]any)["last_reply"] = reply
+}
+
+// A last reply is kept as the text it is, markup and all, for the page and Discord to show as text.
+func TestHarnessExportLastReply(t *testing.T) {
+	doc := harnessFixture(t)
+	setReply(doc, map[string]any{})
+	reply := goodReply()
+	delete(reply, "answered_request_id")
+	doc["entries"].([]any)[1].(map[string]any)["last_reply"] = reply // hold
+	snap, fail := parseHarnessExport(encode(t, doc))
+	if fail != nil {
+		t.Fatalf("refused: %s", fail.code)
+	}
+	want := HarnessReply{RunID: strings.Repeat("0f", 32), At: "2026-12-11T15:12:14+09:00",
+		Text: "답 @everyone\n[링크](https://x.example)\t**굵게**", AnsweredRequestID: "b1edc9f2-bf05-4461-8550-acadd12e89fc"}
+	if snap.Entries[0].LastReply != nil || *snap.Entries[2].LastReply != want || snap.Entries[1].LastReply.AnsweredRequestID != "" {
+		t.Fatalf("replies = %+v %+v %+v", snap.Entries[0].LastReply, snap.Entries[1].LastReply, snap.Entries[2].LastReply)
+	}
+	exact := strings.Repeat("가", maxHarnessReply)
+	setReply(doc, map[string]any{"text": exact})
+	if snap, fail = parseHarnessExport(encode(t, doc)); fail != nil || snap.Entries[2].LastReply.Text != exact {
+		t.Fatalf("3500 characters refused: %v", fail)
 	}
 }

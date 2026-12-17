@@ -27,8 +27,11 @@ export function LinkList() {
   }, []);
 
   const all = pending ?? cached.data ?? [];
-  // Indices stay those of the full list, which is what is saved.
-  const links = all.map((link, index) => ({ link, index })).filter(({ link }) => isWebUrl(link.url));
+  // Only links marked for the start screen; indices stay those of the full list,
+  // which is what is saved. A list cached before the flag existed has no home: show it.
+  const links = all
+    .map((link, index) => ({ link, index }))
+    .filter(({ link }) => link.home !== false && isWebUrl(link.url));
   const saving = state.kind === 'saving';
 
   async function reorder(from: number, to: number) {
@@ -112,7 +115,7 @@ export function LinkList() {
                     event.preventDefault();
                   }}
                 >
-                  <LinkIcon key={link.url} url={link.url} title={link.title} />
+                  <LinkIcon key={`${link.url} ${link.icon ?? ''}`} url={link.url} title={link.title} icon={link.icon} />
                   <span className="link-title">{link.title}</span>
                 </a>
               </li>

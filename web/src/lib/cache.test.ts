@@ -19,7 +19,7 @@ import {
 import type { Dorm, Link } from './model.ts';
 import type { HackathonFilter } from '../hackathons/model.ts';
 
-const link: Link = { title: 'eclass', url: 'https://eclass.seoultech.ac.kr/' };
+const link: Link = { title: 'eclass', url: 'https://eclass.seoultech.ac.kr/', home: true, icon: '' };
 
 describe('refreshCache', () => {
   beforeEach(() => {
@@ -198,7 +198,7 @@ describe('refreshCache', () => {
   });
 
   it('runs overlapping refreshes of one item in call order', async () => {
-    const older: Link = { title: 'old', url: 'https://old.example/' };
+    const older: Link = { title: 'old', url: 'https://old.example/', home: true, icon: '' };
     const olderResponse = Promise.withResolvers<Link[]>();
 
     const first = refreshCache(caches.links, () => olderResponse.promise);

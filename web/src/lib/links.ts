@@ -18,7 +18,7 @@ export function validateLinks(links: Link[]): { links: Link[] } | { error: strin
     const url = link.url.trim();
     if (title === '') return { error: `${index + 1}번째 링크의 이름이 비어 있습니다.` };
     if (!isWebUrl(url)) return { error: `${index + 1}번째 링크의 주소는 http(s)://로 시작하는 올바른 URL이어야 합니다.` };
-    cleaned.push({ title, url });
+    cleaned.push(link.icon === undefined ? { title, url, home: link.home } : { title, url, home: link.home, icon: link.icon });
   }
   return { links: cleaned };
 }

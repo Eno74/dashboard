@@ -1,5 +1,15 @@
 package shared
 
+import "errors"
+
+// ErrNoContestThread is what posting in a contest's Discord thread returns when the contest has no
+// open thread: the poster opens one (as an alert does) and posts again.
+var ErrNoContestThread = errors.New("no contest thread")
+
+// ErrContestFileTooLarge is what attaching a file in a contest's thread returns when Discord
+// refuses its size: the poster links the dashboard instead.
+var ErrContestFileTooLarge = errors.New("contest file too large for Discord")
+
 type Command struct {
 	Version   int    `json:"version"`
 	RequestID string `json:"request_id"`

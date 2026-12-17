@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 // One HTML page, six views. The hash picks the view, so the server needs no
 // route table and the browser's back button returns to the previous view. A view
-// may have sub-pages under its hash ('#/hackathons/runner'); those stay on the view.
+// may have sub-pages under its hash ('#/hackathons/progress'); those stay on the view.
 // Any other hash shows the start screen.
 export type Route = 'start' | 'dashboard' | 'stocks' | 'hackathons' | 'mail' | 'server';
 
@@ -15,7 +15,7 @@ export const MAIL_HASH = '#/mail';
 /** Details of the server's own machine, opened from the server status widget. */
 export const SERVER_STATUS_HASH = '#/server';
 
-/** Hash of the view a hash belongs to: '#/hackathons/runner' → '#/hackathons'. */
+/** Hash of the view a hash belongs to: '#/hackathons/progress' → '#/hackathons'. */
 export function pageHash(hash: string): string {
   const sub = hash.indexOf('/', 2);
   return sub === -1 ? hash : hash.slice(0, sub);
@@ -120,9 +120,9 @@ export function stocksServiceHref(origin: string, hash: string): string {
   return `${origin}/#/${tab}`;
 }
 
-export type HackathonsTab = 'apply' | 'progress' | 'attention' | 'runner' | 'briefs';
+export type HackathonsTab = 'apply' | 'progress' | 'attention';
 
-const HACKATHONS_TABS: readonly HackathonsTab[] = ['progress', 'attention', 'runner', 'briefs'];
+const HACKATHONS_TABS: readonly HackathonsTab[] = ['progress', 'attention'];
 
 /** '#/hackathons' is the contest list (apply); '#/hackathons/<tab>' the other tabs. */
 export function hackathonsTabOf(hash: string): HackathonsTab {

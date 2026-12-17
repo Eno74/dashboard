@@ -1,4 +1,12 @@
-import { type FormEvent, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
+import {
+  type ClipboardEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { putLinks } from '../lib/api.ts';
 import { caches } from '../lib/cache.ts';
 import { isWebUrl, moveItem, validateLinks } from '../lib/links.ts';
@@ -8,7 +16,11 @@ import { useCached } from '../lib/useCached.ts';
 import { usePointerDrag } from '../lib/usePointerDrag.ts';
 import { CacheStatus } from './CacheStatus.tsx';
 import { LinkIcon } from './LinkIcon.tsx';
+import { LinkIconField } from './LinkIconField.tsx';
+import { firstImage, iconFromFile } from './linkIconImage.ts';
 import { errorMessage, SaveMessage, type SaveState, Toast } from './SaveStatus.tsx';
+
+const EMPTY_LINK: Link = { title: '', url: '', home: true, icon: '' };
 
 /** Which form is open: an existing row by index, or the new-link form. */
 type Editing = { kind: 'row'; index: number } | { kind: 'new' } | null;
@@ -23,7 +35,9 @@ export function LinksWidget() {
   const [pending, setPending] = useState<Link[] | null>(null);
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
   const [editing, setEditing] = useState<Editing>(null);
-  const [form, setForm] = useState<Link>({ title: '', url: '' });
+  const [form, setForm] = useState<Link>(EMPTY_LINK);
+  const [iconProblem, setIconProblem] = useState<string | null>(null);
+  const [iconBusy, setIconBusy] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
@@ -40,6 +54,7 @@ export function LinksWidget() {
     return drag.data.over < drag.data.from ? 'links-widget-row drop-above' : 'links-widget-row drop-below';
   }
   const saving = state.kind === 'saving';
+  const formBusy = saving || iconBusy;
 
   /** Saves the whole list. Returns false when it was rejected, so a form can stay open. */
   async function commit(next: Link[]): Promise<boolean> {
@@ -65,7 +80,37 @@ export function LinksWidget() {
 
   function open(next: Editing) {
     setEditing(next);
-    setForm(next?.kind === 'row' ? (links[next.index] ?? { title: '', url: '' }) : { title: '', url: '' });
+    setIconProblem(null);
+    // A link cached before the flag existed has no home; it is on the start screen.
+    // Its icon stays undefined, so saving keeps whatever icon the server has for it.
+    const link = next?.kind === 'row' ? links[next.index] : undefined;
+    setForm(link ? { ...link, home: link.home !== false } : EMPTY_LINK);
+  }
+
+  /** Turns a pasted, dropped or chosen image into the form's icon. */
+  async function takeImage(file: File | undefined) {
+    if (file === undefined) {
+      setIconProblem('이미지 파일이 아닙니다.');
+      return;
+    }
+    setIconBusy(true);
+    try {
+      const icon = await iconFromFile(file);
+      setForm((current) => ({ ...current, icon }));
+      setIconProblem(null);
+    } catch (err) {
+      setIconProblem(errorMessage(err));
+    } finally {
+      setIconBusy(false);
+    }
+  }
+
+  /** Ctrl+V anywhere in the form: an image becomes the icon, text pastes as usual. */
+  function onPaste(event: ClipboardEvent<HTMLFormElement>) {
+    const file = firstImage(event.clipboardData.files);
+    if (file === undefined || formBusy) return;
+    event.preventDefault();
+    void takeImage(file);
   }
 
   async function submit(event: FormEvent) {
@@ -131,6 +176,27 @@ export function LinksWidget() {
         disabled={saving}
         onChange={(event) => setForm({ ...form, url: event.target.value })}
       />
+      <label className="links-widget-home">
+        <input
+          type="checkbox"
+          checked={form.home}
+          disabled={saving}
+          onChange={(event) => setForm({ ...form, home: event.target.checked })}
+        />
+        메인화면 바로가기
+      </label>
+      <LinkIconField
+        url={form.url.trim()}
+        title={form.title}
+        icon={form.icon}
+        disabled={formBusy}
+        problem={iconProblem}
+        onImage={(file) => void takeImage(file)}
+        onReset={() => {
+          setForm({ ...form, icon: '' });
+          setIconProblem(null);
+        }}
+      />
     </>
   );
 
@@ -142,10 +208,10 @@ export function LinksWidget() {
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: the list is replaced as a whole and has no id
               <li key={`${index}:${link.url}`} className="links-widget-row editing">
-                <form className="links-widget-form" onSubmit={submit}>
+                <form className="links-widget-form" onSubmit={submit} onPaste={onPaste}>
                   {formFields}
                   <div className="actions">
-                    <button type="submit" className="pill pill-primary" disabled={saving}>
+                    <button type="submit" className="pill pill-primary" disabled={formBusy}>
                       저장
                     </button>
                     <button type="button" className="pill pill-quiet" disabled={saving} onClick={() => void remove(index)}>
@@ -164,7 +230,7 @@ export function LinksWidget() {
             <li key={`${index}:${link.url}`} className={rowClass(index)}>
               {isWebUrl(link.url) ? (
                 <a href={link.url} target="_blank" rel="noopener noreferrer">
-                  <LinkIcon key={link.url} url={link.url} title={link.title} />
+                  <LinkIcon key={`${link.url} ${link.icon ?? ''}`} url={link.url} title={link.title} icon={link.icon} />
                   <span className="link-title">{link.title}</span>
                 </a>
               ) : (
@@ -191,10 +257,10 @@ export function LinksWidget() {
         })}
       </ul>
       {editing?.kind === 'new' ? (
-        <form className="links-widget-form" onSubmit={submit}>
+        <form className="links-widget-form" onSubmit={submit} onPaste={onPaste}>
           {formFields}
           <div className="actions">
-            <button type="submit" className="pill pill-primary" disabled={saving}>
+            <button type="submit" className="pill pill-primary" disabled={formBusy}>
               추가
             </button>
             <button type="button" className="pill pill-quiet" disabled={saving} onClick={() => setEditing(null)}>

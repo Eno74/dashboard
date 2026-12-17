@@ -93,98 +93,6 @@ export interface ContestMark {
   end: string | null;
 }
 
-/**
- * GET /api/contest-briefs: where a contest's brief stands, shared by every account. 'requested' waits for the contest
- * runner (also after a brief, when asked again); the brief fields describe the latest stored brief, null before one.
- */
-export interface ContestBriefState {
-  /** `Hackathon.id` (or the id of one of its `others`) the brief was asked for. */
-  id: string;
-  status: 'requested' | 'done';
-  /** The contest as shown when it was last requested; `url` is https, `end` as in `Hackathon.end`. */
-  title: string;
-  url: string;
-  end: string | null;
-  /** Unix ms of the latest request. */
-  requestedAt: number;
-  /** Unix ms the latest brief was stored, null before one. */
-  storedAt: number | null;
-  /** Backend (`claude-code`, `deepseek`) and model of the latest brief. */
-  backend: string | null;
-  model: string | null;
-  /** Unix ms the runner made the latest brief. */
-  generatedAt: number | null;
-  /** The runner's latest failed run on this contest since the request, while still requested; the runner's own text. */
-  failure: ContestBriefFailure | null;
-}
-
-export interface ContestBriefFailure {
-  /** Unix ms the run ended. */
-  at: number;
-  backend: string;
-  model: string;
-  error: string;
-}
-
-/**
- * GET /api/contest-briefs/brief: a stored brief (docs/contest-runner-api.md). Model output from pages strangers wrote:
- * shown as text through BriefText, never as HTML.
- */
-export interface ContestBrief {
-  id: string;
-  /** Markdown. */
-  summaryMd: string;
-  eligibility: string;
-  /** The deadline as the runner read it, free text. */
-  deadline: string;
-  requirements: string[];
-  judging: string;
-  /** Markdown. */
-  draftMd: string;
-  /** Pages read; linked only when http(s). */
-  sourceUrls: string[];
-  backend: string;
-  model: string;
-  generatedAt: number;
-  storedAt: number;
-}
-
-/** One finished run of the contest runner. All text is the runner's own. */
-export interface RunnerRun {
-  /** Unix ms the run ended; identifies it. */
-  at: number;
-  contestId: string | null;
-  /** Title of `contestId` when it was requested on this page. */
-  contestTitle: string | null;
-  result: 'ok' | 'failed' | 'skipped';
-  backend: string;
-  model: string;
-  error: string;
-}
-
-export type RunnerFallbackReason = 'limit-reached' | 'not-signed-in' | 'error' | 'other';
-
-/** GET /api/contest-runner: the runner's latest report (docs/contest-runner-api.md), null before its first. */
-export interface RunnerStatus {
-  backend: string;
-  model: string;
-  state: 'idle' | 'running' | 'error';
-  contestId: string | null;
-  /** Title of `contestId` when it was requested on this page. */
-  contestTitle: string | null;
-  fallbackActive: boolean;
-  fallbackReason: RunnerFallbackReason | null;
-  cliSignedIn: boolean | null;
-  cliSignInExpiresAt: number | null;
-  lastError: string;
-  /** Unix ms the server received the report. */
-  receivedAt: number;
-  /** Received more than 30 minutes ago: `state` no longer says what the runner does. */
-  stale: boolean;
-  /** Latest runs, newest first, at most 10; the report's `lastRun` is the first. */
-  runs: RunnerRun[];
-}
-
 /** The latest judge score of a harness contest; any part the judge did not write is null. */
 export interface HarnessScore {
   stage: string | null;
@@ -226,6 +134,54 @@ export interface HarnessEntry {
   updatedAt: string | null;
   /** Unix ms the dashboard first saw the contest in `state`. */
   since: number | null;
+  /** gate_pass only: the deadline is closer than the contest's level needs (마감 빠듯); auto-start skips it. */
+  tight?: boolean;
+  /** gate_pass only, sent to the owner: the owner chose to run it (진행); otherwise it is on hold (보류). */
+  approved?: boolean;
+  /** Sent to the owner only, for routed, running, plan_review, awaiting_approval and hold: the session's latest reply. */
+  lastReply?: HarnessReply;
+  /** awaiting_approval only: the harness recorded the owner's submit approval for the current request. */
+  submitApproved?: boolean;
+  /** Sent to the owner only, awaiting_approval only: the final, signed PDFs the owner approves and then sends himself. */
+  finalFiles?: HarnessFinalFile[];
+}
+
+/**
+ * One final PDF of a contest waiting for the submit approval. `name` is an agent's text (shown as text only); the file is
+ * fetched from the harness on each download (`GET /api/contest-harness/finals/{id}/{sha256}`) when `size` is at most 15 MiB.
+ */
+export interface HarnessFinalFile {
+  name: string;
+  /** 64 lowercase hex digits; names the file. */
+  sha256: string;
+  /** Bytes, null when the file no longer matches the record. */
+  size: number | null;
+  pages: number | null;
+}
+
+/**
+ * The final message of a contest session's latest finished run, as its agent wrote it (at most 3500 characters, may span
+ * lines). Untrusted like every export text: shown as plain text only.
+ */
+export interface HarnessReply {
+  /** Changes when a new run finishes. */
+  runId: string;
+  /** RFC 3339, when the session wrote it. */
+  at: string;
+  text: string;
+  /** request_id of the owner's latest reply the harness recorded. */
+  answeredRequestId?: string;
+}
+
+/** The contest auto-start switch, sent to the owner only. */
+export interface HarnessAutoStart {
+  enabled: boolean;
+  /** The command result code that turned it off, with when; null when the owner set it. */
+  stoppedCode: string | null;
+  stoppedAt: number | null;
+  /** The latest launch it sent that the harness accepted. */
+  launchedId: string | null;
+  launchedAt: number | null;
 }
 
 /** Something on a contest that needs the owner: a code and the next step. */
@@ -248,6 +204,7 @@ export interface HarnessSnapshot {
 export interface HarnessStatus {
   newWorkFrozen?: boolean | null;
   canCommand?: boolean;
+  autoStart?: HarnessAutoStart;
   /** The server has the DASHBOARD_CONTEST_EXPORT_* settings. */
   enabled: boolean;
   /** Unix ms of the pull that gave `snapshot`. */
