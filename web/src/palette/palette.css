@@ -1,0 +1,156 @@
+/* Search palette and shortcut help: modal <dialog>s over every view, in the search box's glass. */
+
+.palette-modal {
+  /* No padding: a press on the dialog itself is a press on the backdrop around the panel. */
+  padding: 0;
+  margin: 12vh auto auto;
+  width: min(36rem, calc(100vw - 1.5rem));
+  max-height: 76vh;
+  border: 0;
+  background: transparent;
+  color: #f4f6fb;
+  overflow: visible;
+}
+.palette-modal::backdrop {
+  background: #02040a8c;
+  animation: palette-fade .14s ease-out;
+}
+.palette-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: 76vh;
+  box-sizing: border-box;
+  padding: .55rem;
+  border-radius: 1.6rem;
+  background: linear-gradient(#f7f9ff1c, #f7f9ff0e), #070b16d9;
+  border: 1px solid #e4ecff30;
+  backdrop-filter: blur(22px) saturate(1.15);
+  box-shadow: 0 24px 60px #00000066, inset 0 1px 0 #ffffff14;
+  transform-origin: top center;
+  animation: palette-in .16s ease-out;
+}
+@keyframes palette-in {
+  from { opacity: 0; transform: translateY(-.4rem) scale(.985); }
+}
+@keyframes palette-fade {
+  from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .palette-panel, .palette-modal::backdrop { animation: none; }
+}
+
+.palette-input {
+  flex: none;
+  border: 1px solid #e4ecff30;
+  border-radius: 1.2rem;
+  background: #f7f9ff10;
+  padding: .8rem 1.1rem;
+  color: #fff;
+  font: inherit;
+  outline: none;
+}
+.palette-input:focus { border-color: #e4ecff85; background: #f7f9ff1a; }
+.palette-input::placeholder { color: #d1d8e0bb; }
+
+.palette-list {
+  margin: .45rem 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff30 transparent;
+}
+.palette-option {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .5rem .8rem;
+  border-radius: 1rem;
+  cursor: pointer;
+}
+.palette-option[aria-selected='true'] { background: #ffffff1f; }
+.palette-kind {
+  flex: none;
+  min-width: 3.2rem;
+  padding: .1rem .45rem;
+  border-radius: .6rem;
+  background: #ffffff12;
+  color: #c8d4ee;
+  font-size: .75rem;
+  text-align: center;
+}
+.palette-kind[data-kind='link'] { color: #9cc7ff; }
+.palette-kind[data-kind='course'] { color: #9fe0b8; }
+.palette-kind[data-kind='todo'] { color: #ffd38a; }
+.palette-kind[data-kind='memo'] { color: #e3b4ff; }
+.palette-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.palette-title, .palette-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-title { font-weight: 600; }
+.palette-detail { color: #a7b4cc; font-size: .8rem; }
+
+.palette-empty { margin: .9rem .8rem; color: #a7b4cc; }
+.palette-hint {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem 1rem;
+  margin: .5rem .6rem .15rem;
+  color: #a7b4cc;
+  font-size: .75rem;
+}
+.palette-modal kbd {
+  display: inline-block;
+  min-width: 1.1em;
+  margin-right: .25rem;
+  padding: .05rem .35rem;
+  border: 1px solid #e4ecff40;
+  border-bottom-width: 2px;
+  border-radius: .35rem;
+  font: inherit;
+  font-size: .75rem;
+  text-align: center;
+  color: #e2e8f2;
+}
+/* Phones have no keyboard to read the key hints for. */
+@media (hover: none) and (pointer: coarse) {
+  .palette .palette-hint { display: none; }
+}
+
+.palette-help { width: min(24rem, calc(100vw - 1.5rem)); }
+.palette-help .palette-panel { padding: .9rem 1.1rem; }
+.palette-help-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.palette-help-head h2 { margin: 0; font-size: 1rem; }
+.palette-help-close {
+  border: 0;
+  border-radius: 1rem;
+  background: transparent;
+  padding: .2rem .6rem;
+  color: #e2e8f2;
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+.palette-help-close:hover, .palette-help-close:focus-visible { background: #ffffff15; }
+.palette-help-table {
+  margin-top: .6rem;
+  border-collapse: collapse;
+  width: 100%;
+}
+.palette-help-table th, .palette-help-table td {
+  padding: .35rem 0;
+  text-align: left;
+  vertical-align: middle;
+}
+.palette-help-table th { font-weight: 400; white-space: nowrap; padding-right: 1rem; }

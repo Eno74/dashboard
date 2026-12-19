@@ -1,6 +1,7 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { createTodo, deleteTodo, updateTodo } from '../lib/api.ts';
 import { caches } from '../lib/cache.ts';
+import { finishJump, revealElement, useJump } from '../lib/jump.ts';
 import type { Todo } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
@@ -30,6 +31,17 @@ export function TodoWidget() {
   const open = todos.filter((todo) => !todo.done);
   // Open items first, then done ones; the server order is kept within each group.
   const shown = [...open, ...todos.filter((todo) => todo.done)];
+
+  // A search-palette jump scrolls the item into view and flashes it.
+  const listRef = useRef<HTMLUListElement>(null);
+  const jump = useJump('todo');
+  const jumpFound = jump !== null && todos.some((todo) => todo.id === jump.id);
+  useEffect(() => {
+    if (jump === null || !jumpFound) return;
+    finishJump(jump);
+    const row = listRef.current?.querySelector(`[data-todo-id="${jump.id}"]`);
+    if (row) revealElement(row);
+  }, [jump, jumpFound]);
 
   /**
    * Shows optimistic at once, then runs write, which resolves the list the
@@ -113,9 +125,9 @@ export function TodoWidget() {
         ) : (
           <>
             <p className="todos-widget-count">남은 일 {open.length}개</p>
-            <ul className="todos-widget-list" aria-label="할 일">
+            <ul ref={listRef} className="todos-widget-list" aria-label="할 일">
               {shown.map((todo) => (
-                <li key={todo.id} className={todo.done ? 'todos-widget-row done' : 'todos-widget-row'}>
+                <li key={todo.id} className={todo.done ? 'todos-widget-row done' : 'todos-widget-row'} data-todo-id={todo.id}>
                   <label className="todos-widget-item">
                     <input
                       type="checkbox"
