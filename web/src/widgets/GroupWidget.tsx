@@ -1,4 +1,5 @@
-import { type KeyboardEvent, useId, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { type JumpKind, usePendingJump } from '../lib/jump.ts';
 import type { WidgetInstance } from '../lib/model.ts';
 import { addTab, GROUP_TYPE, type GroupConfig, groupConfigOf, moveTab, removeTab, selectTab, setTabConfig } from './group.ts';
 // The registry lists this widget too; the cycle is safe because both sides only use the other at render time.
@@ -13,6 +14,9 @@ const TAB_KEYS: Readonly<Record<string, (index: number, count: number) => number
   End: (_index, count) => count - 1,
 };
 
+/** The widget that shows each kind of search-palette jump. */
+const JUMP_WIDGETS: Readonly<Record<JumpKind, string>> = { todo: 'todos', memo: 'memo' };
+
 /**
  * The group widget: several widgets as tabs in one grid cell (most useful on a phone, where every
  * widget is a full-width row). Each tab is a full widget instance with its own config; the shown
@@ -25,6 +29,19 @@ export function GroupWidget({ instance, onConfigChange, headerActionsTarget }: W
   const id = useId();
   const save = (next: GroupConfig) => onConfigChange({ ...instance.config, tabs: next.tabs, active: next.active });
   const titleOf = (tab: WidgetInstance) => findWidget(tab.type)?.title ?? tab.type;
+
+  // A palette jump to an item of a hidden tab shows that tab, unless the widget also stands on its own.
+  const jump = usePendingJump();
+  const jumpType = jump === null ? null : JUMP_WIDGETS[jump.kind];
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new jump switches the tab
+  useEffect(() => {
+    if (jumpType === null || editing) return;
+    const shown = group.tabs.find((tab) => tab.id === group.active) ?? group.tabs[0];
+    const target = group.tabs.find((tab) => tab.type === jumpType);
+    if (target === undefined || shown?.type === jumpType) return;
+    if (document.querySelector(`.widget-frame[data-type="${jumpType}"]`) !== null) return;
+    save(selectTab(group, target.id));
+  }, [jump]);
 
   if (editing || group.tabs.length === 0) {
     return (

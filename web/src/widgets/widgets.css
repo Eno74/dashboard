@@ -1895,3 +1895,9 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
   white-space: nowrap;
 }
 .group-widget-add { max-width: 100%; }
+
+/* An item the search palette jumped to flashes once (lib/jump.ts revealElement); a colour fade, no motion. */
+.is-jumped { animation: jumped-flash 1.4s ease-out; }
+@keyframes jumped-flash {
+  0%, 30% { background-color: #9cc7ff40; box-shadow: 0 0 0 2px #9cc7ff80; }
+}

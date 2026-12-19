@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Dashboard } from './dashboard/Dashboard.tsx';
 import { HackathonsPage } from './hackathons/HackathonsPage.tsx';
+import { CommandPalette } from './palette/CommandPalette.tsx';
 import { type Route, useRoute } from './lib/route.ts';
 import { useSpaceSky } from './space/useSpaceSky.ts';
 import { MailPage } from './mail/MailPage.tsx';
@@ -54,6 +55,7 @@ export default function App() {
         <canvas ref={stars} className="app-space-stars" />
       </div>
       {view(route)}
+      <CommandPalette />
     </>
   );
 }

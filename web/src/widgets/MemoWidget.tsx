@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 import { createMemoSection, deleteMemoSection, updateMemoSection } from '../lib/api.ts';
 import { caches } from '../lib/cache.ts';
+import { finishJump, revealElement, useJump } from '../lib/jump.ts';
 import { moveItem } from '../lib/links.ts';
 import { requestRefresh } from '../lib/refresh.ts';
 import type { MemoSection } from '../lib/model.ts';
@@ -53,6 +54,21 @@ export function MemoWidget() {
   const sections = pending ?? cached.data ?? [];
   const busy = state.kind === 'saving';
   const view = keepExisting(storedView, sections.map((section) => section.id));
+
+  // A search-palette jump opens the section for reading (unless another one is being edited) and shows it.
+  const jump = useJump('memo');
+  const jumpFound = jump !== null && sections.some((section) => section.id === jump.id);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once the jumped-to section is listed
+  useEffect(() => {
+    if (jump === null || !jumpFound) return;
+    finishJump(jump);
+    if (view.kind !== 'edit') setView({ kind: 'read', id: jump.id });
+    // After the read view rendered; not cancelled, since finishing the jump re-runs this effect.
+    requestAnimationFrame(() => {
+      const row = listRef.current?.querySelector(`[data-memo-id="${jump.id}"]`);
+      if (row) revealElement(row);
+    });
+  }, [jump, jumpFound]);
 
   // Rows keep their DOM order while dragging (moving the captured handle would
   // drop pointer capture); the drop position is shown as a line instead.
@@ -126,7 +142,7 @@ export function MemoWidget() {
         {sections.map((section, index) => {
           if (view.kind === 'edit' && view.id === section.id) {
             return (
-              <li key={section.id} className="links-widget-row editing">
+              <li key={section.id} className="links-widget-row editing" data-memo-id={section.id}>
                 <SectionEditor section={section} onClose={() => setView({ kind: 'read', id: section.id })} />
               </li>
             );
@@ -135,7 +151,7 @@ export function MemoWidget() {
           const preview = memoPreview(section.body);
           const bodyId = `memo-body-${section.id}`;
           return (
-            <li key={section.id} className={reading ? `${rowClass(index)} open` : rowClass(index)}>
+            <li key={section.id} className={reading ? `${rowClass(index)} open` : rowClass(index)} data-memo-id={section.id}>
               <button
                 type="button"
                 className="memo-section-open"
