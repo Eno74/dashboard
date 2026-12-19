@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"image"
@@ -12,22 +11,25 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"dashboard/internal/auth"
 	"dashboard/internal/calendar"
 	"dashboard/internal/hackathons"
 	"dashboard/internal/mail"
-	"dashboard/internal/oauth"
 	"dashboard/internal/serverstatus"
-	"dashboard/internal/shared"
 	"dashboard/internal/stockslink"
 	"dashboard/internal/store"
 	"dashboard/internal/testutil"
 )
 
+// testLogins are the tailnet logins the test server lets in.
+const testLogins = "a@example.com,b@example.com,owner@example.com"
+
+// newTestServer returns a server on the database at path and its routes as the tailnet login
+// a@example.com.
 func newTestServer(t *testing.T, path string) (*server, http.Handler) {
 	t.Helper()
+	t.Setenv("DASHBOARD_TAILNET_LOGINS", testLogins)
 	db, err := store.Open(path)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
@@ -39,9 +41,11 @@ func newTestServer(t *testing.T, path string) (*server, http.Handler) {
 		t.Fatal(err)
 	}
 	s.calendar = calendar.New(db, google, tokens)
-	s.auth = auth.New(db, google, tokens, s.calendar.Forget)
-	s.mail = mail.New(db, google, tokens, s.auth.SessionUser)
-	return s, withSession(s.routes(), signInForTest(t, s, "sub-a", "a@example.com"))
+	if s.auth, err = auth.New(db); err != nil {
+		t.Fatal(err)
+	}
+	s.mail = mail.New(db, google, tokens)
+	return s, asLogin(s.routes(), "a@example.com")
 }
 
 // Stocks live in the separate service: the old stocks routes are gone, the page learns the service's
@@ -55,36 +59,21 @@ func TestStocksLiveInTheService(t *testing.T) {
 	t.Setenv("DASHBOARD_STOCKS_URL", upstream.URL)
 	t.Setenv("DASHBOARD_STOCKS_SUMMARY_TOKEN", "test-summary-token-0123456789abcdef")
 	s, other := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
-	owner := withSession(s.routes(), signInForTest(t, s, "sub-o", "owner@example.com"))
+	owner := asLogin(s.routes(), "owner@example.com")
 	testutil.Expect(t, testutil.Do(owner, http.MethodGet, "/api/stocks/watchlist", ""), http.StatusNotFound)
 	if got := testutil.Body(t, other, http.MethodGet, "/api/stocks-link", "", http.StatusOK); got != `{"url":"`+upstream.URL+`"}` {
 		t.Fatalf("link = %s", got)
 	}
-	testutil.Expect(t, testutil.Do(s.routes(), http.MethodGet, "/api/stocks-summary", ""), http.StatusUnauthorized)
+	testutil.Expect(t, testutil.Do(s.routes(), http.MethodGet, "/api/stocks-summary", ""), http.StatusForbidden)
 	testutil.Expect(t, testutil.Do(other, http.MethodGet, "/api/stocks-summary", ""), http.StatusForbidden)
 	testutil.Expect(t, testutil.Do(owner, http.MethodGet, "/api/stocks-summary", ""), http.StatusOK)
 }
 
-// signInForTest stores the account and a 30-day session as a Google sign-in does, and returns the session token.
-func signInForTest(t *testing.T, s *server, sub, email string) string {
-	t.Helper()
-	var uid int64
-	if err := s.db.QueryRow(`INSERT INTO users (google_sub, email, created_at) VALUES (?, ?, 0) ON CONFLICT (google_sub) DO UPDATE SET email = excluded.email RETURNING id`, sub, email).Scan(&uid); err != nil {
-		t.Fatal(err)
-	}
-	token := oauth.RandomToken()
-	hash := sha256.Sum256([]byte(token))
-	now := shared.NowMillis()
-	if _, err := s.db.Exec(`INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`, hash[:], uid, now+(30*24*time.Hour).Milliseconds(), now); err != nil {
-		t.Fatal(err)
-	}
-	return token
-}
-
-func withSession(h http.Handler, token string) http.Handler {
+// asLogin sends every request to h as tailscale serve does for a device of the tailnet user login.
+func asLogin(h http.Handler, login string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := r.Cookie(auth.SessionCookie); err != nil {
-			r.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: token})
+		if r.Header.Get("Tailscale-User-Login") == "" {
+			r.Header.Set("Tailscale-User-Login", login)
 		}
 		h.ServeHTTP(w, r)
 	})

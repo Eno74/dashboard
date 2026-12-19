@@ -104,9 +104,9 @@ func TestMailImageProxy(t *testing.T) {
 	}
 }
 
-func TestMailImageRouteRequiresSession(t *testing.T) {
+func TestMailImageRouteNeedsAnAccount(t *testing.T) {
 	s, _ := newTestServer(t, t.TempDir()+"/d.db")
 	rec := httptest.NewRecorder()
 	s.routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/mail/image?url=https%3A%2F%2Fexample.com%2Fa.png", nil))
-	testutil.Expect(t, rec, http.StatusUnauthorized)
+	testutil.Expect(t, rec, http.StatusForbidden)
 }

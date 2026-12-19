@@ -267,8 +267,8 @@ func TestHarnessViewOff(t *testing.T) {
 	if v.Enabled || v.Snapshot != nil || v.Error != nil || v.PulledAt != nil {
 		t.Fatalf("off = %+v", v)
 	}
-	if rec := testutil.Do(newRoutesWithoutUser(t), http.MethodGet, "/api/contest-harness", ""); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("no session = %d", rec.Code)
+	if rec := testutil.Do(newRoutesWithoutUser(t), http.MethodGet, "/api/contest-harness", ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("no account = %d", rec.Code)
 	}
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LoginPanel } from '../dashboard/LoginPanel.tsx';
+import { AccessPanel } from '../dashboard/AccessPanel.tsx';
 import { DivePage } from '../layout/DivePage.tsx';
 import { caches } from '../lib/cache.ts';
 import { requestRefresh } from '../lib/refresh.ts';
@@ -13,7 +13,7 @@ import { Card, CardState } from '../widgets/Card.tsx';
  * The #/stocks view: moves the address (a bookmark, a typed address, the back button) to the same
  * page of the stocks service, replacing this history entry so back does not return here. Shows
  * nothing while it leaves or still asks the server where the service lives; a failed check shows
- * the sign-in or the error instead.
+ * the access check or the error instead.
  */
 export function StocksRedirect() {
   const link = useCached(caches.stocksLink);
@@ -43,7 +43,7 @@ export function StocksRedirect() {
   return (
     <DivePage className="stocks-redirect-page" bar={<h1>주식</h1>}>
       {account === null ? (
-        <LoginPanel session={session} />
+        <AccessPanel session={session} />
       ) : (
         <Card title="주식 서비스">
           {link.error === null

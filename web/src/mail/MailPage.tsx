@@ -1,7 +1,7 @@
 import {
   type FormEvent, type KeyboardEvent, type SyntheticEvent, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
-import { LoginPanel } from '../dashboard/LoginPanel.tsx';
+import { AccessPanel } from '../dashboard/AccessPanel.tsx';
 import { DivePage } from '../layout/DivePage.tsx';
 import { PageLayout } from '../layout/PageLayout.tsx';
 import {
@@ -63,7 +63,7 @@ export function MailPage() {
   const { session, account } = useActiveAccount();
   return (
     <DivePage className="mail-page" bar={<h1>메일</h1>}>
-      {account === null ? <LoginPanel session={session} /> : <MailAccounts key={account.id} accountId={account.id} />}
+      {account === null ? <AccessPanel session={session} /> : <MailAccounts key={account.id} accountId={account.id} />}
     </DivePage>
   );
 }

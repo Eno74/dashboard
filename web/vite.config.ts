@@ -5,7 +5,8 @@ import { thirdPartyNotices } from './notices.mjs';
 
 export default defineConfig(({ mode }) => {
   // The server serves web/dist from its own origin, so the page calls /api/... without any CORS or server address.
-  // Development and preview forward to the deployed HTTPS API.
+  // Development and preview forward to the deployed HTTPS API, which answers tailnet devices only:
+  // run them on a device of an allowed tailnet login.
   const env = loadEnv(mode, '.', 'DASHBOARD_');
   const apiTarget = env.DASHBOARD_API_PROXY ?? 'https://ser8.tail2ba958.ts.net';
   const targetOrigin = new URL(apiTarget).origin;
@@ -13,7 +14,6 @@ export default defineConfig(({ mode }) => {
     '/api': {
       target: apiTarget,
       changeOrigin: true,
-      ...(env.DASHBOARD_DEV_SESSION ? { headers: { cookie: `__Host-dashboard_session=${env.DASHBOARD_DEV_SESSION}` } } : {}),
       bypass(request) {
         // Translate only same-origin local requests; preserve hostile origins
         // so the upstream CSRF check continues to reject cross-site writes.

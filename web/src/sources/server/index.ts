@@ -132,7 +132,7 @@ function fetchMailBox(account: MailAccount): Promise<MailBox> {
 
 /**
  * Each mail account of the active account (or only `options.mailAccountId`) into its own cache.
- * Resolves true when every one succeeded; no signed-in account is a failed refresh.
+ * Resolves true when every one succeeded; no account is a failed refresh.
  */
 export async function refreshMail(options: RefreshOptions = {}): Promise<boolean> {
   const account = activeAccount();

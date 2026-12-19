@@ -85,7 +85,7 @@ func (f *threadAPI) mux() *http.ServeMux {
 // commands it was asked to run on commands. result answers each command.
 func threadBot(t *testing.T, baseURL string, result func(shared.Command) shared.CommandResult) (*Bot, chan shared.Command) {
 	t.Helper()
-	b, _ := newBot(t, &contestApp, baseURL)
+	b := newBot(t, &contestApp, baseURL)
 	db, err := store.Open(filepath.Join(t.TempDir(), "d.db"))
 	if err != nil {
 		t.Fatal(err)

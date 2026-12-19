@@ -27,7 +27,7 @@ func setMicrosoftEnv(t *testing.T, authURL, graphURL string) {
 	t.Setenv("MICROSOFT_GRAPH_BASE_URL", graphURL)
 }
 
-// microsoftTestServer returns a configured server and a handler signed in as sub-a.
+// microsoftTestServer returns a configured server and a handler of account sub-a.
 func microsoftTestServer(t *testing.T, authURL, graphURL string) (*Server, http.Handler, int64) {
 	t.Helper()
 	setMicrosoftEnv(t, authURL, graphURL)
@@ -140,7 +140,7 @@ func TestMicrosoftMailNotConfigured(t *testing.T) {
 			t.Fatalf("%s: body %q", path, rec.Body.String())
 		}
 	}
-	testutil.Expect(t, testutil.Do(s.routes(), "GET", "/api/mail/microsoft", ""), 401)
+	testutil.Expect(t, testutil.Do(s.routes(), "GET", "/api/mail/microsoft", ""), 403)
 }
 
 func TestMicrosoftConnectPKCEAndCookie(t *testing.T) {
@@ -230,8 +230,6 @@ func TestMicrosoftCallbackFailures(t *testing.T) {
 	cookie, q := beginMicrosoftConnect(t, h)
 	assertMailResult(t, microsoftCallback(h, cookie, url.Values{"code": {"auth-code"}, "state": {"wrong-" + q.Get("state")}}), "failed")
 	assertMailResult(t, microsoftCallback(h, nil, url.Values{"code": {"auth-code"}, "state": {q.Get("state")}}), "failed")
-	// No session: redirect, not 401.
-	assertMailResult(t, microsoftCallback(s.routes(), cookie, url.Values{"code": {"auth-code"}, "state": {q.Get("state")}}), "failed")
 	assertMailResult(t, microsoftCallback(h, cookie, url.Values{"error": {"access_denied"}, "state": {q.Get("state")}}), "denied")
 	if exchanges.Load() != 0 {
 		t.Fatal("token exchanged for a rejected callback")

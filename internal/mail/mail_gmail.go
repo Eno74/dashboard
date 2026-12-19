@@ -29,7 +29,7 @@ import (
 // plus the inline images its HTML references) is read only when it is opened. Grants made earlier
 // with gmail.metadata keep working for the inbox; Gmail sends no snippet for them, and their bodies
 // answer 403 mailBodyNeedsReconnect until the Gmail is connected again.
-// Any Google account may be connected, independent of the login account and DASHBOARD_ALLOWED_EMAILS.
+// Any Google account may be connected, independent of the one the calendar is connected with.
 
 const (
 	gmailReadonlyScope   = "https://www.googleapis.com/auth/gmail.readonly"
@@ -79,7 +79,7 @@ type gmailKey struct {
 	sub string
 }
 
-// gmailRedirectURL is the login redirect URL's origin with the Gmail callback path.
+// gmailRedirectURL is the calendar redirect URL's origin with the Gmail callback path.
 func (s *Server) gmailRedirectURL() (string, bool) {
 	u, err := url.Parse(s.google.RedirectURL())
 	if err != nil || u.Scheme == "" || u.Host == "" {
@@ -128,8 +128,7 @@ func (s *Server) connectGmailMail(w http.ResponseWriter, r *http.Request, _ int6
 	http.Redirect(w, r, u, http.StatusSeeOther)
 }
 
-func (s *Server) gmailMailCallback(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
+func (s *Server) gmailMailCallback(w http.ResponseWriter, r *http.Request, uid int64) {
 	oauth.SetCookie(w, gmailOAuthCookieName, "", -1)
 	redirect := func(result string) {
 		http.Redirect(w, r, "/?mail="+result+"&provider=gmail#/mail", http.StatusSeeOther)
@@ -149,11 +148,6 @@ func (s *Server) gmailMailCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	verifier, ok := oauth.CallbackVerifier(r, gmailOAuthCookieName)
-	if !ok {
-		redirect("failed")
-		return
-	}
-	uid, ok := s.sessionUser(r)
 	if !ok {
 		redirect("failed")
 		return

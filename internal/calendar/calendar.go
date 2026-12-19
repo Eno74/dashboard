@@ -1,5 +1,5 @@
-// Package calendar reads and writes the primary Google Calendar of the signed-in account with the
-// grant sign-in stored (google_tokens).
+// Package calendar reads and writes the primary Google Calendar an account connected, with the
+// grant its consent stored (google_tokens).
 package calendar
 
 import (
@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -32,11 +33,19 @@ const (
 	calendarFields          = "items(id,status,summary,location,start,end)"
 	maxCalendarUpstreamBody = 4 << 20
 	untitledEvent           = "(제목 없음)"
+
+	calendarScope = "https://www.googleapis.com/auth/calendar.events"
+	// Grants given before calendar writes existed; they still read the calendar.
+	calendarReadonlyScope = "https://www.googleapis.com/auth/calendar.events.readonly"
+	oauthCookieName       = "__Host-dashboard_calendar_oauth"
+	// afterConsent is where the callback returns: the calendar widget shows the events, or its
+	// connect prompt again when the consent did not store a grant.
+	afterConsent = "/#/dashboard"
 )
 
 var googleClient = &http.Client{Timeout: 15 * time.Second}
 
-// Server serves /api/calendar/events.
+// Server serves /api/calendar/*.
 type Server struct {
 	db     *sql.DB
 	google *oauth.Google
@@ -50,14 +59,67 @@ func New(db *sql.DB, google *oauth.Google, tokens oauth.Sealer) *Server {
 }
 
 func (s *Server) Register(mux *http.ServeMux, authed func(func(http.ResponseWriter, *http.Request, int64)) http.HandlerFunc) {
+	mux.HandleFunc("GET /api/calendar/connect", authed(s.connect))
+	mux.HandleFunc("GET "+oauth.CalendarCallbackPath, authed(s.callback))
 	mux.HandleFunc("GET /api/calendar/events", authed(s.listCalendarEvents))
 	mux.HandleFunc("POST /api/calendar/events", authed(s.createCalendarEvent))
 	mux.HandleFunc("PATCH /api/calendar/events/{id}", authed(s.updateCalendarEvent))
 	mux.HandleFunc("DELETE /api/calendar/events/{id}", authed(s.deleteCalendarEvent))
 }
 
-// Forget drops the cached access token of uid, after sign-in replaced or removed its grant.
-func (s *Server) Forget(uid int64) { s.access.Drop(uid) }
+// connect sends the browser to Google's consent page for the calendar scope.
+func (s *Server) connect(w http.ResponseWriter, r *http.Request, _ int64) {
+	p := oauth.NewPKCE()
+	u, err := s.google.AuthURL(s.google.RedirectURL(), calendarScope, p)
+	if err != nil {
+		http.Error(w, "calendar connect unavailable", http.StatusInternalServerError)
+		return
+	}
+	p.SetCookie(w, oauthCookieName)
+	http.Redirect(w, r, u, http.StatusSeeOther)
+}
+
+// callback stores the refresh token of a consent that granted the calendar as the account's
+// grant, replacing an earlier one. Whatever happened, the browser returns to the dashboard; the
+// log names the step that failed.
+func (s *Server) callback(w http.ResponseWriter, r *http.Request, uid int64) {
+	oauth.SetCookie(w, oauthCookieName, "", -1)
+	defer http.Redirect(w, r, afterConsent, http.StatusSeeOther)
+	q := r.URL.Query()
+	if q.Get("error") != "" {
+		return
+	}
+	verifier, ok := oauth.CallbackVerifier(r, oauthCookieName)
+	if !ok {
+		return
+	}
+	resp, err := s.google.PostToken(r.Context(), url.Values{"grant_type": {"authorization_code"}, "code": {q.Get("code")}, "redirect_uri": {s.google.RedirectURL()}, "code_verifier": {verifier}})
+	if err != nil {
+		log.Print("calendar connect: token exchange unavailable")
+		return
+	}
+	var tok oauth.TokenResponse
+	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, maxCalendarUpstreamBody)).Decode(&tok)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || decodeErr != nil || tok.AccessToken == "" {
+		log.Printf("calendar connect: token exchange status %d", resp.StatusCode)
+		return
+	}
+	granted := false
+	for _, scope := range strings.Fields(tok.Scope) {
+		granted = granted || scope == calendarScope || scope == calendarReadonlyScope
+	}
+	if !granted || tok.RefreshToken == "" {
+		log.Print("calendar connect: token exchange lacks scope or refresh token")
+		return
+	}
+	if _, err := s.db.ExecContext(r.Context(), `INSERT INTO google_tokens (user_id, refresh_token, updated_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET refresh_token = excluded.refresh_token, updated_at = excluded.updated_at`,
+		uid, s.tokens.SealGoogle(uid, tok.RefreshToken), shared.NowMillis()); err != nil {
+		log.Print("calendar connect: database failure")
+		return
+	}
+	s.access.Put(uid, tok.AccessToken, tok.ExpiresIn)
+}
 
 // CalendarEvent is the event shape served to the web client.
 // Timed events use RFC 3339; all-day events use YYYY-MM-DD with an exclusive end.

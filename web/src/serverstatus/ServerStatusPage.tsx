@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useEffect } from 'react';
-import { LoginPanel } from '../dashboard/LoginPanel.tsx';
+import { AccessPanel } from '../dashboard/AccessPanel.tsx';
 import { DivePage } from '../layout/DivePage.tsx';
 import { PageLayout } from '../layout/PageLayout.tsx';
 import { type PageTab, PageTabPanel, PageTabs } from '../layout/PageTabs.tsx';
@@ -35,9 +35,9 @@ export function ServerStatusPage() {
   const tab = serverTabOf(useShownHash());
   const ser8 = useCached(caches.serverStatus).data;
   const vm = useVm(account !== null);
-  const signedIn = account !== null;
+  const hasAccount = account !== null;
   // ser8's status keeps refreshing on the oracle tab too, for its tab's dot.
-  useEffect(() => (signedIn ? trackRefreshTarget('serverStatus', {}) : undefined), [signedIn]);
+  useEffect(() => (hasAccount ? trackRefreshTarget('serverStatus', {}) : undefined), [hasAccount]);
   const tabs: PageTab<ServerTab>[] = [
     { id: 'ser8', label: 'ser8', hash: serverHash('ser8'), status: tabStatus('ser8', ser8?.level) },
     { id: 'oracle', label: 'oracle', hash: serverHash('oracle'), status: tabStatus('oracle', vm.data?.enabled ? vm.data.level : undefined) },
@@ -45,7 +45,7 @@ export function ServerStatusPage() {
   return (
     <DivePage className="server-status" bar={account === null ? <h1>서버 상태</h1>
       : <PageTabs name="server" label="서버 상태 화면" tabs={tabs} current={tab} />}>
-      {account === null ? <LoginPanel session={session} /> : (
+      {account === null ? <AccessPanel session={session} /> : (
         <PageTabPanel name="server" current={tab}>
           {tab === 'ser8' ? <ServerStatusBoard /> : <VmBoard vm={vm} />}
         </PageTabPanel>

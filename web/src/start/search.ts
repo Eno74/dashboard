@@ -9,7 +9,7 @@ export function searchUrl(query: string): string {
 
 /**
  * GET /api/search/suggest?q=: Google autocomplete for the search box. Unlike `request`, a
- * signed-out or offline start screen just gets no suggestions: 401 never triggers sign-in.
+ * failure is not reported to the server-reach tracker: an offline start screen just gets no suggestions.
  */
 export async function getSearchSuggestions(query: string, signal: AbortSignal): Promise<string[]> {
   const response = await fetch(`/api/search/suggest?q=${encodeURIComponent(query)}`, {

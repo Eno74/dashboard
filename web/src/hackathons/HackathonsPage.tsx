@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useState } from 'react';
-import { LoginPanel } from '../dashboard/LoginPanel.tsx';
+import { AccessPanel } from '../dashboard/AccessPanel.tsx';
 import { DivePage } from '../layout/DivePage.tsx';
 import { PageLayout } from '../layout/PageLayout.tsx';
 import { type PageTab, PageTabPanel, PageTabs } from '../layout/PageTabs.tsx';
-import { CALENDAR_NOT_CONNECTED, createCalendarEvent, LOGIN_PATH } from '../lib/api.ts';
+import { CALENDAR_CONNECT_PATH, CALENDAR_NOT_CONNECTED, createCalendarEvent } from '../lib/api.ts';
 import { type ContestMarkSnapshot, putContestMark } from './api.ts';
 import { HarnessAttentionLayout, HarnessProgressLayout } from './HarnessTab.tsx';
 import { attentionItems } from './harness.ts';
@@ -63,7 +63,7 @@ export function HackathonsPage() {
   return (
     <DivePage className="hackathons" bar={account === null ? <h1>공모전</h1>
       : <PageTabs name="hackathons" label="공모전 화면" tabs={tabs} current={tab} />}>
-      {account === null ? <LoginPanel session={session} /> : (
+      {account === null ? <AccessPanel session={session} /> : (
         <PageTabPanel name="hackathons" current={tab}>
           {tab === 'apply' && <HackathonsBoard />}
           {tab === 'progress' && <HarnessProgressLayout />}
@@ -394,7 +394,7 @@ function HackathonsBoard() {
                     </div>
                     {calendarError !== null && (
                       <p className="cache-error" role="status">{calendarError}
-                        {calendarError === CALENDAR_NOT_CONNECTED && <> <a href={LOGIN_PATH}>Google 캘린더 연결</a></>}
+                        {calendarError === CALENDAR_NOT_CONNECTED && <> <a href={CALENDAR_CONNECT_PATH}>Google 캘린더 연결</a></>}
                       </p>
                     )}
                   </article>

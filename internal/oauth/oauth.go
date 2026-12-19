@@ -1,6 +1,6 @@
-// Package oauth is what sign-in (internal/auth), the calendar (internal/calendar) and mail
-// (internal/mail) share: the Google OAuth client, the key that seals refresh tokens at rest, the
-// PKCE state cookie and the in-memory access token cache.
+// Package oauth is what the calendar (internal/calendar) and mail (internal/mail) share: the
+// Google OAuth client, the key that seals refresh tokens at rest, the PKCE state cookie and the
+// in-memory access token cache.
 //
 // The Google client secret and the token key never leave this package. Callers get behaviour:
 // a consent URL, a token request with the client credentials added, sealing and opening of one
@@ -34,6 +34,9 @@ const (
 	// tokenSkew retires an access token this long before Google or Microsoft does.
 	tokenSkew = time.Minute
 
+	// CalendarCallbackPath is the path of GOOGLE_REDIRECT_URL, where Google returns the calendar consent.
+	CalendarCallbackPath = "/api/calendar/callback"
+
 	defaultGoogleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"
 	defaultGoogleTokenURL    = "https://oauth2.googleapis.com/token"
 	defaultGoogleUserinfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
@@ -41,7 +44,7 @@ const (
 
 var tokenClient = &http.Client{Timeout: 15 * time.Second}
 
-// Google is the OAuth client the dashboard signs in, reads the calendar and connects Gmail with.
+// Google is the OAuth client the dashboard connects the calendar and Gmail with.
 type Google struct {
 	clientID, clientSecret, redirectURL string
 }
@@ -60,8 +63,8 @@ func Load() (*Google, Sealer, error) {
 	}
 	g := &Google{os.Getenv("GOOGLE_CLIENT_ID"), os.Getenv("GOOGLE_CLIENT_SECRET"), os.Getenv("GOOGLE_REDIRECT_URL")}
 	u, err := url.Parse(g.redirectURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "/api/auth/callback" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, Sealer{}, errors.New("GOOGLE_REDIRECT_URL must be an HTTPS URL with path /api/auth/callback")
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != CalendarCallbackPath || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, Sealer{}, errors.New("GOOGLE_REDIRECT_URL must be an HTTPS URL with path " + CalendarCallbackPath)
 	}
 	key, err := base64.StdEncoding.DecodeString(os.Getenv("DASHBOARD_TOKEN_KEY"))
 	if err != nil || len(key) != 32 {
@@ -78,7 +81,8 @@ func Load() (*Google, Sealer, error) {
 	return g, Sealer{aead}, nil
 }
 
-// RedirectURL is the sign-in callback URL (GOOGLE_REDIRECT_URL).
+// RedirectURL is the calendar consent's callback URL (GOOGLE_REDIRECT_URL): the address the
+// owner's browser reaches the dashboard at, with CalendarCallbackPath.
 func (g *Google) RedirectURL() string { return g.redirectURL }
 
 // AuthURL is Google's consent page for scope with offline access, returning to redirectURI with
@@ -162,7 +166,7 @@ func microsoftAAD(uid int64) []byte {
 	return []byte("microsoft_tokens:" + strconv.FormatInt(uid, 10))
 }
 
-// SealGoogle seals the sign-in grant's refresh token of google_tokens row uid.
+// SealGoogle seals the calendar grant's refresh token of google_tokens row uid.
 func (s Sealer) SealGoogle(uid int64, plain string) []byte { return s.seal(googleAAD(uid), plain) }
 
 // OpenGoogle opens a google_tokens refresh token sealed for uid.

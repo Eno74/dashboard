@@ -82,7 +82,7 @@ func TestCryptoTickers(t *testing.T) {
 	anon := httptest.NewRecorder()
 	h2 := s.routes()
 	h2.ServeHTTP(anon, httptest.NewRequest("GET", "/api/crypto/tickers?markets=KRW-BTC", nil))
-	if anon.Code != http.StatusUnauthorized {
+	if anon.Code != http.StatusForbidden {
 		t.Errorf("anonymous status = %d", anon.Code)
 	}
 }

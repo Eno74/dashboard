@@ -1,18 +1,16 @@
 // Package discord runs the dashboard's two Discord applications: the server status bot and the
 // contest bot, each with its own token, name and icon. A bot posts messages to its channel through
-// the REST API (bot token), registers its guild slash commands and answers them on its own HTTP
-// Interactions endpoint whose requests it checks against its application's Ed25519 public key.
+// the REST API (bot token), registers its guild slash commands and answers them, and its buttons,
+// as they arrive on its gateway connection (gateway.go): the dashboard is reachable from the
+// tailnet only, so Discord cannot call it and every connection is the bot's own.
 // The contest bot also keeps one panel message in its channel (panel.go). What the messages,
 // answers and panel say is the caller's: main.go passes the server status and contest harness
-// texts in. Bot tokens never leave this package and nothing here logs a token, a signature or a
-// body.
+// texts in. Bot tokens never leave this package and nothing here logs a token or a body.
 package discord
 
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,18 +45,16 @@ const (
 	maxAnswer = 1 << 20
 )
 
-// app is one Discord application the dashboard runs as: the settings it reads, where Discord
-// sends its interactions, the slash commands it owns and its panel's view buttons.
+// app is one Discord application the dashboard runs as: the settings it reads, the slash
+// commands it owns and its panel's view buttons.
 type app struct {
-	key          string // its row in discord_panels
-	name         string // in log lines
-	envs         string // the pattern of its own settings, in log lines
-	tokenEnv     string
-	publicKeyEnv string
-	appIDEnv     string
-	channelEnv   string
-	path         string // Interactions Endpoint URL path
-	commands     []command
+	key        string // its row in discord_panels
+	name       string // in log lines
+	envs       string // the pattern of its own settings, in log lines
+	tokenEnv   string
+	appIDEnv   string
+	channelEnv string
+	commands   []command
 	// publicAnswers posts command answers in the channel; otherwise only the user who asked sees them.
 	publicAnswers bool
 	// views are the panel's view buttons, the first the default; none: the bot keeps no panel.
@@ -69,17 +65,14 @@ var (
 	// statusApp posts the server status alerts and answers /status only to the owner.
 	statusApp = app{
 		key: "status", name: "discord bot", envs: "DISCORD_*",
-		tokenEnv: "DISCORD_BOT_TOKEN", publicKeyEnv: "DISCORD_APP_PUBLIC_KEY", appIDEnv: "DISCORD_APP_ID", channelEnv: "DISCORD_CHANNEL_ID",
-		path:     "/api/discord/interactions",
+		tokenEnv: "DISCORD_BOT_TOKEN", appIDEnv: "DISCORD_APP_ID", channelEnv: "DISCORD_CHANNEL_ID",
 		commands: []command{{Name: statusCommand, Type: 1, Description: "서버 상태 요약"}},
 	}
 	// contestApp posts the contest harness alerts, answers /contest in the channel and keeps the
 	// harness panel. The view ids are the ones hackathons.HarnessPanel writes.
 	contestApp = app{
 		key: "contest", name: "discord contest bot", envs: "DISCORD_CONTEST_*",
-		tokenEnv: "DISCORD_CONTEST_BOT_TOKEN", publicKeyEnv: "DISCORD_CONTEST_APP_PUBLIC_KEY", appIDEnv: "DISCORD_CONTEST_APP_ID",
-		channelEnv: "DISCORD_CONTEST_CHANNEL_ID",
-		path:       "/api/discord/contest/interactions",
+		tokenEnv: "DISCORD_CONTEST_BOT_TOKEN", appIDEnv: "DISCORD_CONTEST_APP_ID", channelEnv: "DISCORD_CONTEST_CHANNEL_ID",
 		commands: []command{{Name: contestCommand, Type: 1, Description: "공모전 하네스: 게이트 통과·진행 중인 공모전, 또는 id 하나",
 			Options: []commandOption{{Name: contestIDOption, Type: 3, Description: "공모전 id (비우면 목록)"}}}},
 		publicAnswers: true,
@@ -96,7 +89,6 @@ type Bot struct {
 	gateNonce string
 	app       *app
 	token     string
-	publicKey ed25519.PublicKey
 	appID     string
 	channelID string
 	guildID   string
@@ -106,8 +98,7 @@ type Bot struct {
 	uploads   *http.Client // for requests that carry a file
 	now       func() time.Time
 
-	panel *Panel  // set by KeepPanel; nil: button presses are refused
-	seen  *replay // interactions already answered
+	panel *Panel // set by KeepPanel; nil: button presses are refused
 
 	// Set by EnableAutoStart; nil: the panel has no auto-start switch.
 	autoStart    func() bool
@@ -119,20 +110,19 @@ type Bot struct {
 	closeDenied atomic.Bool
 }
 
-// LoadStatus reads the server status bot's settings (DISCORD_BOT_TOKEN, DISCORD_APP_PUBLIC_KEY,
-// DISCORD_APP_ID, DISCORD_CHANNEL_ID with DISCORD_GUILD_ID and DISCORD_OWNER_USER_ID).
+// LoadStatus reads the server status bot's settings (DISCORD_BOT_TOKEN, DISCORD_APP_ID,
+// DISCORD_CHANNEL_ID with DISCORD_GUILD_ID and DISCORD_OWNER_USER_ID).
 func LoadStatus() *Bot { return load(&statusApp) }
 
-// LoadContest reads the contest bot's settings (DISCORD_CONTEST_BOT_TOKEN,
-// DISCORD_CONTEST_APP_PUBLIC_KEY, DISCORD_CONTEST_APP_ID, DISCORD_CONTEST_CHANNEL_ID with
-// DISCORD_GUILD_ID and DISCORD_OWNER_USER_ID). With it off nothing about contests reaches Discord:
-// the status bot does not stand in for it.
+// LoadContest reads the contest bot's settings (DISCORD_CONTEST_BOT_TOKEN, DISCORD_CONTEST_APP_ID,
+// DISCORD_CONTEST_CHANNEL_ID with DISCORD_GUILD_ID and DISCORD_OWNER_USER_ID). With it off
+// nothing about contests reaches Discord: the status bot does not stand in for it.
 func LoadContest() *Bot { return load(&contestApp) }
 
 // load reads a's settings once. With none of its own set the bot is off and load returns nil; a
 // partial or malformed set also turns it off, logging only the variable names.
 func load(a *app) *Bot {
-	own := []string{a.tokenEnv, a.publicKeyEnv, a.appIDEnv, a.channelEnv}
+	own := []string{a.tokenEnv, a.appIDEnv, a.channelEnv}
 	names := append(own, guildEnv, ownerEnv)
 	values := make(map[string]string, len(names))
 	var missing []string
@@ -160,15 +150,9 @@ func load(a *app) *Bot {
 			return nil
 		}
 	}
-	key, err := hex.DecodeString(values[a.publicKeyEnv])
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		log.Printf("%s off: %s is not a hex Ed25519 public key", a.name, a.publicKeyEnv)
-		return nil
-	}
 	return &Bot{
 		app:       a,
 		token:     values[a.tokenEnv],
-		publicKey: key,
 		appID:     values[a.appIDEnv],
 		channelID: values[a.channelEnv],
 		guildID:   values[guildEnv],
@@ -177,7 +161,6 @@ func load(a *app) *Bot {
 		client:    &http.Client{Timeout: requestTimeout},
 		uploads:   &http.Client{Timeout: uploadTimeout},
 		now:       time.Now,
-		seen:      &replay{until: map[string]time.Time{}},
 	}
 }
 

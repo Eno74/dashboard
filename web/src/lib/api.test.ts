@@ -10,15 +10,12 @@ import {
   getTimetableSettings,
   getTodos,
   isTimetableSettings,
-  logout,
   putTimetableSettings,
   ServerError,
-  setUnauthorizedHandler,
   updateTodo,
 } from './api.ts';
 
 afterEach(() => {
-  setUnauthorizedHandler(null);
   vi.unstubAllGlobals();
 });
 
@@ -32,12 +29,9 @@ describe('account API', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.credentials).toBe('same-origin');
   });
 
-  it('returns null for 401 and notifies the unauthorized handler', async () => {
-    const handler = vi.fn();
-    setUnauthorizedHandler(handler);
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('private', { status: 401 })));
+  it('returns null when the server refuses the tailnet login (403)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('private', { status: 403 })));
     expect(await getAccount()).toBeNull();
-    expect(handler).toHaveBeenCalledOnce();
   });
 
   it('throws on a server failure without exposing its body', async () => {
@@ -51,16 +45,6 @@ describe('account API', () => {
       await expect(getAccount()).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');
     },
   );
-
-  it('logs out with POST and requires 204', async () => {
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 }));
-    vi.stubGlobal('fetch', fetchMock);
-    await expect(logout()).resolves.toBeUndefined();
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/auth/logout');
-    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST');
-    fetchMock.mockImplementation(async () => new Response(null, { status: 200 }));
-    await expect(logout()).rejects.toThrow('서버 응답의 형식이 올바르지 않습니다.');
-  });
 
   it('maps calendar 403 to the reconnect message', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('private', { status: 403 })));

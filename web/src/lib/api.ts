@@ -20,14 +20,9 @@ import type {
 } from './model.ts';
 
 export const TIMEOUT_MS = 10_000;
-export const LOGIN_PATH = '/api/auth/login';
+/** Starts Google's consent for the calendar; the server returns the browser to the dashboard. */
+export const CALENDAR_CONNECT_PATH = '/api/calendar/connect';
 export const CALENDAR_NOT_CONNECTED = 'Google 캘린더가 연결되어 있지 않습니다.';
-
-let unauthorizedHandler: (() => void) | null = null;
-
-export function setUnauthorizedHandler(handler: (() => void) | null): void {
-  unauthorizedHandler = handler;
-}
 
 /** A non-2xx answer from the server. The message is fixed text; the body is never kept. */
 export class ServerError extends Error {
@@ -70,7 +65,6 @@ export async function request(path: string, init: RequestInit): Promise<Response
     throw new Error(unreachableMessage(kind));
   }
   noteServerAnswer(response.status);
-  if (response.status === 401) unauthorizedHandler?.();
   if (!response.ok) throw new ServerError(response.status);
   return response;
 }
@@ -95,23 +89,18 @@ export function isAccount(value: unknown): value is Account {
     value.id > 0 && typeof value.email === 'string';
 }
 
+/** GET /api/auth/me: the account of this device's tailnet login, or null when the server does not allow the login (403). */
 export async function getAccount(): Promise<Account | null> {
   let response: Response;
   try {
     response = await request('/api/auth/me', { headers: JSON_HEADERS });
   } catch (error) {
-    if (error instanceof ServerError && error.status === 401) return null;
+    if (error instanceof ServerError && error.status === 403) return null;
     throw error;
   }
   const body = await readJson(response);
   if (!isAccount(body)) throw new Error(BAD_SHAPE);
   return { id: body.id, email: body.email };
-}
-
-/** Ends this session. */
-export async function logout(): Promise<void> {
-  const response = await request('/api/auth/logout', { method: 'POST' });
-  if (response.status !== 204) throw new Error(BAD_SHAPE);
 }
 
 // ---- links ----

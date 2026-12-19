@@ -196,7 +196,7 @@ func decode[T any](t *testing.T, body string) T {
 func TestOwnerOnly(t *testing.T) {
 	f := newFixture(t, "")
 	for _, path := range []string{"/api/server-status", "/api/server-status/history", "/api/server-status/processes"} {
-		testutil.Expect(t, testutil.Do(f.anonymous, http.MethodGet, path, ""), http.StatusUnauthorized)
+		testutil.Expect(t, testutil.Do(f.anonymous, http.MethodGet, path, ""), http.StatusForbidden)
 		testutil.Expect(t, testutil.Do(f.other, http.MethodGet, path, ""), http.StatusForbidden)
 	}
 	testutil.Expect(t, testutil.Do(f.owner, http.MethodGet, "/api/server-status", ""), http.StatusServiceUnavailable)

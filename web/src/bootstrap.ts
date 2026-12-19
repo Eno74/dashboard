@@ -9,7 +9,6 @@ import {
   activeAccount,
   canRefresh,
   checkSession,
-  consumeLoginResult,
   getSession,
   subscribeSession,
   watchSession,
@@ -58,7 +57,6 @@ const CHECK_MS = 60_000;
 export function startApp(): () => void {
   adoptLegacyLayout();
   adoptLegacyCalendarViews();
-  consumeLoginResult();
   const unwatchSession = watchSession();
   registerRefreshers({
     links: () => canRefresh() ? refreshLinks() : Promise.resolve(false),
@@ -108,7 +106,7 @@ export function startApp(): () => void {
     down = getServerReach().downSince !== null;
     if (!wasDown || down) return;
     // A session that could not be checked during the outage refreshes through its own change above.
-    if (getSession().kind !== 'signedIn') {
+    if (getSession().kind !== 'allowed') {
       void checkSession();
     } else if (canRefresh()) {
       serverAt = Date.now();

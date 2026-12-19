@@ -1,6 +1,6 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CALENDAR_NOT_CONNECTED, createCalendarEvent, deleteCalendarEvent, LOGIN_PATH, updateCalendarEvent } from '../lib/api.ts';
+import { CALENDAR_CONNECT_PATH, CALENDAR_NOT_CONNECTED, createCalendarEvent, deleteCalendarEvent, updateCalendarEvent } from '../lib/api.ts';
 import { caches } from '../lib/cache.ts';
 import type { CalendarEvent, CalendarEventInput, CalendarView } from '../lib/model.ts';
 import { requestRefresh } from '../lib/refresh.ts';
@@ -527,7 +527,7 @@ export function CalendarMonthWidget({ instance, onConfigChange, headerActionsTar
       {saveState.kind === 'failed' && saveState.message === CALENDAR_NOT_CONNECTED && (
         <p className="calendar-connect" role="status">
           일정을 바꾸려면 쓰기 권한으로 다시 연결해야 합니다.{' '}
-          <a className="pill pill-primary" href={LOGIN_PATH}>
+          <a className="pill pill-primary" href={CALENDAR_CONNECT_PATH}>
             Google 캘린더 다시 연결
           </a>
         </p>

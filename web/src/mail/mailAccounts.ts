@@ -3,7 +3,7 @@
 // never holds a password. Naver and IMAP app passwords are encrypted with a
 // non-extractable AES-GCM key and kept in IndexedDB `dashboard-mail`; the
 // plaintext exists only right before `POST /api/mail/imap` (or `.../messages/{uid}`).
-// Neither the list nor the passwords are removed on logout (docs/data-model.md).
+// Neither the list nor the passwords are removed when the account changes (docs/data-model.md).
 import { getGmailMessage, getMicrosoftMessage, GMAIL_ID_PATTERN, postImapMessage } from './api.ts';
 import { removeMailCache } from '../lib/cache.ts';
 import { isRecord } from '../lib/guards.ts';

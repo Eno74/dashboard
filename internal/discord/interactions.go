@@ -1,15 +1,13 @@
 package discord
 
 import (
+	"bytes"
 	"context"
-	"crypto/ed25519"
-	"encoding/hex"
 	"encoding/json"
-	"io"
+	"log"
 	"net/http"
-	"strconv"
+	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"dashboard/internal/ratelimit"
@@ -23,16 +21,13 @@ const (
 	// maxOptionValue bounds the text option read from an interaction.
 	maxOptionValue = 200
 
-	// maxInteractionBody bounds what an unauthenticated caller can make the server read.
-	maxInteractionBody = 64 << 10
-	// signatureWindow is how far X-Signature-Timestamp may be from the server clock: a captured
-	// request stops replaying after it, and until then its interaction id is remembered.
-	signatureWindow = 5 * time.Minute
+	// maxInteractionToken bounds the token read from an interaction; it goes into the callback's path.
+	maxInteractionToken = 1024
+	// interactionsPerUser is how many interactions a minute one Discord user gets answered.
+	interactionsPerUser = 60
 
-	interactionPing      = 1
 	interactionCommand   = 2
 	interactionComponent = 3 // a button press
-	responsePong         = 1
 	responseMessage      = 4 // CHANNEL_MESSAGE_WITH_SOURCE
 	responseUpdate       = 7 // UPDATE_MESSAGE: redraws the message the button is on
 	flagEphemeral        = 64
@@ -46,6 +41,7 @@ const (
 type interaction struct {
 	ChannelID string `json:"channel_id"`
 	ID        string `json:"id"`
+	Token     string `json:"token"` // answers this interaction for 15 minutes; never logged
 	Type      int    `json:"type"`
 	Data      struct {
 		Components []struct {
@@ -104,15 +100,6 @@ type Answers struct {
 	Contest func(id string) string // /contest [id] (contest bot); id "" asks for the list
 }
 
-// Register adds the application's Interactions Endpoint URL: POST /api/discord/interactions for
-// the status bot, POST /api/discord/contest/interactions for the contest bot. It has no session:
-// every request must carry Discord's signature made with this application's key, and limit counts
-// signed requests per Discord user.
-func (b *Bot) Register(mux *http.ServeMux, limit *ratelimit.Limiter, answers Answers) {
-	ipLimit := ratelimit.New(600, time.Minute)
-	mux.HandleFunc("POST "+b.app.path, ipLimit.Wrap(b.interactions(answers, limit)))
-}
-
 // owns reports whether name is one of the application's commands.
 func (b *Bot) owns(name string) bool {
 	for _, c := range b.app.commands {
@@ -123,52 +110,87 @@ func (b *Bot) owns(name string) bool {
 	return false
 }
 
-// interactions answers 401 to a request without a valid signature or one already answered, a
-// PONG to Discord's PING, the application's commands and its panel's buttons. Only the owner
-// (DISCORD_OWNER_USER_ID) gets answers; everyone else gets a refusal only they see. The status
-// bot's answers are only the owner's to see too (they name the server's services); the contest
-// bot answers in the channel and redraws its panel in place.
-func (b *Bot) interactions(answers Answers, limit *ratelimit.Limiter) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxInteractionBody))
-		if err != nil {
-			http.Error(w, "unreadable interaction", http.StatusBadRequest)
-			return
-		}
-		now := b.now()
-		signedAt, ok := b.verify(now, r.Header.Get("X-Signature-Ed25519"), r.Header.Get("X-Signature-Timestamp"), body)
-		if !ok {
-			http.Error(w, "invalid request signature", http.StatusUnauthorized)
-			return
-		}
-		var in interaction
-		if err := json.Unmarshal(body, &in); err != nil {
-			http.Error(w, "malformed interaction", http.StatusBadRequest)
-			return
-		}
-		switch {
-		case in.Type == interactionPing:
-			shared.WriteJSON(w, http.StatusOK, map[string]int{"type": responsePong})
-			return
-		case in.Type != interactionCommand && !(in.Type == 5 && b.execute != nil) && (in.Type != interactionComponent || b.panel == nil):
-			http.Error(w, "unsupported interaction", http.StatusBadRequest)
-			return
-		case !snowflakeRE.MatchString(in.ID):
-			http.Error(w, "malformed interaction", http.StatusBadRequest)
-			return
-		case !limit.Accept(w, in.userID()):
-			return
-		case !b.seen.first(in.ID, signedAt.Add(signatureWindow), now):
-			http.Error(w, "interaction already answered", http.StatusUnauthorized)
-			return
-		}
-		if in.Type == interactionCommand {
-			b.command(w, &in, answers)
-		} else if b.execute != nil && (in.Type == 5 || strings.HasPrefix(in.Data.CustomID, "act:")) {
-			b.commandPress(w, &in)
-		} else {
-			b.button(w, &in)
-		}
+// interactions answer what arrives on one bot's gateway connection.
+type interactions struct {
+	answers Answers
+	limit   *ratelimit.Limiter // per Discord user
+}
+
+func newInteractions(answers Answers) *interactions {
+	return &interactions{answers: answers, limit: ratelimit.New(interactionsPerUser, time.Minute)}
+}
+
+// interact answers one INTERACTION_CREATE event through the interaction's callback. An
+// interaction the bot does not answer (unsupported, malformed, over the limit, a failure) gets
+// no callback and Discord shows the user that the application did not respond; the log has the
+// status only.
+func (b *Bot) interact(ctx context.Context, raw json.RawMessage, i *interactions) {
+	var in interaction
+	if json.Unmarshal(raw, &in) != nil || in.Token == "" || len(in.Token) > maxInteractionToken {
+		log.Printf("%s: unreadable interaction", b.app.name)
+		return
+	}
+	var w answerWriter
+	b.answer(&w, &in, i)
+	if w.status != http.StatusOK {
+		log.Printf("%s: interaction not answered (status %d)", b.app.name, w.status)
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	if err := b.call(ctx, http.MethodPost, "/interactions/"+in.ID+"/"+url.PathEscape(in.Token)+"/callback", w.body.Bytes(), nil); err != nil {
+		log.Printf("%s: interaction answer: %v", b.app.name, err)
+	}
+}
+
+// answerWriter keeps what the handlers below write: with status 200 the body is the interaction
+// response Discord's callback takes.
+type answerWriter struct {
+	header http.Header
+	status int
+	body   bytes.Buffer
+}
+
+func (w *answerWriter) Header() http.Header {
+	if w.header == nil {
+		w.header = http.Header{}
+	}
+	return w.header
+}
+
+func (w *answerWriter) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+	}
+}
+
+func (w *answerWriter) Write(p []byte) (int, error) {
+	w.WriteHeader(http.StatusOK)
+	return w.body.Write(p)
+}
+
+// answer writes the interaction response to the application's commands and its panel's buttons,
+// or an error status to an interaction it does not answer. Only the owner (DISCORD_OWNER_USER_ID)
+// gets answers; everyone else gets a refusal only they see. The status bot's answers are only the
+// owner's to see too (they name the server's services); the contest bot answers in the channel
+// and redraws its panel in place.
+func (b *Bot) answer(w http.ResponseWriter, in *interaction, i *interactions) {
+	switch {
+	case in.Type != interactionCommand && !(in.Type == 5 && b.execute != nil) && (in.Type != interactionComponent || b.panel == nil):
+		http.Error(w, "unsupported interaction", http.StatusBadRequest)
+		return
+	case !snowflakeRE.MatchString(in.ID):
+		http.Error(w, "malformed interaction", http.StatusBadRequest)
+		return
+	case !i.limit.Accept(w, in.userID()):
+		return
+	}
+	if in.Type == interactionCommand {
+		b.command(w, in, i.answers)
+	} else if b.execute != nil && (in.Type == 5 || strings.HasPrefix(in.Data.CustomID, "act:")) {
+		b.commandPress(w, in)
+	} else {
+		b.button(w, in)
 	}
 }
 
@@ -231,50 +253,6 @@ func (b *Bot) autoStartPress(w http.ResponseWriter, in *interaction, target stri
 		return
 	}
 	shared.WriteJSON(w, http.StatusOK, map[string]any{"type": responseUpdate, "data": json.RawMessage(body)})
-}
-
-// verify checks Discord's Ed25519 signature over timestamp + body with the application's public
-// key, and returns the signing time.
-func (b *Bot) verify(now time.Time, signature, timestamp string, body []byte) (time.Time, bool) {
-	sig, err := hex.DecodeString(signature)
-	if err != nil || len(sig) != ed25519.SignatureSize {
-		return time.Time{}, false
-	}
-	sec, err := strconv.ParseInt(timestamp, 10, 64)
-	if err != nil {
-		return time.Time{}, false
-	}
-	at := time.Unix(sec, 0)
-	if d := now.Sub(at); d > signatureWindow || d < -signatureWindow {
-		return time.Time{}, false
-	}
-	msg := make([]byte, 0, len(timestamp)+len(body))
-	msg = append(append(msg, timestamp...), body...)
-	return at, ed25519.Verify(b.publicKey, msg, sig)
-}
-
-// replay remembers the ids of the interactions answered until their signature stops being
-// accepted, so a captured request is answered once.
-type replay struct {
-	mu    sync.Mutex
-	until map[string]time.Time
-}
-
-// first records id until then and reports whether it is new. Only signed requests reach it, so
-// the map holds no more than Discord sent in the last 10 minutes.
-func (r *replay) first(id string, until, now time.Time) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for seen, end := range r.until {
-		if now.After(end) {
-			delete(r.until, seen)
-		}
-	}
-	if _, ok := r.until[id]; ok {
-		return false
-	}
-	r.until[id] = until
-	return true
 }
 
 // reply answers with a message in the channel; an ephemeral one only the user who asked sees.

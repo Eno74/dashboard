@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,7 +21,6 @@ import (
 	"dashboard/internal/hackathons"
 	"dashboard/internal/mail"
 	"dashboard/internal/oauth"
-	"dashboard/internal/ratelimit"
 	"dashboard/internal/serverstatus"
 	"dashboard/internal/stockslink"
 	"dashboard/internal/store"
@@ -31,16 +31,20 @@ type server struct {
 	db     *sql.DB
 	webDir string // built homepage directory; empty disables static serving
 
-	auth     *auth.Server     // /api/auth/* and the session check of every other route
-	calendar *calendar.Server // /api/calendar/events
+	auth     *auth.Server     // /api/auth/me and the account of every other route
+	calendar *calendar.Server // /api/calendar/*
 	mail     *mail.Server     // /api/mail/*
 
 	stocksLink   *stockslink.Server   // /api/stocks-link and /api/stocks-summary
 	hackathons   *hackathons.Server   // /api/hackathons, /api/contest-marks and /api/contest-harness
 	serverStatus *serverstatus.Server // /api/server-status* (status owner only)
-	statusBot    *discord.Bot         // /api/discord/interactions; nil when the server status bot is off
-	contestBot   *discord.Bot         // /api/discord/contest/interactions and the harness panel; nil when the contest bot is off
+	statusBot    *discord.Bot         // nil when the server status bot is off
+	contestBot   *discord.Bot         // also keeps the harness panel; nil when the contest bot is off
 }
+
+// listenAddr is ser8's tailnet address, the target of `tailscale serve`. Reaching it is not
+// enough: serveListener accepts tailscale serve's connections only.
+const listenAddr = "100.88.225.5:8090"
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
@@ -49,14 +53,7 @@ func (s *server) routes() http.Handler {
 	// method-qualified "GET /" would conflict with the "/api/" catch-all
 	mux.HandleFunc("/", s.serveStatic)
 
-	// Public endpoints are limited per client (see ratelimit.clientIP). Sign-in is one login plus one
-	// callback per attempt; meals are cached, so normal page loads stay far below either limit.
-	// The mail OAuth callbacks share the sign-in limit. Discord's interactions (a command or a
-	// button press of the owner each) share one limit for both bots.
-	authLimit := ratelimit.New(20, time.Minute)
-	mealsLimit := ratelimit.New(60, time.Minute)
-	discordLimit := ratelimit.New(60, time.Minute)
-	s.auth.Register(mux, authLimit)
+	s.auth.Register(mux)
 	authed := s.auth.Authed
 
 	// todo CRUD
@@ -82,27 +79,20 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/timetable-settings", authed(s.getTimetableSettings))
 	mux.HandleFunc("PUT /api/timetable-settings", authed(s.putTimetableSettings))
 
-	// Google Calendar (primary calendar of the signed-in account)
+	// Google Calendar (primary calendar of the Google account the dashboard account connected)
 	s.calendar.Register(mux, authed)
 	// Gmail, Microsoft and IMAP inboxes and opened message bodies (read-only), and the remote images of an opened mail
-	s.mail.Register(mux, authed, authLimit)
+	s.mail.Register(mux, authed)
 	// the separate stocks service: where it lives (any account) and its summary (stocks owner only)
 	s.stocksLink.Register(mux, authed)
-	// public market data (any signed-in account)
+	// public market data (any account)
 	mux.HandleFunc("GET /api/crypto/tickers", authed(getCryptoTickers))
 	mux.HandleFunc("GET /api/economy/indicators", authed(economy.GetIndicators))
 	mux.HandleFunc("GET /api/search/suggest", authed(getSearchSuggestions))
 	s.hackathons.Register(mux, authed)
 	// this machine's figures and watched services (status owner only)
 	s.serverStatus.Register(mux, authed)
-	// Discord's signed commands and button presses (no session; each bot checks its own app's signature)
-	if s.statusBot != nil {
-		s.statusBot.Register(mux, discordLimit, discord.Answers{Status: s.serverStatus.Summary})
-	}
-	if s.contestBot != nil {
-		s.contestBot.Register(mux, discordLimit, discord.Answers{Contest: s.hackathons.HarnessAnswer})
-	}
-	mux.HandleFunc("GET /api/meals", mealsLimit.Wrap(listMeals))
+	mux.HandleFunc("GET /api/meals", listMeals)
 
 	// A removed resource is gone, not a successfully read empty layout.
 	// Old open tabs must retain their cached layout until the next page load.
@@ -113,7 +103,7 @@ func (s *server) routes() http.Handler {
 	// unimplemented API paths must not fall through to the "/" greeting
 	mux.HandleFunc("/api/", http.NotFound)
 
-	return sameOriginWrites(mux)
+	return sameOriginRequests(s.auth.Gate(mux))
 }
 
 func main() {
@@ -138,11 +128,13 @@ func main() {
 	s := &server{db: db, webDir: webDir, hackathons: hackathons.New(db), serverStatus: serverstatus.Load(db)}
 	s.serverStatus.WatchVM(s.hackathons.VMReading, s.hackathons.VMHistory)
 	s.calendar = calendar.New(db, google, tokens)
-	s.auth = auth.New(db, google, tokens, s.calendar.Forget)
+	if s.auth, err = auth.New(db); err != nil {
+		log.Fatalf("auth config: %v", err)
+	}
 	if s.stocksLink, err = stockslink.Load(db); err != nil {
 		log.Fatalf("stocks link config: %v", err)
 	}
-	s.mail = mail.New(db, google, tokens, s.auth.SessionUser)
+	s.mail = mail.New(db, google, tokens)
 	backupDir := os.Getenv("DASHBOARD_BACKUP_DIR")
 	if backupDir == "" {
 		backupDir = filepath.Join(filepath.Dir(path), "backups")
@@ -152,17 +144,24 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	s.startDiscord(google.RedirectURL())
-	var gateway <-chan struct{}
+	// Each bot gets its commands and button presses on its own gateway connection.
+	var gateways []<-chan struct{}
+	if s.statusBot != nil {
+		gateways = append(gateways, s.statusBot.StartGateway(ctx, discord.Answers{Status: s.serverStatus.Summary}))
+	}
 	if s.contestBot != nil {
-		gateway = s.contestBot.StartGateway(ctx)
+		gateways = append(gateways, s.contestBot.StartGateway(ctx, discord.Answers{Contest: s.hackathons.HarnessAnswer}))
 	}
 	go s.serverStatus.Run()
 	go s.hackathons.RunHarness()
 
+	listener, err := net.Listen("tcp", listenAddr)
+	if err != nil {
+		log.Fatal(err)
+	}
 	// Timeouts stop slow clients from holding connections. WriteTimeout covers two chained 15 s
 	// upstream calls (token refresh + Google) and meal fetches queued behind other dorms.
 	srv := &http.Server{
-		Addr:              "100.88.225.5:8090",
 		Handler:           s.routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -177,14 +176,14 @@ func main() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
-		if gateway != nil {
+		for _, gateway := range gateways {
 			select {
 			case <-gateway:
 			case <-shutdown.Done():
 			}
 		}
 	}()
-	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+	if err := srv.Serve(&serveListener{Listener: listener, uid: tailscaledUID}); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 	<-stopped
@@ -195,7 +194,7 @@ func main() {
 // /status, the contest bot the contest harness alerts, /contest and the harness panel it edits
 // after every pull. Either can be off on its own; with the contest bot off nothing about contests
 // reaches Discord. Each overwrites its guild commands in the background, and a failure there
-// leaves its alerts working.
+// leaves its alerts working. redirectURL carries the dashboard's address for the links they post.
 func (s *server) startDiscord(redirectURL string) {
 	if s.statusBot = discord.LoadStatus(); s.statusBot != nil {
 		s.serverStatus.SendAlerts(dashboardPage(redirectURL, "/server"), s.statusBot.Post)
@@ -224,8 +223,8 @@ func registerCommands(label string, b *discord.Bot) {
 	}
 }
 
-// dashboardPage is a page (hash route such as "/server") on the dashboard's public address, the
-// origin of the sign-in redirect URL (oauth.Load accepted it as an HTTPS URL).
+// dashboardPage is a page (hash route such as "/server") on the dashboard's tailnet address, the
+// origin of the calendar redirect URL (oauth.Load accepted it as an HTTPS URL).
 func dashboardPage(redirectURL, route string) string {
 	u, err := url.Parse(redirectURL)
 	if err != nil {

@@ -9,7 +9,7 @@ import { findWidget, widgetDefinitions } from '../widgets/registry.ts';
 import { SearchBox } from '../start/SearchBox.tsx';
 import { useDashboardLayout } from './useDashboardLayout.ts';
 import { AccountMenu } from './AccountMenu.tsx';
-import { LoginPanel } from './LoginPanel.tsx';
+import { AccessPanel } from './AccessPanel.tsx';
 import { useDragAutoScroll } from './useDragAutoScroll.ts';
 import { WidgetFrame } from './WidgetFrame.tsx';
 import { Toast } from '../widgets/SaveStatus.tsx';
@@ -167,7 +167,7 @@ export function Dashboard() {
         <Toast alert>이 브라우저에 배치를 저장하지 못했습니다. 이 탭을 닫으면 방금 바꾼 배치가 사라집니다.</Toast>
       )}
       <div ref={containerRef} className={editing ? 'dashboard-grid is-editing' : 'dashboard-grid'}>
-        {account === null ? <LoginPanel session={session} /> : mounted && (
+        {account === null ? <AccessPanel session={session} /> : mounted && (
           <ResponsiveGridLayout
             key={account.id}
             width={width}

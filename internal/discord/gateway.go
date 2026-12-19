@@ -15,16 +15,21 @@ import (
 	"time"
 )
 
-// The contest bot's Discord gateway connection (docs/architecture.md '공모전 스레드에 쓰기'): with
-// DISCORD_CONTEST_GATEWAY=1 it reads the messages in its guild so the owner can answer a contest
-// by writing in its thread (thread_messages.go). It identifies with GUILDS, GUILD_MESSAGES and
-// the privileged MESSAGE_CONTENT intent, keeps the heartbeat, resumes the session after a drop
-// and reconnects with backoff. The log has state changes only: no message, no token.
+// A bot's Discord gateway connection (docs/architecture.md '디스코드 봇'). Each bot gets its
+// interactions (slash commands, button presses) on it, which need no intent, and answers them
+// through the REST API (interactions.go). With DISCORD_CONTEST_GATEWAY=1 the contest bot also
+// identifies with GUILDS, GUILD_MESSAGES and the privileged MESSAGE_CONTENT intent and reads the
+// messages in its guild, so the owner can answer a contest by writing in its thread
+// (thread_messages.go, '공모전 스레드에 쓰기'). The connection keeps the heartbeat, resumes the
+// session after a drop and reconnects with backoff. The log has state changes only: no message,
+// no token.
 
 const (
 	gatewayEnv = "DISCORD_CONTEST_GATEWAY"
 	// GUILDS | GUILD_MESSAGES | MESSAGE_CONTENT
-	gatewayIntents = 1<<0 | 1<<9 | 1<<15
+	threadIntents = 1<<0 | 1<<9 | 1<<15
+	// maxInteractions is how many interactions a bot answers at once; more are dropped.
+	maxInteractions = 8
 	// maxGatewayMessage bounds one gateway event; a personal guild's GUILD_CREATE is far smaller.
 	maxGatewayMessage = 8 << 20
 	gatewayHelloWait  = 20 * time.Second
@@ -58,8 +63,12 @@ type gatewayPayload struct {
 }
 
 type gateway struct {
-	bot   *Bot
-	inbox *threadInbox
+	bot          *Bot
+	name         string        // in log lines
+	inbox        *threadInbox  // nil: the bot does not read thread messages
+	interactions *interactions // nil: interactions are ignored
+	slots        chan struct{} // one per interaction being answered
+	work         sync.WaitGroup
 	// Waits before reconnecting: minBackoff after a session that stayed up stableAfter, doubling
 	// with each failure in a row up to maxBackoff. After a non-resumable invalid session the wait
 	// is between invalidMin and invalidMax instead, as Discord asks.
@@ -81,57 +90,86 @@ var (
 	errIdentifyLimit  = errors.New("identify limit")
 )
 
-// StartGateway connects the contest bot to the Discord gateway when DISCORD_CONTEST_GATEWAY=1:
-// the owner's messages in a contest thread then reach that contest as `answer`. Call it after
-// EnableCommands and KeepPanel. It returns a channel closed once the connection has stopped after
-// ctx ended, or nil when the gateway is off.
-func (b *Bot) StartGateway(ctx context.Context) <-chan struct{} {
-	if b.app != &contestApp || strings.TrimSpace(os.Getenv(gatewayEnv)) != "1" {
-		return nil
+// StartGateway connects the bot to the Discord gateway, where it gets its commands and button
+// presses and answers them with answers. With DISCORD_CONTEST_GATEWAY=1 the contest bot also
+// reads its guild's messages: the owner's messages in a contest thread then reach that contest
+// as `answer`. Call it after EnableCommands and KeepPanel. It returns a channel closed once the
+// connection has stopped after ctx ended.
+func (b *Bot) StartGateway(ctx context.Context, answers Answers) <-chan struct{} {
+	if b.app == &contestApp && strings.TrimSpace(os.Getenv(gatewayEnv)) == "1" {
+		if b.threadInput = b.execute != nil && b.panel != nil; !b.threadInput {
+			log.Printf("discord contest thread messages off: contest commands are off")
+		}
 	}
-	if b.execute == nil || b.panel == nil {
-		log.Printf("discord contest gateway off: contest commands are off")
-		return nil
-	}
-	b.threadInput = true
-	g := newGateway(b)
+	g := newGateway(b, newInteractions(answers))
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		if err := b.receiveOnGateway(ctx); err != nil {
+			log.Printf("%s: Interactions Endpoint URL not removed (%v): clear it in the Developer Portal, or commands and buttons stay unanswered", g.name, err)
+		}
 		g.run(ctx)
 	}()
 	return done
 }
 
-func newGateway(b *Bot) *gateway {
-	g := &gateway{bot: b, inbox: newThreadInbox(b), minBackoff: time.Second, maxBackoff: 2 * time.Minute,
+// receiveOnGateway removes the application's Interactions Endpoint URL: while one is set Discord
+// posts the interactions there (the dashboard's former public address) instead of sending them
+// on the gateway.
+func (b *Bot) receiveOnGateway(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	return b.call(ctx, http.MethodPatch, "/applications/@me", []byte(`{"interactions_endpoint_url":null}`), nil)
+}
+
+// newGateway is b's connection; it reads thread messages when b.threadInput is set and answers
+// interactions with i (nil: none).
+func newGateway(b *Bot, i *interactions) *gateway {
+	g := &gateway{bot: b, interactions: i, slots: make(chan struct{}, maxInteractions), minBackoff: time.Second, maxBackoff: 2 * time.Minute,
 		stableAfter: time.Minute, invalidMin: time.Second, invalidMax: 5 * time.Second, identifyLimit: 900}
+	if b != nil {
+		g.name = b.app.name + " gateway"
+		if b.threadInput {
+			g.inbox = newThreadInbox(b)
+		}
+	}
 	g.seq.Store(-1)
 	return g
+}
+
+// intents are the events the bot identifies for: interactions need none.
+func (g *gateway) intents() int {
+	if g.inbox != nil {
+		return threadIntents
+	}
+	return 0
 }
 
 // run keeps a session until ctx ends or Discord refuses the settings.
 func (g *gateway) run(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	defer g.work.Wait()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	wg.Go(func() { g.inbox.run(ctx) })
+	if g.inbox != nil {
+		wg.Go(func() { g.inbox.run(ctx) })
+	}
 	backoff := g.minBackoff
 	for {
 		readyAt, err := g.session(ctx)
 		if ctx.Err() != nil {
-			log.Printf("discord contest gateway: stopped")
+			log.Printf("%s: stopped", g.name)
 			return
 		}
 		if errors.Is(err, errIdentifyLimit) {
-			log.Printf("discord contest gateway: stopped: %d new sessions in 24 hours; restart the server to try again", g.identifyLimit)
+			log.Printf("%s: stopped: %d new sessions in 24 hours; restart the server to try again", g.name, g.identifyLimit)
 			return
 		}
 		var closed *wsCloseError
 		if errors.As(err, &closed) {
 			if reason, ok := gatewayStops[closed.code]; ok {
-				log.Printf("discord contest gateway: stopped: %v (%s)", err, reason)
+				log.Printf("%s: stopped: %v (%s)", g.name, err, reason)
 				return
 			}
 			if closed.code == 4007 || closed.code == 4009 { // invalid seq, session timed out
@@ -140,10 +178,10 @@ func (g *gateway) run(ctx context.Context) {
 		}
 		var wait time.Duration
 		wait, backoff = g.nextWait(backoff, readyAt, time.Now(), err)
-		log.Printf("discord contest gateway: disconnected: %v; reconnecting in %s", err, wait.Round(time.Millisecond))
+		log.Printf("%s: disconnected: %v; reconnecting in %s", g.name, err, wait.Round(time.Millisecond))
 		select {
 		case <-ctx.Done():
-			log.Printf("discord contest gateway: stopped")
+			log.Printf("%s: stopped", g.name)
 			return
 		case <-time.After(wait):
 		}
@@ -229,13 +267,13 @@ func (g *gateway) session(ctx context.Context) (readyAt time.Time, err error) {
 		err = g.send(conn, opResume, map[string]any{"token": g.bot.token, "session_id": g.sessionID, "seq": g.seq.Load()})
 	} else {
 		g.identifies = append(g.identifies, time.Now())
-		err = g.send(conn, opIdentify, map[string]any{"token": g.bot.token, "intents": gatewayIntents,
+		err = g.send(conn, opIdentify, map[string]any{"token": g.bot.token, "intents": g.intents(),
 			"properties": map[string]string{"os": "linux", "browser": "dashboard", "device": "dashboard"}})
 	}
 	if err != nil {
 		return readyAt, errors.New("send failed")
 	}
-	log.Printf("discord contest gateway: connected (resume %t)", resuming)
+	log.Printf("%s: connected (resume %t)", g.name, resuming)
 	for {
 		// Discord answers every heartbeat, so a silent connection is a dead one.
 		_ = conn.conn.SetReadDeadline(time.Now().Add(2*interval + 10*time.Second))
@@ -262,12 +300,16 @@ func (g *gateway) session(ctx context.Context) (readyAt time.Time, err error) {
 					return readyAt, errors.New("unreadable READY")
 				}
 				g.sessionID, g.resumeURL, readyAt = r.SessionID, strings.TrimRight(r.ResumeURL, "/"), time.Now()
-				log.Printf("discord contest gateway: ready")
+				log.Printf("%s: ready", g.name)
 			case "RESUMED":
 				readyAt = time.Now()
-				log.Printf("discord contest gateway: resumed")
+				log.Printf("%s: resumed", g.name)
 			case "MESSAGE_CREATE":
-				g.inbox.offer(p.D)
+				if g.inbox != nil {
+					g.inbox.offer(p.D)
+				}
+			case "INTERACTION_CREATE":
+				g.interact(ctx, p.D)
 			}
 		case opHeartbeat:
 			select {
@@ -288,6 +330,24 @@ func (g *gateway) session(ctx context.Context) (readyAt time.Time, err error) {
 			return readyAt, errors.New("invalid session (resumable)")
 		}
 	}
+}
+
+// interact answers an interaction off the read loop: an answer may wait on the REST API, and
+// Discord wants it within 3 seconds.
+func (g *gateway) interact(ctx context.Context, raw json.RawMessage) {
+	if g.interactions == nil {
+		return
+	}
+	select {
+	case g.slots <- struct{}{}:
+	default:
+		log.Printf("%s: interaction dropped: %d are being answered", g.name, maxInteractions)
+		return
+	}
+	g.work.Go(func() {
+		defer func() { <-g.slots }()
+		g.bot.interact(ctx, raw, g.interactions)
+	})
 }
 
 // heartbeat sends op 1 every interval (the first after a random part of it) and when Discord

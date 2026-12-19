@@ -2,8 +2,6 @@ package discord
 
 import (
 	"context"
-	"crypto/ed25519"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -13,8 +11,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"dashboard/internal/ratelimit"
 )
 
 // Fake IDs and tokens: nothing here is a real Discord value.
@@ -32,16 +28,11 @@ var testSettings = map[*app]struct{ token, appID, channel string }{
 
 var testNow = time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 
-// newBot loads a's bot from the environment with a fresh key pair and returns the signing key.
-func newBot(t *testing.T, a *app, baseURL string) (*Bot, ed25519.PrivateKey) {
+// newBot loads a's bot from the environment.
+func newBot(t *testing.T, a *app, baseURL string) *Bot {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	v := testSettings[a]
 	t.Setenv(a.tokenEnv, v.token)
-	t.Setenv(a.publicKeyEnv, hex.EncodeToString(pub))
 	t.Setenv(a.appIDEnv, v.appID)
 	t.Setenv(a.channelEnv, v.channel)
 	t.Setenv(guildEnv, testGuild)
@@ -52,19 +43,19 @@ func newBot(t *testing.T, a *app, baseURL string) (*Bot, ed25519.PrivateKey) {
 		t.Fatalf("%s off with every setting", a.name)
 	}
 	b.now = func() time.Time { return testNow }
-	return b, priv
+	return b
 }
 
 // unsetOwn clears a's own settings, leaving the shared guild and owner.
 func unsetOwn(t *testing.T, a *app) {
-	for _, name := range []string{a.tokenEnv, a.publicKeyEnv, a.appIDEnv, a.channelEnv} {
+	for _, name := range []string{a.tokenEnv, a.appIDEnv, a.channelEnv} {
 		t.Setenv(name, "")
 	}
 }
 
 func TestLoadOff(t *testing.T) {
 	for _, a := range []*app{&statusApp, &contestApp} {
-		b, _ := newBot(t, a, "")
+		b := newBot(t, a, "")
 		if b.baseURL != defaultBaseURL {
 			t.Fatalf("%s base URL = %q", a.name, b.baseURL)
 		}
@@ -73,14 +64,13 @@ func TestLoadOff(t *testing.T) {
 			unset []string
 			set   map[string]string
 		}{
-			{name: "nothing set", unset: []string{a.tokenEnv, a.publicKeyEnv, a.appIDEnv, a.channelEnv, guildEnv, ownerEnv}},
+			{name: "nothing set", unset: []string{a.tokenEnv, a.appIDEnv, a.channelEnv, guildEnv, ownerEnv}},
 			{name: "token missing", unset: []string{a.tokenEnv}},
 			{name: "channel missing", unset: []string{a.channelEnv}},
 			{name: "guild missing", unset: []string{guildEnv}},
 			{name: "owner not an ID", set: map[string]string{ownerEnv: "owner"}},
 			{name: "channel with a path", set: map[string]string{a.channelEnv: "1/../2"}},
 			{name: "app ID not an ID", set: map[string]string{a.appIDEnv: "app"}},
-			{name: "short public key", set: map[string]string{a.publicKeyEnv: "abcd"}},
 		} {
 			t.Run(a.name+"/"+tc.name, func(t *testing.T) {
 				newBot(t, a, "")
@@ -125,24 +115,16 @@ func TestBotsIndependent(t *testing.T) {
 	}
 }
 
-// signed builds an interaction request for b's endpoint signed with key at ts.
-func signed(b *Bot, key ed25519.PrivateKey, ts time.Time, body string) *http.Request {
-	stamp := strconv.FormatInt(ts.Unix(), 10)
-	req := httptest.NewRequest(http.MethodPost, b.app.path, strings.NewReader(body))
-	req.Header.Set("X-Signature-Ed25519", hex.EncodeToString(ed25519.Sign(key, []byte(stamp+body))))
-	req.Header.Set("X-Signature-Timestamp", stamp)
-	return req
-}
-
-// serve sends req to a mux holding every bot given, each answering with answers.
-func serve(answers Answers, req *http.Request, bots ...*Bot) *httptest.ResponseRecorder {
-	mux := http.NewServeMux()
-	limit := ratelimit.New(1000, time.Minute)
-	for _, b := range bots {
-		b.Register(mux, limit, answers)
-	}
+// serve answers the interaction body as b does when it arrives on its gateway connection: the
+// recorder holds the interaction response, or the error status of an interaction left unanswered.
+func serve(answers Answers, b *Bot, body string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	var in interaction
+	if err := json.Unmarshal([]byte(body), &in); err != nil {
+		rec.WriteHeader(http.StatusBadRequest)
+		return rec
+	}
+	b.answer(rec, &in, newInteractions(answers))
 	return rec
 }
 
@@ -161,85 +143,42 @@ func noAnswers(t *testing.T) Answers {
 	}
 }
 
-const ping = `{"type":1}`
-
-// Discord pings the endpoint when the URL is saved and checks that a bad signature gets 401.
-// Each application's endpoint checks its own key.
-func TestInteractionSignature(t *testing.T) {
+// An interaction that is neither a command nor a button of a kept panel, or has no id, is left
+// unanswered.
+func TestUnansweredInteractions(t *testing.T) {
 	for _, a := range []*app{&statusApp, &contestApp} {
-		b, key := newBot(t, a, "")
-		_, otherKey, _ := ed25519.GenerateKey(nil)
-		answers := noAnswers(t)
-
-		rec := serve(answers, signed(b, key, testNow, ping), b)
-		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"type":1}` {
-			t.Fatalf("%s ping = %d %s", a.name, rec.Code, rec.Body)
-		}
-
-		tampered := signed(b, key, testNow, ping)
-		tampered.Body = io.NopCloser(strings.NewReader(`{"type":2}`))
-		noSignature := signed(b, key, testNow, ping)
-		noSignature.Header.Del("X-Signature-Ed25519")
-		noTimestamp := signed(b, key, testNow, ping)
-		noTimestamp.Header.Del("X-Signature-Timestamp")
-		badHex := signed(b, key, testNow, ping)
-		badHex.Header.Set("X-Signature-Ed25519", "zz"+badHex.Header.Get("X-Signature-Ed25519")[2:])
-		shifted := signed(b, key, testNow, ping)
-		shifted.Header.Set("X-Signature-Timestamp", strconv.FormatInt(testNow.Unix()+1, 10))
-		for name, req := range map[string]*http.Request{
-			"other key":        signed(b, otherKey, testNow, ping),
-			"tampered body":    tampered,
-			"no signature":     noSignature,
-			"no timestamp":     noTimestamp,
-			"non-hex":          badHex,
-			"timestamp edited": shifted,
-			"replayed later":   signed(b, key, testNow.Add(-signatureWindow-time.Second), ping),
-			"from the future":  signed(b, key, testNow.Add(signatureWindow+time.Second), ping),
+		b := newBot(t, a, "")
+		for name, body := range map[string]string{
+			"ping":                  `{"type":1,"id":"1"}`,
+			"button without panel":  `{"type":3,"id":"1"}`,
+			"modal without control": `{"type":5,"id":"1"}`,
+			"command without an id": `{"type":2,"data":{"name":"contest"}}`,
+			"id with a path":        `{"type":2,"id":"1/../2","data":{"name":"contest"}}`,
 		} {
-			if rec := serve(answers, req, b); rec.Code != http.StatusUnauthorized {
-				t.Errorf("%s %s = %d, want 401", a.name, name, rec.Code)
+			if rec := serve(noAnswers(t), b, body); rec.Code != http.StatusBadRequest {
+				t.Errorf("%s %s = %d", a.name, name, rec.Code)
 			}
-		}
-		// A signed request still has to be an interaction.
-		if rec := serve(answers, signed(b, key, testNow, `{"type":3}`), b); rec.Code != http.StatusBadRequest {
-			t.Errorf("%s component interaction = %d", a.name, rec.Code)
-		}
-		if rec := serve(answers, signed(b, key, testNow, `not json`), b); rec.Code != http.StatusBadRequest {
-			t.Errorf("%s malformed = %d", a.name, rec.Code)
 		}
 	}
 }
 
-// With both bots on one server, a request signed by one application is refused on the other's
-// endpoint, and each bot answers only its own command.
+// Each bot answers only its own command.
 func TestSeparateApps(t *testing.T) {
-	status, statusKey := newBot(t, &statusApp, "")
-	contest, contestKey := newBot(t, &contestApp, "")
-	if status.app.path == contest.app.path {
-		t.Fatal("one endpoint for both apps")
-	}
-	onPath := func(req *http.Request, path string) *http.Request { req.URL.Path = path; return req }
-	for name, req := range map[string]*http.Request{
-		"status key on the contest endpoint": onPath(signed(status, statusKey, testNow, ping), contest.app.path),
-		"contest key on the status endpoint": onPath(signed(contest, contestKey, testNow, ping), status.app.path),
-	} {
-		if rec := serve(noAnswers(t), req, status, contest); rec.Code != http.StatusUnauthorized {
-			t.Errorf("%s = %d, want 401", name, rec.Code)
-		}
-	}
-
+	status := newBot(t, &statusApp, "")
+	contest := newBot(t, &contestApp, "")
 	answers := Answers{Status: func() string { return "status" }, Contest: func(id string) string { return "contest:" + id }}
 	for _, tc := range []struct {
 		name string
-		req  *http.Request
+		bot  *Bot
+		body string
 		want string
 	}{
-		{"/status on the status bot", signed(status, statusKey, testNow, commandBody("status", testOwner, "")), "status"},
-		{"/contest on the status bot", signed(status, statusKey, testNow, commandBody("contest", testOwner, "")), unknown},
-		{"/contest on the contest bot", signed(contest, contestKey, testNow, commandBody("contest", testOwner, "")), "contest:"},
-		{"/status on the contest bot", signed(contest, contestKey, testNow, commandBody("status", testOwner, "")), unknown},
+		{"/status on the status bot", status, commandBody("status", testOwner, ""), "status"},
+		{"/contest on the status bot", status, commandBody("contest", testOwner, ""), unknown},
+		{"/contest on the contest bot", contest, commandBody("contest", testOwner, ""), "contest:"},
+		{"/status on the contest bot", contest, commandBody("status", testOwner, ""), unknown},
 	} {
-		rec := serve(answers, tc.req, status, contest)
+		rec := serve(answers, tc.bot, tc.body)
 		var got response
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Data.Content != tc.want {
 			t.Errorf("%s = %d %s", tc.name, rec.Code, rec.Body)
@@ -270,7 +209,7 @@ func commandBody(name, member, user string) string {
 
 // Only the owner reads the status; everyone else gets a refusal only they see.
 func TestStatusCommandOwnerOnly(t *testing.T) {
-	b, key := newBot(t, &statusApp, "")
+	b := newBot(t, &statusApp, "")
 	reads := 0
 	status := func() string { reads++; return "🟢 서버 정상" }
 	for _, tc := range []struct {
@@ -286,7 +225,7 @@ func TestStatusCommandOwnerOnly(t *testing.T) {
 		{"owner, unknown command", commandBody("reboot", testOwner, ""), unknown, 0},
 	} {
 		reads = 0
-		rec := serve(Answers{Status: status}, signed(b, key, testNow, tc.body), b)
+		rec := serve(Answers{Status: status}, b, tc.body)
 		var got response
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
 			t.Fatalf("%s = %d %s", tc.name, rec.Code, rec.Body)
@@ -303,7 +242,7 @@ func TestStatusCommandOwnerOnly(t *testing.T) {
 // /contest is owner-only too, answers in the channel for everyone there (the refusal stays with
 // the one who asked) and passes the id option, trimmed, to the contest answer.
 func TestContestCommand(t *testing.T) {
-	b, key := newBot(t, &contestApp, "")
+	b := newBot(t, &contestApp, "")
 	answers := Answers{Contest: func(id string) string { return "contest:" + id }}
 	withOption := func(user string, options any) string {
 		body, _ := json.Marshal(map[string]any{"id": interactionID(), "type": 2, "member": map[string]any{"user": map[string]string{"id": user}},
@@ -320,7 +259,7 @@ func TestContestCommand(t *testing.T) {
 		{"other option", withOption(testOwner, []map[string]any{{"name": "x", "type": 3, "value": "a"}}), "contest:", 0},
 		{"another member", withOption(testOther, []map[string]any{{"name": "id", "type": 3, "value": "a"}}), refusal, flagEphemeral},
 	} {
-		rec := serve(answers, signed(b, key, testNow, tc.body), b)
+		rec := serve(answers, b, tc.body)
 		var got response
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Type != responseMessage || got.Data.Content != tc.want ||
 			got.Data.Flags != tc.flags || got.Data.AllowedMentions["parse"] == nil {
@@ -345,7 +284,7 @@ func TestRESTCalls(t *testing.T) {
 	defer api.Close()
 
 	for _, a := range []*app{&statusApp, &contestApp} {
-		b, _ := newBot(t, a, api.URL)
+		b := newBot(t, a, api.URL)
 		v := testSettings[a]
 		calls, fail = nil, false
 		if err := b.Post(context.Background(), "<@123> "+strings.Repeat("가", maxContent)); err != nil {

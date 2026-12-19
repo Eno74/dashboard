@@ -196,7 +196,7 @@ function parseMailCache(raw: unknown): Cached<MailBox> | undefined {
   return parseCached(raw, isMailBox);
 }
 
-/** Inbox summary of one mail account (MailAccount.id); an account cache, cleared on logout and account switch. */
+/** Inbox summary of one mail account (MailAccount.id); an account cache, cleared on account switch. */
 export function getMailCache(mailAccountId: string): CacheItem<MailBox> {
   let item = mailCaches.get(mailAccountId);
   if (item === undefined) {

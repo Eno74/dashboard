@@ -59,7 +59,7 @@ func (f *fakeGoogle) token(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// gmailTestServer returns a server wired to f and a handler signed in as sub-a (uid).
+// gmailTestServer returns a server wired to f and a handler of account sub-a (uid).
 func gmailTestServer(t *testing.T, f *fakeGoogle) (*Server, http.Handler, int64) {
 	t.Helper()
 	if f.codeScope == "" {
@@ -234,8 +234,6 @@ func TestGmailCallbackFailures(t *testing.T) {
 	cookie, q := beginGmailConnect(t, h)
 	assertGmailResult(t, gmailCallback(h, cookie, url.Values{"code": {"auth-code"}, "state": {"wrong-" + q.Get("state")}}), "failed")
 	assertGmailResult(t, gmailCallback(h, nil, url.Values{"code": {"auth-code"}, "state": {q.Get("state")}}), "failed")
-	// No session: redirect, not 401.
-	assertGmailResult(t, gmailCallback(s.routes(), cookie, url.Values{"code": {"auth-code"}, "state": {q.Get("state")}}), "failed")
 	assertGmailResult(t, gmailCallback(h, cookie, url.Values{"error": {"access_denied"}, "state": {q.Get("state")}}), "denied")
 	assertGmailResult(t, gmailCallback(h, cookie, url.Values{"error": {"server_error"}, "state": {q.Get("state")}}), "failed")
 	if f.exchanges.Load() != 0 {
@@ -319,7 +317,7 @@ func TestGmailListOrder(t *testing.T) {
 	if len(accounts) != 2 || accounts[0] != (GmailAccount{"222", "first@example.com"}) || accounts[1] != (GmailAccount{"111", "second@example.com"}) {
 		t.Fatalf("accounts = %+v", accounts)
 	}
-	testutil.Expect(t, testutil.Do(s.routes(), "GET", "/api/mail/gmail", ""), 401)
+	testutil.Expect(t, testutil.Do(s.routes(), "GET", "/api/mail/gmail", ""), 403)
 }
 
 func TestGmailInboxSuccess(t *testing.T) {
