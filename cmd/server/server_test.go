@@ -14,6 +14,7 @@ import (
 
 	"dashboard/internal/auth"
 	"dashboard/internal/calendar"
+	"dashboard/internal/customapi"
 	"dashboard/internal/hackathons"
 	"dashboard/internal/linkstatus"
 	"dashboard/internal/mail"
@@ -46,6 +47,7 @@ func newTestServer(t *testing.T, path string) (*server, http.Handler) {
 		t.Fatal(err)
 	}
 	s.mail = mail.New(db, google, tokens)
+	s.customAPI = customapi.New(db, tokens)
 	return s, asLogin(s.routes(), "a@example.com")
 }
 

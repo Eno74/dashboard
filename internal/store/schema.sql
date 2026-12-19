@@ -278,3 +278,20 @@ CREATE TABLE IF NOT EXISTS contest_autostart (
   launched_id  TEXT,
   launched_at  INTEGER
 ) STRICT;
+
+-- Sources of the custom API widget (internal/customapi). headers: the request headers as JSON
+-- [{name, value}], AES-256-GCM nonce(12) || ciphertext, AAD 'custom_apis:<user_id>:<id>'; only a
+-- masked hint of each value leaves the server. template: the display template JSON
+-- {list, fields: [{label, path}], limit}. ttl_seconds: how long an answer is served from the cache.
+CREATE TABLE IF NOT EXISTS custom_apis (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id     INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  title       TEXT    NOT NULL,
+  url         TEXT    NOT NULL,
+  headers     BLOB    NOT NULL,
+  template    TEXT    NOT NULL,
+  ttl_seconds INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS custom_apis_user ON custom_apis (user_id);

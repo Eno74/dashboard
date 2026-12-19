@@ -21,7 +21,16 @@ import { getGmailInbox, getMicrosoftMailBox, postImapMailBox } from '../../mail/
 import { getStocksLink, getStocksSummary } from '../../stockslink/api.ts';
 import { getServerStatus } from '../../serverstatus/api.ts';
 import { GITHUB_MAX_REPOS, getGithubRepos, isGithubRepo } from '../../github/api.ts';
-import { caches, getMailCache, getMealsCache, getTimetableCache, layoutStoreFor, refreshCache } from '../../lib/cache.ts';
+import { getCustomApiData, getCustomApis } from '../../customapi/api.ts';
+import {
+  caches,
+  getCustomApiDataCache,
+  getMailCache,
+  getMealsCache,
+  getTimetableCache,
+  layoutStoreFor,
+  refreshCache,
+} from '../../lib/cache.ts';
 import { keepFailedSources } from '../../hackathons/hackathons.ts';
 import { MAIL_PASSWORD_MISSING, mailAccountsStoreFor, readMailPassword } from '../../mail/mailAccounts.ts';
 import type { Dorm } from '../../lib/model.ts';
@@ -90,6 +99,33 @@ export async function refreshStocksWidget(): Promise<boolean> {
 /** The server's own machine, for the status owner; the server reads it once a minute. */
 export function refreshServerStatus(): Promise<boolean> {
   return refreshCache(caches.serverStatus, getServerStatus);
+}
+
+/** The account's custom API sources, for the custom API widgets' templates and editing. */
+export function refreshCustomApis(): Promise<boolean> {
+  return refreshCache(caches.customApis, getCustomApis);
+}
+
+function isCustomApiId(id: unknown): id is number {
+  return typeof id === 'number' && Number.isInteger(id) && id > 0;
+}
+
+/** One source's answer; the server serves it from its cache within the source's refresh interval. */
+export function refreshCustomApiData(id: number): Promise<boolean> {
+  return refreshCache(getCustomApiDataCache(id), () => getCustomApiData(id));
+}
+
+/** The refresher registered for 'customApiData'; a missing source id is a failed refresh. */
+export function refreshCustomApiDataFor(options: RefreshOptions): Promise<boolean> {
+  return isCustomApiId(options.customApiId) ? refreshCustomApiData(options.customApiId) : Promise.resolve(false);
+}
+
+/** The answers of every source a shown custom API widget uses. */
+export async function refreshActiveCustomApiData(): Promise<boolean> {
+  const ids = new Set<number>();
+  for (const options of activeRefreshOptions('customApiData')) if (isCustomApiId(options.customApiId)) ids.add(options.customApiId);
+  const results = await Promise.all([...ids].map(refreshCustomApiData));
+  return results.every(Boolean);
 }
 
 /** One ticker request per 20 markets for every market an active crypto widget shows. */
@@ -177,6 +213,8 @@ export async function refreshServer(): Promise<void> {
   let mail = isRefreshTargetActive('mail');
   let serverStatus = isRefreshTargetActive('serverStatus');
   let linkStatus = isRefreshTargetActive('linkStatus');
+  let customApis = isRefreshTargetActive('customApis');
+  const customApiIds = new Set<number>();
   for (const widget of layout?.widgets ?? []) {
     if (widget.type === 'meals') dorms.add(isDorm(widget.config.dorm) ? widget.config.dorm : 'kb');
     if (widget.type === 'stocks') stocks = true;
@@ -185,6 +223,13 @@ export async function refreshServer(): Promise<void> {
     if (widget.type === 'mail') mail = true;
     if (widget.type === 'server-status') serverStatus = true;
     if (widget.type === 'links') linkStatus = true;
+    if (widget.type === 'custom-api') {
+      customApis = true;
+      if (isCustomApiId(widget.config.apiId)) customApiIds.add(widget.config.apiId);
+    }
+  }
+  for (const options of activeRefreshOptions('customApiData')) {
+    if (isCustomApiId(options.customApiId)) customApiIds.add(options.customApiId);
   }
   for (const options of activeRefreshOptions('timetable')) {
     if (typeof options.semester === 'string' && isSemester(options.semester)) semesters.add(options.semester);
@@ -209,6 +254,8 @@ export async function refreshServer(): Promise<void> {
     ...(mail ? [refreshMail()] : []),
     ...(serverStatus ? [refreshServerStatus()] : []),
     ...(linkStatus ? [refreshLinkStatus()] : []),
+    ...(customApis ? [refreshCustomApis()] : []),
+    ...[...customApiIds].map(refreshCustomApiData),
     ...(isRefreshTargetActive('crypto') ? [refreshCrypto()] : []),
     ...(isRefreshTargetActive('githubRepos') ? [refreshGithubRepos()] : []),
   ]);

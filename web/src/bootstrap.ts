@@ -16,8 +16,11 @@ import {
 import {
   refreshCalendar,
   refreshContestHarness,
+  refreshActiveCustomApiData,
   refreshContestMarks,
   refreshCrypto,
+  refreshCustomApiDataFor,
+  refreshCustomApis,
   refreshEconomy,
   refreshGithubRepos,
   refreshHackathons,
@@ -46,6 +49,8 @@ const SERVER_STATUS_PERIOD_MS = 55_000;
 const LINK_STATUS_PERIOD_MS = 55_000;
 /** The server pulls the contest harness every 5 minutes; a shown widget or contests page reads it about once a minute. */
 const CONTEST_HARNESS_PERIOD_MS = 55_000;
+/** Answers of shown custom API widgets; the server serves each from its cache within the source's own interval. */
+const CUSTOM_API_PERIOD_MS = 55_000;
 /** Mail summaries; also covered by every server refresh, which restarts this period. */
 const MAIL_PERIOD_MS = 295_000;
 /** Crypto trades around the clock; its own timer polls while a crypto widget is on screen. */
@@ -81,6 +86,8 @@ export function startApp(): () => void {
     contestHarness: () => canRefresh() ? refreshContestHarness() : Promise.resolve(false),
     mail: (options) => canRefresh() ? refreshMail(options) : Promise.resolve(false),
     serverStatus: () => canRefresh() ? refreshServerStatus() : Promise.resolve(false),
+    customApis: () => canRefresh() ? refreshCustomApis() : Promise.resolve(false),
+    customApiData: (options) => canRefresh() ? refreshCustomApiDataFor(options) : Promise.resolve(false),
   });
 
   let serverAt = 0;
@@ -90,6 +97,7 @@ export function startApp(): () => void {
   let serverStatusAt = 0;
   let contestHarnessAt = 0;
   let linkStatusAt = 0;
+  let customApiAt = 0;
   let checkedAt = Date.now();
   let refreshedFor: string | null = null;
   const unsubscribeSession = subscribeSession(() => {
@@ -152,6 +160,10 @@ export function startApp(): () => void {
     if (canRefresh() && isRefreshTargetActive('linkStatus') && now - linkStatusAt >= LINK_STATUS_PERIOD_MS) {
       linkStatusAt = now;
       void refreshLinkStatus();
+    }
+    if (canRefresh() && isRefreshTargetActive('customApiData') && now - customApiAt >= CUSTOM_API_PERIOD_MS) {
+      customApiAt = now;
+      void refreshActiveCustomApiData();
     }
     if (canRefresh() && isRefreshTargetActive('contestHarness') && now - contestHarnessAt >= CONTEST_HARNESS_PERIOD_MS) {
       contestHarnessAt = now;

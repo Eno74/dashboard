@@ -209,6 +209,7 @@
 .widget-frame[data-type='mail'] { --widget-accent: #e8a0a0; }
 .widget-frame[data-type='server-status'] { --widget-accent: #8fd3a8; }
 .widget-frame[data-type='group'] { --widget-accent: #b8c4ff; }
+.widget-frame[data-type='custom-api'] { --widget-accent: #9fd8ff; }
 .widget-frame.is-editing {
   border-style: dashed;
   border-color: color-mix(in srgb, var(--widget-accent) 45%, transparent);

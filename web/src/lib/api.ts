@@ -25,14 +25,20 @@ export const TIMEOUT_MS = 10_000;
 export const CALENDAR_CONNECT_PATH = '/api/calendar/connect';
 export const CALENDAR_NOT_CONNECTED = 'Google 캘린더가 연결되어 있지 않습니다.';
 
+/** Header a server error may carry with a fixed word for its cause (lowercase letters, digits and `-`). */
+const REASON_HEADER = 'X-Dashboard-Reason';
+
 /** A non-2xx answer from the server. The message is fixed text; the body is never kept. */
 export class ServerError extends Error {
   readonly status: number;
+  /** The server's X-Dashboard-Reason word, or null; any other shape is dropped. */
+  readonly reason: string | null;
 
-  constructor(status: number) {
+  constructor(status: number, reason: string | null = null) {
     super(serverErrorMessage(status));
     this.name = 'ServerError';
     this.status = status;
+    this.reason = reason !== null && /^[a-z0-9-]{1,32}$/.test(reason) ? reason : null;
   }
 }
 
@@ -66,7 +72,7 @@ export async function request(path: string, init: RequestInit): Promise<Response
     throw new Error(unreachableMessage(kind));
   }
   noteServerAnswer(response.status);
-  if (!response.ok) throw new ServerError(response.status);
+  if (!response.ok) throw new ServerError(response.status, response.headers.get(REASON_HEADER));
   return response;
 }
 
