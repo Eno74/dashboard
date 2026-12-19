@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { type LayoutItem, ResponsiveGridLayout, verticalCompactor } from 'react-grid-layout';
 import { calcGridColWidth, calcGridItemWHPx } from 'react-grid-layout/core';
-import { BREAKPOINTS, breakpointFor, COLS, GRID_GAP, GRID_ROW_HEIGHT } from '../lib/layout.ts';
+import { BREAKPOINTS, breakpointFor, COLS, GRID_GAP, GRID_ROW_HEIGHT, gridWidthFor } from '../lib/layout.ts';
 import { useDashboardSurface, useWidgetEntrance } from '../space/portalTransition.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useGridWidth } from './useGridWidth.ts';
@@ -31,6 +31,8 @@ export function Dashboard() {
   const { width, containerRef, mounted } = useGridWidth();
   const autoScroll = useDragAutoScroll();
   const breakpoint = breakpointFor(width);
+  // Columns stop growing at MAX_COL_WIDTH; the grid is centred in the rest of the container.
+  const gridWidth = gridWidthFor(width);
   // While resizing, the grid item follows the pointer but the result snaps to
   // grid cells; the frame is drawn at the snapped size so it matches the outline.
   // It is pinned to the corner opposite the dragged handle, which stays put.
@@ -66,7 +68,7 @@ export function Dashboard() {
   const colWidth = calcGridColWidth({
     margin: MARGIN,
     containerPadding: CONTAINER_PADDING,
-    containerWidth: width,
+    containerWidth: gridWidth,
     cols: COLS[breakpoint],
     rowHeight: GRID_ROW_HEIGHT,
     maxRows: Number.POSITIVE_INFINITY,
@@ -170,7 +172,8 @@ export function Dashboard() {
         {account === null ? <AccessPanel session={session} /> : mounted && (
           <ResponsiveGridLayout
             key={account.id}
-            width={width}
+            width={gridWidth}
+            style={{ width: gridWidth, marginInline: 'auto' }}
             breakpoint={breakpoint}
             breakpoints={BREAKPOINTS}
             cols={COLS}

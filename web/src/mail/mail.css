@@ -63,7 +63,8 @@
 .mail-page-item[data-unread='true'] .mail-page-subject { font-weight: 650; color: var(--widget-accent); }
 .mail-page-folder:focus-visible, .mail-page-item:focus-visible { outline: 2px solid var(--widget-accent); outline-offset: -2px; }
 .mail-page-reader { overflow-wrap: anywhere; }
-.mail-page-reader-body { display: grid; gap: .8rem; justify-items: start; }
+/* A readable line length on wide screens; HTML mail is laid out for about 600-800px. */
+.mail-page-reader-body { display: grid; gap: .8rem; justify-items: start; max-width: 60rem; }
 .mail-page-reader-body h2 { margin: 0; font-size: clamp(1.25rem, 2vw, 1.8rem); line-height: 1.35; }
 .mail-page-reader-meta { display: flex; flex-wrap: wrap; gap: .3rem .8rem; color: #a7b4cc; font-size: .82rem; }
 .mail-page-reader-preview { width: 100%; border-top: 1px solid #dbe8ff26; padding-block: 1rem; line-height: 1.65; }

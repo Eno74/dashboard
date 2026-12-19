@@ -35,12 +35,17 @@ describe('defaultLayout', () => {
     expect(morningBottom).toBeLessThanOrEqual(marketsTop);
     expect(items.get('calendar-month')).toMatchObject({ x: 0, y: 0 });
 
-    const placed = [...items.values()];
-    for (const a of placed) {
-      for (const b of placed) {
-        if (a === b) continue;
-        const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-        expect(overlap, `${a.i} overlaps ${b.i}`).toBe(false);
+    const lgById = new Map((layout.layouts.lg ?? []).map((item) => [item.i, item]));
+    for (const breakpoint of ['xxl', 'xl', 'lg']) {
+      const placed = layout.layouts[breakpoint] ?? [];
+      expect(placed).toHaveLength(lgById.size);
+      for (const a of placed) {
+        expect([a.w, a.h], `${a.i} keeps its size on ${breakpoint}`).toEqual([lgById.get(a.i)?.w, lgById.get(a.i)?.h]);
+        for (const b of placed) {
+          if (a === b) continue;
+          const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+          expect(overlap, `${a.i} overlaps ${b.i} on ${breakpoint}`).toBe(false);
+        }
       }
     }
   });

@@ -38,17 +38,27 @@ export function isDashboardLayout(value: unknown): value is DashboardLayout {
 // Grid numbers shared by the dashboard grid and the page grid; styles/layout.css
 // repeats GRID_GAP (--grid-gap) and the lg/md widths in its media and container queries.
 
-/** Grid columns per screen-width range. Keys are the breakpoint names used in DashboardLayout.layouts. */
-export const COLS = { lg: 12, md: 8, sm: 4 } as const;
-
-/** Minimum container width in pixels of each range. */
-export const BREAKPOINTS = { lg: 1000, md: 640, sm: 0 } as const;
-
-/** Height in pixels of one dashboard grid row; widget heights count these rows. */
-export const GRID_ROW_HEIGHT = 48;
+/**
+ * Dashboard grid columns per screen-width range, widest first. Keys are the breakpoint names used in
+ * DashboardLayout.layouts. Wide screens get more columns instead of wider ones, so a widget keeps
+ * its size and the extra width holds more widgets.
+ */
+export const COLS = { xxl: 20, xl: 16, lg: 12, md: 8, sm: 4 } as const;
 
 /** Pixels between grid cells, horizontally and vertically. */
 export const GRID_GAP = 12;
+
+/** Widest a dashboard column grows; a wider container centres the grid until the next range starts. */
+export const MAX_COL_WIDTH = 120;
+
+/**
+ * Minimum container width in pixels of each range. xl and xxl start where their columns are 100px
+ * wide (cols * 100 + gaps), so columns stay between 100px and MAX_COL_WIDTH on wide screens.
+ */
+export const BREAKPOINTS = { xxl: 20 * 100 + 19 * GRID_GAP, xl: 16 * 100 + 15 * GRID_GAP, lg: 1000, md: 640, sm: 0 } as const;
+
+/** Height in pixels of one dashboard grid row; widget heights count these rows. */
+export const GRID_ROW_HEIGHT = 48;
 
 export interface Size {
   w: number;
@@ -61,8 +71,13 @@ const BREAKPOINT_NAMES = Object.keys(COLS) as (keyof typeof COLS)[];
 
 /** The breakpoint a container of this pixel width falls in. */
 export function breakpointFor(width: number): keyof typeof COLS {
-  if (width >= BREAKPOINTS.lg) return 'lg';
-  return width >= BREAKPOINTS.md ? 'md' : 'sm';
+  return BREAKPOINT_NAMES.find((name) => width >= BREAKPOINTS[name]) ?? 'sm';
+}
+
+/** Width of the dashboard grid in a container this wide: the container, capped so no column exceeds MAX_COL_WIDTH. */
+export function gridWidthFor(width: number): number {
+  const cols = COLS[breakpointFor(width)];
+  return Math.min(width, cols * MAX_COL_WIDTH + (cols - 1) * GRID_GAP);
 }
 
 function clamp(item: GridItem, cols: number): GridItem {
@@ -92,31 +107,57 @@ function flow(items: readonly { i: string; w: number; h: number }[], cols: numbe
   return placed;
 }
 
-/** A fixed grid position on the widest grid plus the stacking position on narrower ones. */
+/**
+ * Places items in order, each in the columns where it can sit highest (leftmost on a tie), so
+ * stacks of different heights fill a wider grid without gaps or overlaps.
+ */
+function pack(items: readonly { i: string; w: number; h: number }[], cols: number): GridItem[] {
+  const tops = new Array<number>(cols).fill(0);
+  return items.map((item) => {
+    const w = Math.max(1, Math.min(item.w, cols));
+    const h = Math.max(1, item.h);
+    let x = 0;
+    let y = Number.POSITIVE_INFINITY;
+    for (let left = 0; left + w <= cols; left++) {
+      const top = Math.max(...tops.slice(left, left + w));
+      if (top < y) {
+        x = left;
+        y = top;
+      }
+    }
+    tops.fill(y + h, x, x + w);
+    return { i: item.i, x, y, w, h };
+  });
+}
+
+/** A fixed position on the 12-column grid plus the stacking position on narrower ones. */
 export interface Placement extends GridItem {
   order: number;
 }
 
 /**
- * Layouts for fixed placements: the widest breakpoint as given, every narrower one stacked in
- * `order` (smallest first) and wrapped into rows like text.
+ * Layouts for fixed placements: the 12-column grid (lg) as given, every narrower one stacked in
+ * `order` (smallest first) and wrapped into rows like text. Wider grids are left to normalizeLayout,
+ * which packs them from lg.
  */
 export function placedLayouts(items: readonly Placement[]): Record<string, GridItem[]> {
   const stacked = [...items].sort((a, b) => a.order - b.order);
   const layouts: Record<string, GridItem[]> = {};
-  BREAKPOINT_NAMES.forEach((name, index) => {
-    layouts[name] =
-      index === 0 ? items.map((item) => clamp(item, COLS[name])) : flow(stacked, COLS[name], 0);
-  });
+  for (const name of BREAKPOINT_NAMES) {
+    if (COLS[name] === COLS.lg) layouts[name] = items.map((item) => clamp(item, COLS[name]));
+    else if (COLS[name] < COLS.lg) layouts[name] = flow(stacked, COLS[name], 0);
+  }
   return layouts;
 }
 
 /**
  * Returns a layout with a grid position in every known breakpoint for every
  * widget. A missing breakpoint is derived from the widest saved one in reading
- * order; widgets without a position are appended below the others. Positions
- * of widgets that are not in the document are dropped. Other breakpoint keys
- * are kept as they are.
+ * order: a wider grid packs each widget into the columns where it sits highest
+ * (a saved 12-column dashboard spreads over 16 or 20 columns at its own sizes),
+ * a narrower one wraps them into rows. Widgets without a position are appended
+ * below the others. Positions of widgets that are not in the document are
+ * dropped. Other breakpoint keys are kept as they are.
  */
 export function normalizeLayout(layout: DashboardLayout, sizeOf: SizeOf): DashboardLayout {
   const known = new Set(layout.widgets.map((widget) => widget.id));
@@ -132,7 +173,8 @@ export function normalizeLayout(layout: DashboardLayout, sizeOf: SizeOf): Dashbo
       }),
     );
   }
-  const reference = BREAKPOINT_NAMES.map((name) => saved.get(name)).find((items) => items !== undefined);
+  const referenceName = BREAKPOINT_NAMES.find((name) => saved.has(name));
+  const reference = referenceName === undefined ? undefined : saved.get(referenceName);
 
   const layouts: Record<string, GridItem[]> = { ...layout.layouts };
   for (const name of BREAKPOINT_NAMES) {
@@ -145,7 +187,8 @@ export function normalizeLayout(layout: DashboardLayout, sizeOf: SizeOf): Dashbo
       .filter((widget) => !placed.has(widget.id))
       .map((widget) => ({ i: widget.id, ...sizeOf(widget) }));
     if (own === undefined) {
-      layouts[name] = flow([...base, ...missing], cols, 0);
+      const wider = referenceName !== undefined && cols > COLS[referenceName];
+      layouts[name] = wider ? pack([...base, ...missing], cols) : flow([...base, ...missing], cols, 0);
     } else {
       const kept = own.map((item) => clamp(item, cols));
       const belowKept = kept.reduce((max, item) => Math.max(max, item.y + item.h), 0);

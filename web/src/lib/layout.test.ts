@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addWidget,
   breakpointFor,
+  gridWidthFor,
   normalizeLayout,
   placedLayouts,
   removeWidget,
@@ -19,6 +20,20 @@ describe('breakpointFor', () => {
     expect(breakpointFor(999)).toBe('md');
     expect(breakpointFor(640)).toBe('md');
     expect(breakpointFor(639)).toBe('sm');
+    expect(breakpointFor(1779)).toBe('lg');
+    expect(breakpointFor(1780)).toBe('xl');
+    expect(breakpointFor(2228)).toBe('xxl');
+  });
+});
+
+describe('gridWidthFor', () => {
+  it('caps columns at 120px and lets the next range take over at 100px columns', () => {
+    expect(gridWidthFor(1298)).toBe(1298);
+    // 12 columns of 120px and 11 gaps.
+    expect(gridWidthFor(1700)).toBe(1572);
+    expect(gridWidthFor(1824)).toBe(1824);
+    expect(gridWidthFor(2200)).toBe(2100);
+    expect(gridWidthFor(2464)).toBe(2464);
   });
 });
 
@@ -93,10 +108,41 @@ describe('normalizeLayout', () => {
   });
 
   it('keeps layouts of breakpoints it does not know', () => {
-    const xl = [{ i: 'a', x: 0, y: 0, w: 2, h: 2 }];
-    const layout: DashboardLayout = { version: 1, widgets: [widget('a')], layouts: { xl } };
+    const tv = [{ i: 'a', x: 0, y: 0, w: 2, h: 2 }];
+    const layout: DashboardLayout = { version: 1, widgets: [widget('a')], layouts: { tv } };
 
-    expect(normalizeLayout(layout, sizeOf).layouts.xl).toEqual(xl);
+    expect(normalizeLayout(layout, sizeOf).layouts.tv).toEqual(tv);
+  });
+
+  it('spreads a saved 12-column layout over wider grids at the same sizes, packed without overlaps', () => {
+    // A tall left column beside two short stacks, saved before the wider grids existed.
+    const lg = [
+      { i: 'tall', x: 0, y: 0, w: 4, h: 10 },
+      { i: 'b', x: 4, y: 0, w: 4, h: 3 },
+      { i: 'c', x: 8, y: 0, w: 4, h: 4 },
+      { i: 'd', x: 4, y: 3, w: 4, h: 3 },
+      { i: 'e', x: 8, y: 4, w: 4, h: 2 },
+    ];
+    const layout: DashboardLayout = {
+      version: 1,
+      widgets: ['tall', 'b', 'c', 'd', 'e'].map(widget),
+      layouts: { lg },
+    };
+
+    const result = normalizeLayout(layout, sizeOf);
+
+    expect(result.layouts.lg).toEqual(lg);
+    // 16 columns: d takes the empty fourth stack, then e goes under b, the lowest one.
+    expect(result.layouts.xl).toEqual([
+      { i: 'tall', x: 0, y: 0, w: 4, h: 10 },
+      { i: 'b', x: 4, y: 0, w: 4, h: 3 },
+      { i: 'c', x: 8, y: 0, w: 4, h: 4 },
+      { i: 'd', x: 12, y: 0, w: 4, h: 3 },
+      { i: 'e', x: 4, y: 3, w: 4, h: 2 },
+    ]);
+    expect(result.layouts.xxl?.map((item) => [item.i, item.x, item.y])).toEqual([
+      ['tall', 0, 0], ['b', 4, 0], ['c', 8, 0], ['d', 12, 0], ['e', 16, 0],
+    ]);
   });
 });
 
