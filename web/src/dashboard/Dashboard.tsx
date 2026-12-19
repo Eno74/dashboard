@@ -14,7 +14,11 @@ import {
 import { useDashboardSurface, useWidgetEntrance } from '../space/portalTransition.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useGridWidth } from './useGridWidth.ts';
-import { findWidget, widgetDefinitions } from '../widgets/registry.ts';
+import { findWidget, RETIRED_WIDGET_TYPES, widgetDefinitions } from '../widgets/registry.ts';
+import { GROUP_TYPE, groupConfigOf } from '../widgets/group.ts';
+import { JUMP_WIDGET_TYPES, usePendingJump } from '../lib/jump.ts';
+import type { DashboardPage } from '../lib/model.ts';
+import { PAGE_PANEL_ID, PageBar, tabId } from './PageBar.tsx';
 import { SearchBox } from '../start/SearchBox.tsx';
 import { useDashboardLayout } from './useDashboardLayout.ts';
 import { AccountMenu } from './AccountMenu.tsx';
@@ -24,11 +28,10 @@ import { WidgetFrame } from './WidgetFrame.tsx';
 import { Toast } from '../widgets/SaveStatus.tsx';
 import { ServerBanner } from '../layout/ServerBanner.tsx';
 import { settings, updateSettings } from '../lib/cache.ts';
-import { usePendingJump } from '../lib/jump.ts';
 import { useStore } from '../lib/useCached.ts';
 import { StatusBar } from './StatusBar.tsx';
 import { LinksView } from './LinksView.tsx';
-import { DASHBOARD_PAGE_ID, type DashboardView, viewOf, withView } from './viewMode.ts';
+import { type DashboardView, viewOf, withView } from './viewMode.ts';
 
 const MARGIN = [GRID_GAP, GRID_GAP] as const;
 /** The page shell already pads the grid. */
@@ -38,22 +41,39 @@ const GRID_DRAG_HANDLE = '.widget-frame.is-editing > .card-head';
 /** Controls in the head keep working instead of starting a drag. */
 const GRID_DRAG_CANCEL = 'button, a, input, select, textarea, label, [role="button"]';
 
+/** Whether a page shows a widget of this type, on its own or as a tab of a group. */
+function pageHolds(page: DashboardPage, type: string): boolean {
+  return page.widgets.some((widget) => widget.type === type || (widget.type === GROUP_TYPE &&
+    groupConfigOf(widget.config, RETIRED_WIDGET_TYPES).tabs.some((tab) => tab.type === type)));
+}
+
 // Dashboard view, opened from the start screen.
 export function Dashboard() {
   const { session, account } = useActiveAccount();
   const dashboard = useDashboardLayout(account?.id ?? null);
   const [editing, setEditing] = useState(false);
   const { statusBar, linksOnlyPages } = useStore(settings);
-  const view = viewOf(linksOnlyPages, DASHBOARD_PAGE_ID);
+  const { page: layout, pages } = dashboard;
+  const tabbed = pages.length > 1 || editing;
+  // Each page keeps its own view (widgets or links only).
+  const view = viewOf(linksOnlyPages, layout.id);
   const setView = (next: DashboardView) => {
     setEditing(false);
-    updateSettings({ linksOnlyPages: withView(linksOnlyPages, DASHBOARD_PAGE_ID, next) });
+    updateSettings({ linksOnlyPages: withView(linksOnlyPages, layout.id, next) });
   };
-  // A search-palette jump goes to a todo or memo widget; only the widget view holds them.
+  // A search-palette jump to a todo or memo shows the first page whose widgets hold it when the shown
+  // page has none, in the widget view (the links-only view holds neither).
   const jump = usePendingJump();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new jump switches the view
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new jump switches the page and view
   useEffect(() => {
-    if (jump !== null && view === 'links') setView('widgets');
+    if (jump === null) return;
+    const type = JUMP_WIDGET_TYPES[jump.kind];
+    const target = pageHolds(layout, type) ? layout : (pages.find((candidate) => pageHolds(candidate, type)) ?? layout);
+    if (target.id !== layout.id) dashboard.selectPage(target.id);
+    if (viewOf(linksOnlyPages, target.id) === 'links') {
+      setEditing(false);
+      updateSettings({ linksOnlyPages: withView(linksOnlyPages, target.id, 'widgets') });
+    }
   }, [jump]);
   const { width, containerRef, mounted } = useGridWidth();
   const autoScroll = useDragAutoScroll();
@@ -100,7 +120,6 @@ export function Dashboard() {
     rowHeight: GRID_ROW_HEIGHT,
     maxRows: Number.POSITIVE_INFINITY,
   });
-  const { layout } = dashboard;
   useWidgetEntrance(containerRef, mounted);
   useDashboardSurface(containerRef, mounted);
 
@@ -227,13 +246,32 @@ export function Dashboard() {
         <SearchBox />
       </div>
       {account !== null && <ServerBanner />}
+      {account !== null && (
+        <PageBar
+          pages={pages}
+          active={layout.id}
+          editing={editing}
+          onSelect={dashboard.selectPage}
+          onAdd={dashboard.addPage}
+          onRename={dashboard.renamePage}
+          onMove={dashboard.movePage}
+          onRemove={(id) => {
+            dashboard.removePage(id);
+            if (linksOnlyPages.includes(id)) updateSettings({ linksOnlyPages: withView(linksOnlyPages, id, 'widgets') });
+          }}
+        />
+      )}
       {account !== null && dashboard.unsaved && (
         <Toast alert>이 브라우저에 배치를 저장하지 못했습니다. 이 탭을 닫으면 방금 바꾼 배치가 사라집니다.</Toast>
       )}
-      <div ref={containerRef} className={editing ? 'dashboard-grid is-editing' : 'dashboard-grid'}>
+      <div
+        ref={containerRef}
+        className={editing ? 'dashboard-grid is-editing' : 'dashboard-grid'}
+        {...(account !== null && tabbed ? { id: PAGE_PANEL_ID, role: 'tabpanel', 'aria-labelledby': tabId(layout.id) } : {})}
+      >
         {account === null ? <AccessPanel session={session} /> : view === 'links' ? <LinksView /> : mounted && (
           <ResponsiveGridLayout
-            key={account.id}
+            key={`${account.id}:${layout.id}`}
             width={gridWidth}
             style={{ width: gridWidth, marginInline: 'auto' }}
             breakpoint={breakpoint}
@@ -278,6 +316,8 @@ export function Dashboard() {
                       : undefined
                   }
                   onRemove={() => dashboard.remove(widget.id)}
+                  moveTargets={pages.filter((page) => page.id !== layout.id)}
+                  onMove={(pageId) => dashboard.moveWidget(widget.id, pageId)}
                   onConfigChange={(config) => dashboard.setConfig(widget.id, config)}
                 />
               </div>

@@ -1,10 +1,8 @@
 // How a dashboard page is shown: its widgets, or only its links (links, eclass rooms). The choice
-// is kept per page in this browser's settings (`Settings.linksOnlyPages`).
+// is kept per page id in this browser's settings (`Settings.linksOnlyPages`). The page a layout saved
+// before pages becomes keeps the id 'main', so a choice saved then stays with that page.
 
 export type DashboardView = 'widgets' | 'links';
-
-/** Id of the dashboard's single page; the key its view is kept under. */
-export const DASHBOARD_PAGE_ID = 'main';
 
 export function viewOf(linksOnlyPages: readonly string[], pageId: string): DashboardView {
   return linksOnlyPages.includes(pageId) ? 'links' : 'widgets';

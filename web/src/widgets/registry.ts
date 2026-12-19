@@ -2,6 +2,7 @@
 // widgets/, one entry here and its place in lib/layoutConfig.ts; docs/architecture.md
 // section 7 lists the rest (a new data source, server resource) for widgets that need them.
 import type { ComponentType } from 'react';
+import { newId } from '../lib/id.ts';
 import { normalizeLayout, type Placement, placedLayouts, type Size } from '../lib/layout.ts';
 import { DASHBOARD_LAYOUT } from '../lib/layoutConfig.ts';
 import type { DashboardLayout, WidgetInstance } from '../lib/model.ts';
@@ -70,15 +71,6 @@ export function findWidget(type: string): WidgetDefinition | undefined {
 export function sizeOf(widget: WidgetInstance): Size {
   const slot = DASHBOARD_LAYOUT.slots.find((entry) => entry.widget === widget.type);
   return slot === undefined ? FALLBACK_SIZE : { w: slot.w, h: slot.h };
-}
-
-/** A random UUID v4. crypto.randomUUID needs a secure context, and this page may be served over plain http. */
-function newId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
-  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 export function createInstance(definition: WidgetDefinition): WidgetInstance {

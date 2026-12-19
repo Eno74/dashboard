@@ -26,6 +26,7 @@ import type {
   LinkStatus,
   MemoSection,
   Settings,
+  StoredDashboard,
   Timetable,
   TimetableSettings,
   Todo,
@@ -47,6 +48,7 @@ import type { ServerStatus } from '../serverstatus/model.ts';
 import type { GithubRepoReport } from '../github/model.ts';
 import { defineStore, removeStoredValues, type Store } from './store.ts';
 import { isDashboardLayout } from './layout.ts';
+import { isDashboardPages } from './pages.ts';
 
 export interface CacheError {
   message: string;
@@ -248,13 +250,14 @@ export const deviceLayoutStore = defineStore<DashboardLayout | null>('dashboard:
   isDashboardLayout(raw) ? raw : undefined,
 );
 
-const accountLayouts = new Map<number, Store<DashboardLayout | null>>();
+const accountLayouts = new Map<number, Store<StoredDashboard | null>>();
 
-export function layoutStoreFor(accountId: number): Store<DashboardLayout | null> {
+/** The account's dashboard on this device: its pages, or a single-grid layout saved before pages (read as the first page). */
+export function layoutStoreFor(accountId: number): Store<StoredDashboard | null> {
   let item = accountLayouts.get(accountId);
   if (item === undefined) {
-    item = defineStore<DashboardLayout | null>(`dashboard:layout:${accountId}`, null, (raw) =>
-      isDashboardLayout(raw) ? raw : undefined);
+    item = defineStore<StoredDashboard | null>(`dashboard:layout:${accountId}`, null, (raw) =>
+      isDashboardLayout(raw) || isDashboardPages(raw) ? raw : undefined);
     accountLayouts.set(accountId, item);
   }
   return item;
