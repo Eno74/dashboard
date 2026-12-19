@@ -96,6 +96,8 @@ export const DASHBOARD_LAYOUT: BoardPage = {
     { widget: 'memo', w: 4, h: 7, at: { x: 4, y: 25, order: 12 } },
     { widget: 'links', w: 4, h: 6, at: { x: 8, y: 17, order: 11 } },
     { widget: 'calendar', w: 4, h: 6 },
+    // Tabs of other widgets in one cell; tall enough for the tallest usual tab (mail, todos).
+    { widget: 'group', w: 4, h: 8 },
   ],
 };
 
