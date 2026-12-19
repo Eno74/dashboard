@@ -1,282 +1,114 @@
-// Package auth is Google sign-in and the session every other route is checked with.
+// Package auth names the account of every request from the tailnet identity `tailscale serve`
+// adds. There is no login: the dashboard is reachable only through tailscale serve (cmd/server
+// refuses every other connection), which removes a caller's own Tailscale-User-Login header and
+// sets it to the login of the tailnet user whose device made the request.
 package auth
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"io"
-	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
-	"time"
 
-	"dashboard/internal/oauth"
-	"dashboard/internal/ratelimit"
 	"dashboard/internal/shared"
 )
 
 const (
-	// SessionCookie holds the session token; the server stores only its SHA-256.
-	SessionCookie     = "__Host-dashboard_session"
-	oauthCookieName   = "__Host-dashboard_oauth"
-	sessionTTL        = 30 * 24 * time.Hour
-	sessionRenewBelow = 15 * 24 * time.Hour
-	// sessionMaxAge bounds renewal, so a stolen or forgotten session cannot live forever.
-	sessionMaxAge = 90 * 24 * time.Hour
-	calendarScope = "https://www.googleapis.com/auth/calendar.events"
-	// Grants given before calendar writes existed; they still read the calendar.
-	calendarReadonlyScope = "https://www.googleapis.com/auth/calendar.events.readonly"
-	// maxUpstreamBody bounds a token or userinfo response.
-	maxUpstreamBody = 4 << 20
+	// loginHeader is set by tailscale serve; a tagged device has none.
+	loginHeader = "Tailscale-User-Login"
+	loginsEnv   = "DASHBOARD_TAILNET_LOGINS"
+	// subPrefix marks users.google_sub of an account made for a tailnet login. Accounts made by
+	// the former Google sign-in keep their Google id there.
+	subPrefix = "tailscale:"
+	refusal   = "tailnet login not allowed"
 )
 
-var googleClient = &http.Client{Timeout: 15 * time.Second}
-
-// Server signs accounts in and resolves sessions.
+// Server resolves a request's tailnet login to its account.
 type Server struct {
-	db     *sql.DB
-	google *oauth.Google
-	tokens oauth.Sealer
-	// allowedEmails (lowercase) may create a new account; existing accounts always sign in.
-	allowedEmails map[string]bool
-	// forgetCalendar drops the calendar's cached access token of an account whose grant sign-in replaced.
-	forgetCalendar func(uid int64)
+	db *sql.DB
+	// logins (lowercase) are the tailnet logins that may use the dashboard.
+	logins map[string]bool
 }
 
-// New reads DASHBOARD_ALLOWED_EMAILS; sign-in stores the calendar grant sealed with tokens.
-func New(db *sql.DB, google *oauth.Google, tokens oauth.Sealer, forgetCalendar func(uid int64)) *Server {
-	s := &Server{db: db, google: google, tokens: tokens, allowedEmails: map[string]bool{}, forgetCalendar: forgetCalendar}
-	for _, email := range strings.Split(os.Getenv("DASHBOARD_ALLOWED_EMAILS"), ",") {
-		if email = strings.ToLower(strings.TrimSpace(email)); email != "" {
-			s.allowedEmails[email] = true
+// New reads DASHBOARD_TAILNET_LOGINS, the comma-separated tailnet logins that may use the
+// dashboard. It has no default: without one nobody could be let in.
+func New(db *sql.DB) (*Server, error) {
+	s := &Server{db: db, logins: map[string]bool{}}
+	for _, login := range strings.Split(os.Getenv(loginsEnv), ",") {
+		if login = strings.ToLower(strings.TrimSpace(login)); login != "" {
+			s.logins[login] = true
 		}
 	}
-	return s
+	if len(s.logins) == 0 {
+		return nil, errors.New("missing " + loginsEnv)
+	}
+	return s, nil
 }
 
-// Register adds /api/auth/*; login and callback count against signInLimit.
-func (s *Server) Register(mux *http.ServeMux, signInLimit *ratelimit.Limiter) {
-	mux.HandleFunc("GET /api/auth/login", signInLimit.Wrap(s.login))
-	mux.HandleFunc("GET /api/auth/callback", signInLimit.Wrap(s.callback))
+// Register adds /api/auth/me.
+func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/auth/me", s.Authed(s.me))
-	mux.HandleFunc("POST /api/auth/logout", s.logout)
 }
 
-func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	p := oauth.NewPKCE()
-	u, err := s.google.AuthURL(s.google.RedirectURL(), "openid email "+calendarScope, p)
-	if err != nil {
-		http.Error(w, "login unavailable", http.StatusInternalServerError)
-		return
+// login is the request's tailnet login, lowercase, and whether it may use the dashboard.
+func (s *Server) login(r *http.Request) (string, bool) {
+	values := r.Header.Values(loginHeader)
+	if len(values) != 1 {
+		return "", false
 	}
-	p.SetCookie(w, oauthCookieName)
-	http.Redirect(w, r, u, http.StatusSeeOther)
+	login := strings.ToLower(strings.TrimSpace(values[0]))
+	return login, s.logins[login]
 }
 
-func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	oauth.SetCookie(w, oauthCookieName, "", -1)
-	redirect := func(result string) { http.Redirect(w, r, "/?login="+result+"#/dashboard", http.StatusSeeOther) }
-	q := r.URL.Query()
-	if reason := q.Get("error"); reason != "" {
-		if reason == "access_denied" {
-			redirect("denied")
-		} else {
-			redirect("failed")
+// Gate answers 403 to every request, static files included, whose tailnet login is not allowed.
+func (s *Server) Gate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.login(r); !ok {
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, refusal, http.StatusForbidden)
+			return
 		}
-		return
-	}
-	verifier, ok := oauth.CallbackVerifier(r, oauthCookieName)
-	if !ok {
-		redirect("failed")
-		return
-	}
-	resp, err := s.google.PostToken(r.Context(), url.Values{"grant_type": {"authorization_code"}, "code": {q.Get("code")}, "redirect_uri": {s.google.RedirectURL()}, "code_verifier": {verifier}})
-	if err != nil {
-		log.Print("google sign-in: token exchange unavailable")
-		redirect("failed")
-		return
-	}
-	var tok oauth.TokenResponse
-	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, maxUpstreamBody)).Decode(&tok)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || decodeErr != nil || tok.AccessToken == "" {
-		log.Printf("google sign-in: token exchange status %d", resp.StatusCode)
-		redirect("failed")
-		return
-	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, oauth.UserinfoURL(), nil)
-	if err != nil {
-		redirect("failed")
-		return
-	}
-	req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
-	resp, err = googleClient.Do(req)
-	if err != nil {
-		log.Print("google sign-in: userinfo unavailable")
-		redirect("failed")
-		return
-	}
-	var user struct {
-		Sub           string `json:"sub"`
-		Email         string `json:"email"`
-		EmailVerified bool   `json:"email_verified"`
-	}
-	decodeErr = json.NewDecoder(io.LimitReader(resp.Body, maxUpstreamBody)).Decode(&user)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || decodeErr != nil || user.Sub == "" || user.Email == "" || !user.EmailVerified {
-		log.Print("google sign-in: invalid userinfo")
-		redirect("failed")
-		return
-	}
-	allowed, err := s.mayCreateOrSignIn(r.Context(), user.Sub, user.Email)
-	if err != nil {
-		log.Print("google sign-in: database failure")
-		redirect("failed")
-		return
-	}
-	if !allowed {
-		log.Print("google sign-in: account not allowed")
-		redirect("failed")
-		return
-	}
-	previous := ""
-	if cookie, err := r.Cookie(SessionCookie); err == nil {
-		previous = cookie.Value
-	}
-	session, err := s.signIn(r.Context(), user.Sub, user.Email, tok, previous)
-	if err != nil {
-		log.Print("google sign-in: database failure")
-		redirect("failed")
-		return
-	}
-	oauth.SetCookie(w, SessionCookie, session, int(sessionTTL.Seconds()))
-	redirect("ok")
+		next.ServeHTTP(w, r)
+	})
 }
 
-// mayCreateOrSignIn lets existing accounts in and only allow-listed emails create a new one,
-// so a public OAuth app cannot be used to fill the server with strangers' data.
-func (s *Server) mayCreateOrSignIn(ctx context.Context, sub, email string) (bool, error) {
-	if s.allowedEmails[strings.ToLower(email)] {
-		return true, nil
-	}
-	var exists bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE google_sub = ?)`, sub).Scan(&exists)
-	return exists, err
-}
-
-func (s *Server) signIn(ctx context.Context, sub, email string, tok oauth.TokenResponse, previous string) (string, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return "", err
-	}
-	defer tx.Rollback()
-	var uid int64
-	now := shared.NowMillis()
-	if err = tx.QueryRowContext(ctx, `INSERT INTO users (google_sub, email, created_at) VALUES (?, ?, ?) ON CONFLICT (google_sub) DO UPDATE SET email = excluded.email RETURNING id`, sub, email, now).Scan(&uid); err != nil {
-		return "", err
-	}
-	// Unowned legacy data must not be assigned by whoever signs in first.
-	hasCalendar := false
-	for _, scope := range strings.Fields(tok.Scope) {
-		if scope == calendarScope || scope == calendarReadonlyScope {
-			hasCalendar = true
-			break
-		}
-	}
-	if !hasCalendar {
-		_, err = tx.ExecContext(ctx, `DELETE FROM google_tokens WHERE user_id = ?`, uid)
-	} else if tok.RefreshToken != "" {
-		_, err = tx.ExecContext(ctx, `INSERT INTO google_tokens (user_id, refresh_token, updated_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET refresh_token = excluded.refresh_token, updated_at = excluded.updated_at`, uid, s.tokens.SealGoogle(uid, tok.RefreshToken), now)
-	}
-	if err != nil {
-		return "", err
-	}
-	if previous != "" {
-		hash := sha256.Sum256([]byte(previous))
-		if _, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, hash[:]); err != nil {
-			return "", err
-		}
-	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, now); err != nil {
-		return "", err
-	}
-	session := oauth.RandomToken()
-	hash := sha256.Sum256([]byte(session))
-	if _, err = tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)`, hash[:], uid, now+sessionTTL.Milliseconds(), now); err != nil {
-		return "", err
-	}
-	if err = tx.Commit(); err != nil {
-		return "", err
-	}
-	s.forgetCalendar(uid)
-	return session, nil
-}
-
-// Authed resolves the session cookie and calls h with its account, or answers 401. It marks every
-// response no-store and renews a session in its second half, up to sessionMaxAge after sign-in.
+// Authed calls h with the account of the request's tailnet login, or answers 403. It marks every
+// response no-store.
 func (s *Server) Authed(h func(http.ResponseWriter, *http.Request, int64)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		cookie, err := r.Cookie(SessionCookie)
+		login, ok := s.login(r)
+		if !ok {
+			http.Error(w, refusal, http.StatusForbidden)
+			return
+		}
+		uid, err := s.account(r.Context(), login)
 		if err != nil {
-			http.Error(w, "login required", http.StatusUnauthorized)
+			shared.InternalError(w, "read account", err)
 			return
-		}
-		hash := sha256.Sum256([]byte(cookie.Value))
-		var uid, expires, created int64
-		err = s.db.QueryRowContext(r.Context(), `SELECT user_id, expires_at, created_at FROM sessions WHERE token_hash = ?`, hash[:]).Scan(&uid, &expires, &created)
-		now := shared.NowMillis()
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && expires <= now) {
-			if err == nil {
-				_, _ = s.db.ExecContext(r.Context(), `DELETE FROM sessions WHERE token_hash = ?`, hash[:])
-			}
-			http.Error(w, "login required", http.StatusUnauthorized)
-			return
-		}
-		if err != nil {
-			shared.InternalError(w, "read session", err)
-			return
-		}
-		renewed := min(now+sessionTTL.Milliseconds(), created+sessionMaxAge.Milliseconds())
-		if expires-now < sessionRenewBelow.Milliseconds() && renewed > expires {
-			if _, err = s.db.ExecContext(r.Context(), `UPDATE sessions SET expires_at = ? WHERE token_hash = ?`, renewed, hash[:]); err != nil {
-				shared.InternalError(w, "renew session", err)
-				return
-			}
-			oauth.SetCookie(w, SessionCookie, cookie.Value, int((renewed-now)/1000))
 		}
 		h(w, r, uid)
 	}
 }
 
-// SessionUser resolves the session cookie without answering 401 or renewing, for redirect-only
-// endpoints such as the mail OAuth callbacks.
-func (s *Server) SessionUser(r *http.Request) (int64, bool) {
-	cookie, err := r.Cookie(SessionCookie)
-	if err != nil {
-		return 0, false
+// account is the account whose email is login: the one Google sign-in made for that address, or
+// one made now, on the login's first request.
+func (s *Server) account(ctx context.Context, login string) (int64, error) {
+	var uid int64
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE lower(email) = ? ORDER BY id LIMIT 1`, login).Scan(&uid)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return uid, err
 	}
-	hash := sha256.Sum256([]byte(cookie.Value))
-	var uid, expires int64
-	err = s.db.QueryRowContext(r.Context(), `SELECT user_id, expires_at FROM sessions WHERE token_hash = ?`, hash[:]).Scan(&uid, &expires)
-	return uid, err == nil && expires > shared.NowMillis()
+	err = s.db.QueryRowContext(ctx, `INSERT INTO users (google_sub, email, created_at) VALUES (?, ?, ?) ON CONFLICT (google_sub) DO UPDATE SET email = excluded.email RETURNING id`,
+		subPrefix+login, login, shared.NowMillis()).Scan(&uid)
+	return uid, err
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, uid int64) {
 	var email string
-	err := s.db.QueryRowContext(r.Context(), `SELECT email FROM users WHERE id = ?`, uid).Scan(&email)
-	if errors.Is(err, sql.ErrNoRows) {
-		http.Error(w, "login required", http.StatusUnauthorized)
-		return
-	}
-	if err != nil {
+	if err := s.db.QueryRowContext(r.Context(), `SELECT email FROM users WHERE id = ?`, uid).Scan(&email); err != nil {
 		shared.InternalError(w, "read account", err)
 		return
 	}
@@ -284,17 +116,4 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, uid int64) {
 		ID    int64  `json:"id"`
 		Email string `json:"email"`
 	}{uid, email})
-}
-
-func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	if cookie, err := r.Cookie(SessionCookie); err == nil {
-		hash := sha256.Sum256([]byte(cookie.Value))
-		if _, err := s.db.ExecContext(r.Context(), `DELETE FROM sessions WHERE token_hash = ?`, hash[:]); err != nil {
-			shared.InternalError(w, "delete session", err)
-			return
-		}
-	}
-	oauth.SetCookie(w, SessionCookie, "", -1)
-	w.WriteHeader(http.StatusNoContent)
 }

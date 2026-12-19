@@ -1,4 +1,4 @@
-// Package ratelimit limits public endpoints per client.
+// Package ratelimit limits requests per fixed window.
 package ratelimit
 
 import (
@@ -7,13 +7,7 @@ import (
 	"strconv"
 	"sync"
 	"time"
-
-	"dashboard/internal/shared"
 )
-
-// serverIP is the bind address host. cloudflared and tailscale serve run on ser8 itself,
-// so their proxied requests arrive from this address or loopback.
-const serverIP = "100.88.225.5"
 
 // rateLimiterMaxKeys bounds memory; when reached, expired windows are dropped first.
 const rateLimiterMaxKeys = 10000
@@ -72,17 +66,19 @@ func (l *Limiter) count(key string, w rateWindow, now time.Time) (bool, time.Dur
 	return true, 0
 }
 
-// Wrap answers 429 with Retry-After once the client's window is used up, else calls h.
+// Wrap answers 429 with Retry-After once the window of the connection's peer is used up, else
+// calls h. Every request arrives through tailscale serve on ser8 itself, so the routes it wraps
+// share one window: a bound on what the server does for the whole tailnet.
 func (l *Limiter) Wrap(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !l.Accept(w, clientIP(r)) {
+		if !l.Accept(w, peerHost(r)) {
 			return
 		}
 		h(w, r)
 	}
 }
 
-// Accept enforces the window for an authenticated identity or network client.
+// Accept enforces the window of key, an identity or a peer.
 func (l *Limiter) Accept(w http.ResponseWriter, key string) bool {
 	if ok, wait := l.allow(key); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
@@ -92,19 +88,10 @@ func (l *Limiter) Accept(w http.ResponseWriter, key string) bool {
 	return true
 }
 
-// clientIP is the address requests are limited by. CF-Connecting-IP is trusted only on
-// connections from ser8 itself (cloudflared); any other peer, including tailnet clients
-// connecting directly, is identified by its socket address. Requests through tailscale
-// serve carry no CF-Connecting-IP and share the ser8 address as one key.
-func clientIP(r *http.Request) string {
+func peerHost(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		host = r.RemoteAddr
-	}
-	if cf := r.Header.Get("CF-Connecting-IP"); cf != "" && (host == serverIP || shared.IsLoopback(host)) {
-		if ip := net.ParseIP(cf); ip != nil {
-			return ip.String()
-		}
+		return r.RemoteAddr
 	}
 	return host
 }

@@ -39,7 +39,7 @@ afterEach(() => {
 
 describe('server reach', () => {
   it('keeps a source failure its own when the server itself answers', async () => {
-    serve(502, 401);
+    serve(502, 403);
     const message = await failedMessage();
     await settled();
     const reach = getServerReach();
@@ -117,7 +117,7 @@ describe('server reach', () => {
     serve('no answer', 'no answer');
     await failedMessage();
     await settled();
-    serve(200, 401);
+    serve(200, 403);
     expect(await probeServer()).toBe(true);
     expect(getServerReach().downSince).toBeNull();
   });

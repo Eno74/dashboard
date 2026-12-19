@@ -8,7 +8,7 @@ import (
 	"dashboard/internal/testutil"
 )
 
-// routes is the contest part of the server's mux, with the session check replaced by testutil.Authed.
+// routes is the contest part of the server's mux, with the account check replaced by testutil.Authed.
 func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
 	s.Register(mux, testutil.Authed)

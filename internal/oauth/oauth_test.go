@@ -12,7 +12,7 @@ func setTestEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("GOOGLE_CLIENT_ID", "cid")
 	t.Setenv("GOOGLE_CLIENT_SECRET", "csecret")
-	t.Setenv("GOOGLE_REDIRECT_URL", "https://dash.test/api/auth/callback")
+	t.Setenv("GOOGLE_REDIRECT_URL", "https://dash.test/api/calendar/callback")
 	t.Setenv("DASHBOARD_TOKEN_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
 }
 
@@ -27,7 +27,7 @@ func TestLoad(t *testing.T) {
 	if _, _, err := Load(); err != nil {
 		t.Fatal(err)
 	}
-	for _, redirect := range []string{"http://dash.test/api/auth/callback", "https:///api/auth/callback", "https://dash.test/wrong", "https://user:secret@dash.test/api/auth/callback"} {
+	for _, redirect := range []string{"http://dash.test/api/calendar/callback", "https:///api/calendar/callback", "https://dash.test/api/auth/callback", "https://user:secret@dash.test/api/calendar/callback"} {
 		t.Run("invalid redirect", func(t *testing.T) {
 			t.Setenv("GOOGLE_REDIRECT_URL", redirect)
 			if _, _, err := Load(); err == nil || strings.Contains(err.Error(), redirect) {

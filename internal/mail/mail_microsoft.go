@@ -95,8 +95,7 @@ func (s *Server) connectMicrosoftMail(w http.ResponseWriter, r *http.Request, _ 
 	http.Redirect(w, r, u.String(), http.StatusSeeOther)
 }
 
-func (s *Server) microsoftMailCallback(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
+func (s *Server) microsoftMailCallback(w http.ResponseWriter, r *http.Request, uid int64) {
 	oauth.SetCookie(w, microsoftOAuthCookieName, "", -1)
 	redirect := func(result string) {
 		http.Redirect(w, r, "/?mail="+result+"&provider=microsoft#/mail", http.StatusSeeOther)
@@ -115,11 +114,6 @@ func (s *Server) microsoftMailCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	verifier, ok := oauth.CallbackVerifier(r, microsoftOAuthCookieName)
-	if !ok {
-		redirect("failed")
-		return
-	}
-	uid, ok := s.sessionUser(r)
 	if !ok {
 		redirect("failed")
 		return

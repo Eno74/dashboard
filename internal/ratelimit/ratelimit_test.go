@@ -29,35 +29,26 @@ func TestRateLimiterWindow(t *testing.T) {
 	}
 }
 
-func TestLimitedPerClient(t *testing.T) {
+// Requests are counted by the connection's peer: no header picks the window.
+func TestLimitedPerPeer(t *testing.T) {
 	h := New(20, time.Minute).Wrap(func(w http.ResponseWriter, r *http.Request) {})
-	login := func(remote, cf string) int {
-		req := httptest.NewRequest("GET", "/api/auth/login", nil)
+	get := func(remote, cf string) int {
+		req := httptest.NewRequest("GET", "/api/mail/image", nil)
 		req.RemoteAddr = remote
-		if cf != "" {
-			req.Header.Set("CF-Connecting-IP", cf)
-		}
+		req.Header.Set("CF-Connecting-IP", cf)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		return rec.Code
 	}
 	for range 20 {
-		if code := login(serverIP+":5000", "203.0.113.7"); code == 429 {
+		if code := get("100.64.0.1:5000", "203.0.113.7"); code == 429 {
 			t.Fatal("limited too early")
 		}
 	}
-	if code := login("127.0.0.1:5000", "203.0.113.7"); code != 429 {
-		t.Fatalf("21st tunnel request from same client: %d", code)
+	if code := get("100.64.0.1:6000", "203.0.113.8"); code != 429 {
+		t.Fatalf("21st request of the peer: %d", code)
 	}
-	// Another visitor behind the same tunnel has its own window.
-	if code := login(serverIP+":5000", "203.0.113.8"); code == 429 {
-		t.Fatal("other tunnel client limited")
-	}
-	// A direct peer cannot pick its key with a forged header.
-	for range 20 {
-		login("198.51.100.1:5000", "203.0.113.9")
-	}
-	if code := login("198.51.100.1:5000", "203.0.113.10"); code != 429 {
-		t.Fatalf("forged header escaped the limit: %d", code)
+	if code := get("100.64.0.2:5000", "203.0.113.7"); code == 429 {
+		t.Fatal("another peer limited")
 	}
 }

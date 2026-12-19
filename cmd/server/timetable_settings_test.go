@@ -114,7 +114,7 @@ func TestTimetableSettingsAccountIsolation(t *testing.T) {
 	s, a := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
 	bodyA := `{"semester":"2026-2","eclassCourses":{"2026-2":{"강의":"A123"}}}`
 	testutil.Expect(t, testutil.Do(a, "PUT", "/api/timetable-settings", bodyA), http.StatusNoContent)
-	b := withSession(s.routes(), signInForTest(t, s, "sub-b", "b@example.com"))
+	b := asLogin(s.routes(), "b@example.com")
 	expectTimetableSettings(t, b, `{"semester":null,"eclassCourses":{}}`)
 	bodyB := `{"semester":"2027-1","eclassCourses":{"2027-1":{"강의":"A456"}}}`
 	testutil.Expect(t, testutil.Do(b, "PUT", "/api/timetable-settings", bodyB), http.StatusNoContent)

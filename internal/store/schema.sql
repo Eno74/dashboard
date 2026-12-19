@@ -4,27 +4,19 @@
 -- IDs sent to clients (todos, memo_sections) use AUTOINCREMENT so a deleted ID is
 -- never reused while the other PC may still hold it in its cache.
 -- Columns added later (user_id, then subject_code and section of timetable_entries,
--- then created_at of sessions, then home and icon of links) are appended last in that order so that migrated
+-- then home and icon of links) are appended last in that order so that migrated
 -- databases (ALTER TABLE ADD COLUMN) and fresh ones have the same column order.
 -- user_id NULL marks rows created before accounts; they remain unowned.
 
+-- An account is found by its email, the tailnet login of the request (internal/auth).
+-- google_sub: the Google account id of an account the former Google sign-in made,
+-- 'tailscale:<login>' of one made for a tailnet login.
 CREATE TABLE IF NOT EXISTS users (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   google_sub TEXT    NOT NULL UNIQUE,
   email      TEXT    NOT NULL,
   created_at INTEGER NOT NULL
 ) STRICT;
-
--- token_hash: SHA-256 of the session cookie value. The cookie itself is not stored.
--- created_at caps renewal: a session never lives past created_at + 90 days.
-CREATE TABLE IF NOT EXISTS sessions (
-  token_hash BLOB    PRIMARY KEY,
-  user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-  expires_at INTEGER NOT NULL,
-  created_at INTEGER NOT NULL DEFAULT 0
-) STRICT;
-
-CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
 
 -- refresh_token: AES-256-GCM nonce(12) || ciphertext, AAD 'google_tokens:<user_id>'.
 CREATE TABLE IF NOT EXISTS google_tokens (

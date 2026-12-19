@@ -37,11 +37,13 @@ powershell -ExecutionPolicy Bypass -File scripts/deploy.ps1
 ## 배포 후
 
 - 성공 출력: `deployed to dashboard@ser8:<RemoteDir> (dashboard restarted)`.
-- 확인 주소: `https://dash.eno74.party` (Google 로그인은 이 주소에서) 또는 `https://ser8.tail2ba958.ts.net` (tailnet 내부). 정적 앱은 서비스 워커가 캐시하므로 새로고침 두 번 또는 강력 새로고침이 필요할 수 있다.
+- 확인 주소: `https://ser8.tail2ba958.ts.net` (tailnet 기기에서만 열리고 로그인 화면이 없다. 공개 주소는 없다). 정적 앱은 서비스 워커가 캐시하므로 새로고침 두 번 또는 강력 새로고침이 필요할 수 있다.
+- 서버는 `tailscale serve`의 연결만 받는다. ser8 안에서 `curl http://100.88.225.5:8090/`으로 확인하면 연결이 바로 닫히는 것이 정상이며, 확인은 tailnet 주소로 한다.
 - 웹을 되돌려야 하면 직전 빌드가 ser8의 `<RemoteDir>/web/dist.old`에 남아 있다. 서버 바이너리 이전 버전은 남지 않는다.
 
 ## 문제
 
 - ssh/scp 실패: tailnet 연결과 `ssh dashboard@ser8` 키 인증을 먼저 확인한다.
 - `systemctl is-active` 실패: 사용자에게 `journalctl -u dashboard -n 50` 확인을 요청한다. 로그에 비밀값이 섞일 수 있으니 출력 전체를 보고에 붙이지 않는다.
-- 캘린더 403: 이 계정의 refresh token이 없거나 만료됐다. 위젯의 'Google 캘린더 연결'로 다시 동의한다(`docs/architecture.md` 'Google 로그인 설정').
+- 캘린더 403: 이 계정의 refresh token이 없거나 만료됐다. 위젯의 'Google 캘린더 연결'로 다시 동의한다(`docs/architecture.md` 'Google 캘린더 연결 설정').
+- 모든 주소가 403 `tailnet login not allowed`: 그 기기의 tailnet 로그인이 `server.env`의 `DASHBOARD_TAILNET_LOGINS`에 없거나 태그된 기기다.

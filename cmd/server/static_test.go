@@ -140,6 +140,21 @@ func TestStaticAbsentWebDirKeepsAPIWorking(t *testing.T) {
 	testutil.Expect(t, testutil.Do(h, "GET", "/api/todos", ""), http.StatusOK)
 }
 
+// Without an allowed tailnet login nothing is served: not the homepage, not a file, not the API.
+func TestEverythingNeedsAnAllowedLogin(t *testing.T) {
+	s, _ := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	_, s.webDir = newStaticServer(t)
+	for name, h := range map[string]http.Handler{"no login": s.routes(), "stranger": asLogin(s.routes(), "stranger@example.com")} {
+		for _, target := range []string{"/", "/sw.js", "/assets/app.js", "/api/auth/me", "/api/todos", "/api/meals?dorm=invalid", "/api/layout", "/api/nothing"} {
+			rec := testutil.Do(h, "GET", target, "")
+			if rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "home") {
+				t.Errorf("%s: GET %s = %d", name, target, rec.Code)
+			}
+		}
+	}
+	testutil.Expect(t, testutil.Do(asLogin(s.routes(), "b@example.com"), "GET", "/", ""), http.StatusOK)
+}
+
 func doOrigin(h http.Handler, method, target, body, origin string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
 	req.Host = "dash.tailnet.ts.net"
@@ -156,8 +171,7 @@ func TestCrossOriginWritesRejected(t *testing.T) {
 	const self = "https://dash.tailnet.ts.net"
 	const todo = `{"title":"a"}`
 
-	// Same HTTPS origin is allowed. With the session cookie and no Origin, only a
-	// browser-marked same-origin request is.
+	// Same HTTPS origin is allowed. Without Origin, only a browser-marked same-origin request is.
 	testutil.Expect(t, doOrigin(h, "POST", "/api/todos", todo, self), http.StatusCreated)
 	testutil.Expect(t, doOrigin(h, "POST", "/api/todos", todo, ""), http.StatusForbidden)
 	testutil.Expect(t, testutil.Do(h, "POST", "/api/todos", todo), http.StatusCreated)
@@ -191,5 +205,41 @@ func TestCrossOriginWritesRejected(t *testing.T) {
 	testutil.Expect(t, rec, http.StatusOK)
 	if got := strings.Count(rec.Body.String(), `"title"`); got != 2 {
 		t.Fatalf("todos = %s", rec.Body.String())
+	}
+}
+
+// The tailnet identity comes with every request of the owner's browser, so another site's page
+// must not read the API through it: only the dashboard's own pages and navigations may.
+func TestCrossSiteAPIReadsRejected(t *testing.T) {
+	h, _ := newStaticServer(t)
+	get := func(target, site, mode string) int {
+		req := httptest.NewRequest("GET", target, nil)
+		if site != "" {
+			req.Header.Set("Sec-Fetch-Site", site)
+			req.Header.Set("Sec-Fetch-Mode", mode)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, tc := range []struct {
+		target, site, mode string
+		want               int
+	}{
+		{"/api/todos", "same-origin", "cors", http.StatusOK},
+		{"/api/todos", "none", "navigate", http.StatusOK}, // typed into the address bar
+		{"/api/todos", "", "", http.StatusOK},             // not a browser
+		{"/api/todos", "cross-site", "cors", http.StatusForbidden},
+		{"/api/todos", "cross-site", "no-cors", http.StatusForbidden}, // <img>, <script>
+		{"/api/todos", "same-site", "no-cors", http.StatusForbidden},  // another tailnet service
+		{"/api/mail/image?url=https%3A%2F%2Fexample.com%2Fa.png", "cross-site", "no-cors", http.StatusForbidden},
+		// A provider returning to an OAuth callback is a navigation from another site.
+		{"/api/calendar/callback?error=access_denied", "cross-site", "navigate", http.StatusSeeOther},
+		{"/", "cross-site", "navigate", http.StatusOK},
+		{"/assets/app.js", "cross-site", "no-cors", http.StatusOK},
+	} {
+		if got := get(tc.target, tc.site, tc.mode); got != tc.want {
+			t.Errorf("GET %s from %s (%s) = %d, want %d", tc.target, tc.site, tc.mode, got, tc.want)
+		}
 	}
 }

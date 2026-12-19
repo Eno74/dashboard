@@ -172,7 +172,7 @@ func storedPanel(t *testing.T, p *Panel) [3]string {
 // channel gets a panel of its own.
 func TestPanelKeepsOneMessage(t *testing.T) {
 	api, url := newFakeAPI(t)
-	b, _ := newBot(t, &contestApp, url)
+	b := newBot(t, &contestApp, url)
 	db, err := store.Open(filepath.Join(t.TempDir(), "d.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -280,7 +280,7 @@ type updateResponse struct {
 // own custom_ids are accepted.
 func TestPanelButtons(t *testing.T) {
 	api, url := newFakeAPI(t)
-	b, key := newBot(t, &contestApp, url)
+	b := newBot(t, &contestApp, url)
 	db, err := store.Open(filepath.Join(t.TempDir(), "d.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -292,7 +292,7 @@ func TestPanelButtons(t *testing.T) {
 	p.Update(context.Background())
 	api.take()
 	press := func(customID, user, message string) *httptest.ResponseRecorder {
-		return serve(Answers{}, signed(b, key, testNow, buttonBody(customID, user, message)), b)
+		return serve(Answers{}, b, buttonBody(customID, user, message))
 	}
 	update := func(name string, rec *httptest.ResponseRecorder) sentMessage {
 		t.Helper()
@@ -349,59 +349,26 @@ func TestPanelButtons(t *testing.T) {
 	}
 
 	// The status bot keeps no panel and takes no presses.
-	status, statusKey := newBot(t, &statusApp, url)
+	status := newBot(t, &statusApp, url)
 	if status.KeepPanel(db, testLink, content.render, nil) != nil {
 		t.Fatal("status bot keeps a panel")
 	}
-	if rec := serve(Answers{}, signed(status, statusKey, testNow, buttonBody("panel:progress", testOwner, "901")), status); rec.Code != http.StatusBadRequest {
+	if rec := serve(Answers{}, status, buttonBody("panel:progress", testOwner, "901")); rec.Code != http.StatusBadRequest {
 		t.Fatalf("status bot press = %d", rec.Code)
 	}
 }
 
-// A signed request is answered once: its id is remembered until its signature expires.
-// Discord's PING carries nothing to repeat and is not tracked.
-func TestInteractionReplay(t *testing.T) {
-	b, key := newBot(t, &contestApp, "")
-	answers := Answers{Contest: func(string) string { return "list" }}
-	body := commandBody("contest", testOwner, "")
-	if rec := serve(answers, signed(b, key, testNow, body), b); rec.Code != http.StatusOK {
-		t.Fatalf("first = %d", rec.Code)
-	}
-	for name, req := range map[string]*http.Request{
-		"same request":          signed(b, key, testNow, body),
-		"same id, signed later": signed(b, key, testNow.Add(time.Minute), body),
-		"same id, other body":   signed(b, key, testNow, strings.Replace(body, `"contest"`, `"status"`, 1)),
-	} {
-		if rec := serve(answers, req, b); rec.Code != http.StatusUnauthorized {
-			t.Errorf("%s = %d, want 401", name, rec.Code)
-		}
-	}
-	for range 2 {
-		if rec := serve(answers, signed(b, key, testNow, ping), b); rec.Code != http.StatusOK {
-			t.Fatalf("ping = %d", rec.Code)
-		}
-	}
-	if rec := serve(answers, signed(b, key, testNow, `{"type":2,"data":{"name":"contest"}}`), b); rec.Code != http.StatusBadRequest {
-		t.Fatalf("command without an id = %d", rec.Code)
-	}
-	// Once the signature has expired the id is forgotten.
-	b.now = func() time.Time { return testNow.Add(signatureWindow + time.Second) }
-	if rec := serve(answers, signed(b, key, b.now(), commandBody("contest", testOwner, "")), b); rec.Code != http.StatusOK {
-		t.Fatalf("later = %d", rec.Code)
-	}
-	if n := len(b.seen.until); n != 1 {
-		t.Fatalf("remembered %d ids", n)
-	}
-}
-
-// Signed interactions have independent windows for each Discord user.
+// Interactions have independent windows for each Discord user.
 func TestInteractionRateLimit(t *testing.T) {
-	b, key := newBot(t, &contestApp, "")
-	mux := http.NewServeMux()
-	b.Register(mux, ratelimit.New(1, time.Minute), noAnswers(t))
+	b := newBot(t, &contestApp, "")
+	limited := &interactions{answers: noAnswers(t), limit: ratelimit.New(1, time.Minute)}
 	for i, user := range []string{testOther, testOther, "987"} {
 		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, signed(b, key, testNow, commandBody("contest", user, "")))
+		var in interaction
+		if err := json.Unmarshal([]byte(commandBody("contest", user, "")), &in); err != nil {
+			t.Fatal(err)
+		}
+		b.answer(rec, &in, limited)
 		if (rec.Code == http.StatusTooManyRequests) != (i == 1) {
 			t.Fatalf("request %d: %d", i, rec.Code)
 		}
@@ -438,7 +405,7 @@ func TestEmbedLimits(t *testing.T) {
 // in its view with the other button.
 func TestPanelAutoStartSwitch(t *testing.T) {
 	api, url := newFakeAPI(t)
-	b, key := newBot(t, &contestApp, url)
+	b := newBot(t, &contestApp, url)
 	db, err := store.Open(filepath.Join(t.TempDir(), "d.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -461,7 +428,7 @@ func TestPanelAutoStartSwitch(t *testing.T) {
 		t.Fatalf("panel = %q", bodies)
 	}
 	press := func(customID, user string) *httptest.ResponseRecorder {
-		return serve(Answers{}, signed(b, key, testNow, buttonBody(customID, user, "901")), b)
+		return serve(Answers{}, b, buttonBody(customID, user, "901"))
 	}
 	if rec := press("autostart:on", testOther); !strings.Contains(rec.Body.String(), buttonRefusal) || len(set) != 0 {
 		t.Fatalf("another member = %s, set %v", rec.Body, set)

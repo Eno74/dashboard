@@ -6,14 +6,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
-	"dashboard/internal/ratelimit"
 	"dashboard/internal/store"
 	"dashboard/internal/testutil"
 )
 
-// newTestServer returns a mail server on a fresh database and a handler signed in as sub-a.
+// newTestServer returns a mail server on a fresh database and a handler of account sub-a.
 func newTestServer(t *testing.T, path string) (*Server, http.Handler) {
 	t.Helper()
 	db, err := store.Open(path)
@@ -22,14 +20,14 @@ func newTestServer(t *testing.T, path string) (*Server, http.Handler) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	google, tokens := testutil.OAuth(t)
-	s := New(db, google, tokens, testutil.SessionUser)
+	s := New(db, google, tokens)
 	return s, testutil.AsUser(s.routes(), testutil.AddUser(t, db, "sub-a", "a@example.com"))
 }
 
-// routes registers this package's routes as cmd/server does, with the test session check.
+// routes registers this package's routes as cmd/server does, with the test account check.
 func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
-	s.Register(mux, testutil.Authed, ratelimit.New(20, time.Minute))
+	s.Register(mux, testutil.Authed)
 	return mux
 }
 

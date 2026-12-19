@@ -6,7 +6,7 @@ import type { HackathonFilter } from '../hackathons/model.ts';
 
 // ---- ser8 server resources ----
 
-/** The signed-in Google account (GET /api/auth/me). `id` is the server's account id. */
+/** The account of this device's tailnet login (GET /api/auth/me). `id` is the server's account id, `email` the login. */
 export interface Account {
   id: number;
   email: string;

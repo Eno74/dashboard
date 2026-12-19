@@ -36,7 +36,7 @@ func TestThreadReuseAndDeferredApproval(t *testing.T) {
 		}
 	}))
 	defer api.Close()
-	b, key := newBot(t, &contestApp, api.URL)
+	b := newBot(t, &contestApp, api.URL)
 	db, err := store.Open(filepath.Join(t.TempDir(), "d.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestThreadReuseAndDeferredApproval(t *testing.T) {
 			data["components"] = []any{map[string]any{"components": []any{map[string]any{"custom_id": "text", "value": note}}}}
 		}
 		raw, _ := json.Marshal(map[string]any{"id": interactionID(), "type": typ, "user": map[string]string{"id": user}, "channel_id": "123", "data": data})
-		return serve(noAnswers(t), signed(b, key, testNow, string(raw)), b).Body.String()
+		return serve(noAnswers(t), b, string(raw)).Body.String()
 	}
 	if !strings.Contains(press(testOther, "note", 5, "unauthorized"), buttonRefusal) {
 		t.Fatal("nonowner modal accepted")
@@ -124,7 +124,7 @@ func TestThreadRecovery(t *testing.T) {
 				}
 			}))
 			defer api.Close()
-			b, _ := newBot(t, &contestApp, api.URL)
+			b := newBot(t, &contestApp, api.URL)
 			db, err := store.Open(filepath.Join(t.TempDir(), "threads.db"))
 			if err != nil {
 				t.Fatal(err)
@@ -155,7 +155,7 @@ func TestGlobalStopControls(t *testing.T) {
 	posted := make(chan struct{}, 2)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { posted <- struct{}{} }))
 	defer api.Close()
-	b, _ := newBot(t, &contestApp, api.URL)
+	b := newBot(t, &contestApp, api.URL)
 	commands := make(chan shared.Command, 2)
 	b.EnableCommands(func(_ context.Context, c shared.Command) shared.CommandResult {
 		commands <- c
@@ -213,7 +213,7 @@ func TestThreadPost(t *testing.T) {
 		}
 	}))
 	defer api.Close()
-	b, _ := newBot(t, &contestApp, api.URL)
+	b := newBot(t, &contestApp, api.URL)
 	db, err := store.Open(filepath.Join(t.TempDir(), "post.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -302,7 +302,7 @@ func TestThreadFile(t *testing.T) {
 		fmt.Fprint(w, `{}`)
 	}))
 	defer api.Close()
-	b, _ := newBot(t, &contestApp, api.URL)
+	b := newBot(t, &contestApp, api.URL)
 	db, err := store.Open(filepath.Join(t.TempDir(), "file.db"))
 	if err != nil {
 		t.Fatal(err)

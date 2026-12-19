@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"embed"
 
-	"dashboard/internal/shared"
-
 	_ "modernc.org/sqlite"
 )
 
@@ -50,9 +48,6 @@ func applySchema(db *sql.DB, schema string) error {
 	if err = addTimetableCodeColumns(tx); err != nil {
 		return err
 	}
-	if err = addSessionCreatedColumn(tx); err != nil {
-		return err
-	}
 	if err = addContestMarkSnapshotColumns(tx); err != nil {
 		return err
 	}
@@ -63,6 +58,10 @@ func applySchema(db *sql.DB, schema string) error {
 		return err
 	}
 	if _, err = tx.Exec(schema); err != nil {
+		return err
+	}
+	// Sessions ended with the Google sign-in: the tailnet identity names the account now.
+	if _, err = tx.Exec(`DROP TABLE IF EXISTS sessions`); err != nil {
 		return err
 	}
 	var hasFinished bool
@@ -144,23 +143,6 @@ func addTimetableCodeColumns(tx *sql.Tx) error {
 		}
 	}
 	return nil
-}
-
-// addSessionCreatedColumn appends sessions.created_at. Existing sessions count as
-// created now, so they get the full maximum lifetime instead of ending at once.
-func addSessionCreatedColumn(tx *sql.Tx) error {
-	var exists, has bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions')`).Scan(&exists); err != nil || !exists {
-		return err
-	}
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'created_at')`).Scan(&has); err != nil || has {
-		return err
-	}
-	if _, err := tx.Exec(`ALTER TABLE sessions ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0`); err != nil {
-		return err
-	}
-	_, err := tx.Exec(`UPDATE sessions SET created_at = ?`, shared.NowMillis())
-	return err
 }
 
 // addLinkHomeColumn appends links.home. Links saved before it stay start-screen shortcuts.

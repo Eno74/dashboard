@@ -187,13 +187,13 @@ func TestImapHandlerRejectsPrivateHost(t *testing.T) {
 	}
 }
 
-func TestImapRouteRequiresSession(t *testing.T) {
+func TestImapRouteNeedsAnAccount(t *testing.T) {
 	s, h := newTestServer(t, filepath.Join(t.TempDir(), "imap.db"))
 	body := imapBody(t, "127.0.0.1", "user", "pass")
 	for _, tc := range []struct {
 		h      http.Handler
 		status int
-	}{{s.routes(), http.StatusUnauthorized}, {h, http.StatusBadRequest}} {
+	}{{s.routes(), http.StatusForbidden}, {h, http.StatusBadRequest}} {
 		req := httptest.NewRequest(http.MethodPost, "/api/mail/imap", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Sec-Fetch-Site", "same-origin")

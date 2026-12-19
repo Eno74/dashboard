@@ -36,8 +36,6 @@ type Server struct {
 	db     *sql.DB
 	google *oauth.Google
 	tokens oauth.Sealer
-	// sessionUser resolves the session cookie for the OAuth callbacks, which redirect instead of answering 401.
-	sessionUser func(*http.Request) (int64, bool)
 
 	microsoft   *microsoftConfig // nil: Microsoft mail not configured
 	msTokens    oauth.AccessTokens[int64]
@@ -45,17 +43,16 @@ type Server struct {
 }
 
 // New reads the Microsoft client (MICROSOFT_*); without it only Microsoft mail is off.
-func New(db *sql.DB, google *oauth.Google, tokens oauth.Sealer, sessionUser func(*http.Request) (int64, bool)) *Server {
-	return &Server{db: db, google: google, tokens: tokens, sessionUser: sessionUser, microsoft: loadMicrosoftConfig()}
+func New(db *sql.DB, google *oauth.Google, tokens oauth.Sealer) *Server {
+	return &Server{db: db, google: google, tokens: tokens, microsoft: loadMicrosoftConfig()}
 }
 
-// Register adds the mail routes. authed checks the session; the OAuth callbacks, which resolve the
-// session themselves, count against signInLimit, the limit sign-in uses.
-func (s *Server) Register(mux *http.ServeMux, authed func(func(http.ResponseWriter, *http.Request, int64)) http.HandlerFunc, signInLimit *ratelimit.Limiter) {
+// Register adds the mail routes. authed names the account of each request.
+func (s *Server) Register(mux *http.ServeMux, authed func(func(http.ResponseWriter, *http.Request, int64)) http.HandlerFunc) {
 	// Gmail inbox summaries and opened message bodies of any connected Google account
 	mux.HandleFunc("GET /api/mail/gmail", authed(s.listGmailAccounts))
 	mux.HandleFunc("GET /api/mail/gmail/connect", authed(s.connectGmailMail))
-	mux.HandleFunc("GET /api/mail/gmail/callback", signInLimit.Wrap(s.gmailMailCallback))
+	mux.HandleFunc("GET /api/mail/gmail/callback", authed(s.gmailMailCallback))
 	mux.HandleFunc("GET /api/mail/gmail/{id}/inbox", authed(s.getGmailInbox))
 	mux.HandleFunc("GET /api/mail/gmail/{id}/messages/{message}", authed(s.getGmailMessage))
 	mux.HandleFunc("DELETE /api/mail/gmail/{id}", authed(s.disconnectGmailMail))
@@ -64,8 +61,8 @@ func (s *Server) Register(mux *http.ServeMux, authed func(func(http.ResponseWrit
 	mux.HandleFunc("GET /api/mail/microsoft/messages/{message}", authed(s.getMicrosoftMessage))
 	mux.HandleFunc("DELETE /api/mail/microsoft", authed(s.disconnectMicrosoftMail))
 	mux.HandleFunc("GET /api/mail/microsoft/connect", authed(s.connectMicrosoftMail))
-	mux.HandleFunc("GET /api/mail/microsoft/callback", signInLimit.Wrap(s.microsoftMailCallback))
-	// IMAP inbox summary and opened message bodies; each request opens an outbound connection, so both share one per-client limit
+	mux.HandleFunc("GET /api/mail/microsoft/callback", authed(s.microsoftMailCallback))
+	// IMAP inbox summary and opened message bodies; each request opens an outbound connection, so both share one limit
 	imapLimit := ratelimit.New(30, time.Minute)
 	mux.HandleFunc("POST /api/mail/imap", imapLimit.Wrap(authed(s.postImapMailBox)))
 	mux.HandleFunc("POST /api/mail/imap/messages/{uid}", imapLimit.Wrap(authed(s.postImapMessage)))

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -17,7 +18,7 @@ import (
 	"dashboard/internal/testutil"
 )
 
-// newTestServer returns a calendar server on a fresh database and a handler signed in as sub-a,
+// newTestServer returns a calendar server on a fresh database and a handler of account sub-a,
 // which has no calendar grant.
 func newTestServer(t *testing.T, path string) (*Server, http.Handler) {
 	t.Helper()
@@ -37,8 +38,8 @@ func (s *Server) routes() http.Handler {
 	return mux
 }
 
-// calendarSession stores the calendar grant refresh for account sub, as sign-in does, and returns a
-// handler signed in as sub.
+// calendarSession stores the calendar grant refresh for account sub, as the consent does, and returns a
+// handler of account sub.
 func calendarSession(t *testing.T, s *Server, sub, refresh string) http.Handler {
 	t.Helper()
 	var uid int64
@@ -502,4 +503,117 @@ func doJSON(h http.Handler, method, target, body string) *httptest.ResponseRecor
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
+}
+
+// consent starts the calendar consent as h and returns its state cookie and the consent URL's query.
+func consent(t *testing.T, h http.Handler) (*http.Cookie, url.Values) {
+	t.Helper()
+	rec := testutil.Do(h, http.MethodGet, "/api/calendar/connect", "")
+	testutil.Expect(t, rec, http.StatusSeeOther)
+	u, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := testutil.ResponseCookie(t, rec, oauthCookieName)
+	testutil.AssertAuthCookie(t, cookie, 600)
+	return cookie, u.Query()
+}
+
+// comeBack answers the consent as Google does, with cookie (nil: none) and query.
+func comeBack(t *testing.T, h http.Handler, cookie *http.Cookie, query url.Values) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/api/calendar/callback?"+query.Encode(), nil)
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	testutil.Expect(t, rec, http.StatusSeeOther)
+	if rec.Header().Get("Location") != "/#/dashboard" || testutil.ResponseCookie(t, rec, oauthCookieName).MaxAge != -1 {
+		t.Fatalf("callback went to %q", rec.Header().Get("Location"))
+	}
+}
+
+// The consent asks for the calendar only, with PKCE, at the configured redirect URL. Its callback
+// stores the refresh token for the account that came back and the calendar reads with it at once;
+// a callback with a wrong state, without the cookie, refused by the user or without the calendar
+// scope or a refresh token stores nothing.
+func TestCalendarConnect(t *testing.T) {
+	var exchanges atomic.Int32
+	answer := oauth.TokenResponse{AccessToken: "access-1", ExpiresIn: 3600, RefreshToken: "refresh-1", Scope: calendarScope}
+	var form url.Values
+	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		exchanges.Add(1)
+		_ = r.ParseForm()
+		form = r.PostForm
+		shared.WriteJSON(w, http.StatusOK, answer)
+	}))
+	defer token.Close()
+	cal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer access-1" {
+			http.Error(w, "no auth", http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, `{"items":[]}`)
+	}))
+	defer cal.Close()
+	t.Setenv("GOOGLE_TOKEN_URL", token.URL)
+	t.Setenv("GOOGLE_CALENDAR_BASE_URL", cal.URL)
+	s, h := newTestServer(t, filepath.Join(t.TempDir(), "d.db"))
+	rows := func() (n int) {
+		t.Helper()
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM google_tokens`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	cookie, q := consent(t, h)
+	for key, want := range map[string]string{
+		"client_id": "cid", "redirect_uri": "https://dash.test/api/calendar/callback", "response_type": "code",
+		"scope": calendarScope, "access_type": "offline", "prompt": "select_account consent", "code_challenge_method": "S256",
+	} {
+		if q.Get(key) != want {
+			t.Fatalf("%s = %q, want %q", key, q.Get(key), want)
+		}
+	}
+	code := url.Values{"code": {"auth-code"}, "state": {q.Get("state")}}
+	comeBack(t, h, cookie, url.Values{"code": {"auth-code"}, "state": {"wrong-" + q.Get("state")}})
+	comeBack(t, h, nil, code)
+	comeBack(t, h, cookie, url.Values{"error": {"access_denied"}, "state": {q.Get("state")}})
+	if exchanges.Load() != 0 || rows() != 0 {
+		t.Fatalf("rejected callbacks: %d exchanges, %d grants", exchanges.Load(), rows())
+	}
+	for name, refused := range map[string]oauth.TokenResponse{
+		"no calendar scope": {AccessToken: "access-1", ExpiresIn: 3600, RefreshToken: "refresh-1", Scope: "openid email"},
+		"no refresh token":  {AccessToken: "access-1", ExpiresIn: 3600, Scope: calendarScope},
+	} {
+		answer = refused
+		comeBack(t, h, cookie, code)
+		if rows() != 0 {
+			t.Fatalf("%s: grant stored", name)
+		}
+	}
+	testutil.Expect(t, getCalendar(h, ""), http.StatusForbidden)
+
+	answer = oauth.TokenResponse{AccessToken: "access-1", ExpiresIn: 3600, RefreshToken: "refresh-1", Scope: "openid " + calendarScope}
+	comeBack(t, h, cookie, code)
+	_, verifier, _ := strings.Cut(cookie.Value, ".")
+	if form.Get("grant_type") != "authorization_code" || form.Get("code") != "auth-code" || form.Get("code_verifier") != verifier ||
+		form.Get("redirect_uri") != "https://dash.test/api/calendar/callback" || form.Get("client_secret") != "csecret" {
+		t.Fatal("token exchange lacks the code, verifier, redirect or client")
+	}
+	var uid int64
+	var sealed []byte
+	if err := s.db.QueryRow(`SELECT user_id, refresh_token FROM google_tokens`).Scan(&uid, &sealed); err != nil {
+		t.Fatal(err)
+	}
+	if refresh, err := s.tokens.OpenGoogle(uid, sealed); err != nil || refresh != "refresh-1" || uid != 1 {
+		t.Fatalf("stored grant of account %d: %v", uid, err)
+	}
+	// The access token of the exchange is used: no refresh on the first read.
+	before := exchanges.Load()
+	if rec := getCalendar(h, ""); rec.Code != http.StatusOK || exchanges.Load() != before {
+		t.Fatalf("calendar after connect = %d, %d more token requests", rec.Code, exchanges.Load()-before)
+	}
 }

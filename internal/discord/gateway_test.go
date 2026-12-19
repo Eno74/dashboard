@@ -24,6 +24,8 @@ import (
 type fakeGateway struct {
 	t     *testing.T
 	conns chan *gatewayPeer
+	// callbacks are the interaction answers the bot posted: "path body".
+	callbacks chan string
 }
 
 // gatewayPeer is the server side of one connection.
@@ -55,13 +57,19 @@ func (f *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func startGateway(t *testing.T, result func(shared.Command) shared.CommandResult, setup func(*gateway)) (fg *fakeGateway, commands chan shared.Command, done chan struct{}, stop func()) {
 	t.Helper()
 	f := &threadAPI{}
-	fg = &fakeGateway{t: t, conns: make(chan *gatewayPeer, 4)}
+	fg = &fakeGateway{t: t, conns: make(chan *gatewayPeer, 4), callbacks: make(chan string, 4)}
 	mux := f.mux()
 	mux.Handle("GET /{$}", fg)
+	mux.HandleFunc("POST /interactions/{id}/{token}/callback", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		fg.callbacks <- r.URL.EscapedPath() + " " + string(body)
+		w.WriteHeader(http.StatusNoContent)
+	})
 	srv := httptest.NewServer(mux)
 	f.gatewayURL = "ws" + strings.TrimPrefix(srv.URL, "http")
 	b, commands := threadBot(t, srv.URL, result)
-	g := newGateway(b)
+	b.threadInput = true
+	g := newGateway(b, newInteractions(Answers{Contest: func(id string) string { return "contest:" + id }}))
 	g.minBackoff, g.maxBackoff = time.Millisecond, 4*time.Millisecond
 	g.invalidMin, g.invalidMax = time.Millisecond, 2*time.Millisecond
 	if setup != nil {
@@ -221,7 +229,7 @@ func TestGatewayResumeAndReconnect(t *testing.T) {
 	p := fg.next()
 	p.hello(45000)
 	id := p.expect(opIdentify)
-	if id.D.Token != testSettings[&contestApp].token || id.D.Intents != gatewayIntents {
+	if id.D.Token != testSettings[&contestApp].token || id.D.Intents != threadIntents {
 		t.Fatalf("identify %s", id.Raw)
 	}
 	readyEvent(p, 1, "session-1")
@@ -321,8 +329,43 @@ func TestGatewayHeartbeat(t *testing.T) {
 	<-done
 }
 
+// A command arrives on the gateway and is answered through its interaction's callback; an
+// interaction the bot does not answer gets none. A bot that reads no thread messages identifies
+// without intents.
+func TestGatewayInteractions(t *testing.T) {
+	fg, _, _, _ := startGateway(t, okResult, func(g *gateway) { g.inbox = nil })
+	p := fg.next()
+	p.hello(45000)
+	if id := p.expect(opIdentify); id.D.Intents != 0 {
+		t.Fatalf("identify %s", id.Raw)
+	}
+	readyEvent(p, 1, "session-1")
+	event := func(body, token string) map[string]any {
+		var in map[string]any
+		if err := json.Unmarshal([]byte(body), &in); err != nil {
+			t.Fatal(err)
+		}
+		in["token"] = token
+		return in
+	}
+	p.send(opDispatch, "INTERACTION_CREATE", 2, event(`{"type":1,"id":"7"}`, "ping-token"))
+	command := event(commandBody("contest", testOwner, ""), "to/ken")
+	p.send(opDispatch, "INTERACTION_CREATE", 3, command)
+	select {
+	case got := <-fg.callbacks:
+		path, body, _ := strings.Cut(got, " ")
+		var answer response
+		if err := json.Unmarshal([]byte(body), &answer); err != nil || path != "/interactions/"+command["id"].(string)+"/to%2Fken/callback" ||
+			answer.Type != responseMessage || answer.Data.Content != "contest:" {
+			t.Fatalf("callback %s", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no callback")
+	}
+}
+
 func TestGatewayWaits(t *testing.T) {
-	g := newGateway(nil)
+	g := newGateway(nil, nil)
 	now := testNow
 	within := func(name string, wait, lo, hi time.Duration) {
 		t.Helper()

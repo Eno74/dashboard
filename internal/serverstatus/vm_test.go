@@ -94,7 +94,7 @@ func TestVMRoute(t *testing.T) {
 	f := newFixture(t, "")
 	path := "/api/server-status/vm"
 	for _, p := range []string{path, path + "/history"} {
-		testutil.Expect(t, testutil.Do(f.anonymous, http.MethodGet, p, ""), http.StatusUnauthorized)
+		testutil.Expect(t, testutil.Do(f.anonymous, http.MethodGet, p, ""), http.StatusForbidden)
 		testutil.Expect(t, testutil.Do(f.other, http.MethodGet, p, ""), http.StatusForbidden)
 	}
 	if v := decode[VM](t, testutil.Body(t, f.owner, http.MethodGet, path, "", http.StatusOK)); v.Enabled || v.Thresholds.CPU.Warn != 85 {

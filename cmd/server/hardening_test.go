@@ -12,17 +12,23 @@ import (
 	"dashboard/internal/testutil"
 )
 
-func TestSessionCreatedColumnMigratesInPlace(t *testing.T) {
+// A database from the Google sign-in days loses its sessions table and keeps its accounts.
+func TestSessionsTableIsDropped(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.db")
-	s, _ := newTestServer(t, path)
-	if _, err := s.db.Exec(`ALTER TABLE sessions DROP COLUMN created_at`); err != nil {
+	s, a := newTestServer(t, path)
+	testutil.Expect(t, testutil.Do(a, "POST", "/api/todos", `{"title":"kept"}`), 201)
+	if _, err := s.db.Exec(`CREATE TABLE sessions (token_hash BLOB PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE, expires_at INTEGER NOT NULL) STRICT;
+		INSERT INTO sessions VALUES (x'00', 1, 1)`); err != nil {
 		t.Fatal(err)
 	}
 	s.db.Close()
-	s, _ = newTestServer(t, path)
-	var zero int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE created_at = 0`).Scan(&zero); err != nil || zero != 0 {
-		t.Fatalf("migrated sessions without created_at: %d %v", zero, err)
+	s, a = newTestServer(t, path)
+	var tables int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name = 'sessions'`).Scan(&tables); err != nil || tables != 0 {
+		t.Fatalf("sessions tables: %d %v", tables, err)
+	}
+	if got := testutil.Body(t, a, "GET", "/api/todos", "", 200); got != `[{"id":1,"title":"kept","done":false}]` {
+		t.Fatalf("todos = %s", got)
 	}
 }
 

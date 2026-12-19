@@ -92,7 +92,7 @@ export function probeServer(): Promise<boolean> {
         credentials: 'same-origin',
         signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
       });
-      // Signed out (401) is an answer too.
+      // A refused tailnet login (403) is an answer too.
       up = response.status < 500;
     } catch {
       up = false;

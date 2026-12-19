@@ -459,7 +459,7 @@ func (s *Server) readHarness(ctx context.Context) (HarnessView, error) {
 	return view, nil
 }
 
-// getHarness answers every signed-in account, as the runner status does.
+// getHarness answers every account, as the runner status does.
 func (s *Server) getHarness(w http.ResponseWriter, r *http.Request, uid int64) {
 	view, err := s.readHarness(r.Context())
 	if err != nil {
