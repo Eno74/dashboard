@@ -20,6 +20,7 @@ import { getContestMarks, getHackathons, getHarnessStatus } from '../../hackatho
 import { getGmailInbox, getMicrosoftMailBox, postImapMailBox } from '../../mail/api.ts';
 import { getStocksLink, getStocksSummary } from '../../stockslink/api.ts';
 import { getServerStatus } from '../../serverstatus/api.ts';
+import { GITHUB_MAX_REPOS, getGithubRepos, isGithubRepo } from '../../github/api.ts';
 import { caches, getMailCache, getMealsCache, getTimetableCache, layoutStoreFor, refreshCache } from '../../lib/cache.ts';
 import { keepFailedSources } from '../../hackathons/hackathons.ts';
 import { MAIL_PASSWORD_MISSING, mailAccountsStoreFor, readMailPassword } from '../../mail/mailAccounts.ts';
@@ -110,6 +111,21 @@ export function refreshEconomy(): Promise<boolean> {
   return refreshCache(caches.economy, getEconomyIndicators);
 }
 
+/** Repositories of every GitHub widget on screen, in requests of up to GITHUB_MAX_REPOS; the server caches each. */
+export function refreshGithubRepos(): Promise<boolean> {
+  const repos = new Map<string, string>();
+  for (const options of activeRefreshOptions('githubRepos')) {
+    for (const repo of options.githubRepos ?? []) if (isGithubRepo(repo)) repos.set(repo.toLowerCase(), repo);
+  }
+  if (repos.size === 0) return Promise.resolve(true);
+  const all = [...repos.values()];
+  return refreshCache(caches.githubRepos, async () => {
+    const chunks: string[][] = [];
+    for (let i = 0; i < all.length; i += GITHUB_MAX_REPOS) chunks.push(all.slice(i, i + GITHUB_MAX_REPOS));
+    return (await Promise.all(chunks.map(getGithubRepos))).flat();
+  });
+}
+
 /** A failed source the server has nothing for keeps its previously cached, still-open items. */
 export function refreshHackathons(): Promise<boolean> {
   return refreshCache(caches.hackathons, async () => {
@@ -194,6 +210,7 @@ export async function refreshServer(): Promise<void> {
     ...(serverStatus ? [refreshServerStatus()] : []),
     ...(linkStatus ? [refreshLinkStatus()] : []),
     ...(isRefreshTargetActive('crypto') ? [refreshCrypto()] : []),
+    ...(isRefreshTargetActive('githubRepos') ? [refreshGithubRepos()] : []),
   ]);
 }
 

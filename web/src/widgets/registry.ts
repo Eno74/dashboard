@@ -9,6 +9,7 @@ import { CalendarMonthWidget } from './CalendarMonthWidget.tsx';
 import { CalendarWidget } from './CalendarWidget.tsx';
 import { CryptoWidget } from './CryptoWidget.tsx';
 import { EconomyWidget } from './EconomyWidget.tsx';
+import { GithubWidget } from './GithubWidget.tsx';
 import { GROUP_TYPE } from './group.ts';
 import { GroupWidget } from './GroupWidget.tsx';
 import { HackathonsWidget } from './HackathonsWidget.tsx';
@@ -43,6 +44,7 @@ export const widgetDefinitions: readonly WidgetDefinition[] = [
   { type: 'stocks', title: '주식', component: StocksWidget, minSize: { w: 3, h: 4 } },
   { type: 'crypto', title: '코인', component: CryptoWidget, minSize: { w: 3, h: 3 } },
   { type: 'economy', title: '경제 지표', component: EconomyWidget, minSize: { w: 3, h: 3 } },
+  { type: 'github', title: 'GitHub', component: GithubWidget, minSize: { w: 3, h: 4 } },
   { type: 'hackathons', title: '공모전', component: HackathonsWidget, minSize: { w: 3, h: 3 } },
   { type: 'mail', title: '메일', component: MailWidget, minSize: { w: 3, h: 3 } },
   { type: 'server-status', title: '서버 상태', component: ServerStatusWidget, minSize: { w: 3, h: 4 } },

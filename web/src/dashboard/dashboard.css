@@ -204,6 +204,7 @@
 .widget-frame[data-type='stocks'] { --widget-accent: #c3a6ff; }
 .widget-frame[data-type='crypto'] { --widget-accent: #f7b955; }
 .widget-frame[data-type='economy'] { --widget-accent: #7fd6d0; }
+.widget-frame[data-type='github'] { --widget-accent: #a8b8ff; }
 .widget-frame[data-type='hackathons'] { --widget-accent: #f2b37a; }
 .widget-frame[data-type='mail'] { --widget-accent: #e8a0a0; }
 .widget-frame[data-type='server-status'] { --widget-accent: #8fd3a8; }

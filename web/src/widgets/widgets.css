@@ -507,6 +507,132 @@
   font-size: 0.8rem;
 }
 
+/* ---- GitHub repositories ---- */
+
+.github-widget {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  height: 100%;
+  min-height: 0;
+}
+
+.github-widget-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.github-widget-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: #c8d4ee;
+}
+
+.github-widget-form textarea {
+  resize: vertical;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+}
+
+.github-widget-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.github-widget-repo {
+  padding: 0.4rem 0 0.5rem;
+  border-bottom: 1px solid #dbe8ff14;
+}
+
+.github-widget-repo:last-child { border-bottom: 0; }
+
+.github-widget-head {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.github-widget-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  color: inherit;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+a.github-widget-name:hover,
+a.github-widget-tag:hover,
+a.github-widget-message:hover { text-decoration: underline; }
+
+.github-widget-counts {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  color: #c8d4ee;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.github-widget-release {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+}
+
+.github-widget-tag {
+  color: var(--widget-accent);
+  font-family: ui-monospace, monospace;
+  text-decoration: none;
+}
+
+.github-widget-muted {
+  margin: 0;
+  color: #a7b4cc;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.github-widget-error {
+  margin: 0.2rem 0 0;
+  color: #ffb4a8;
+  font-size: 0.75rem;
+}
+
+.github-widget-commits {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.github-widget-commit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: baseline;
+  padding: 0.1rem 0;
+  font-size: 0.8rem;
+}
+
+.github-widget-message {
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 
 .timetable-semester {
   margin: 0 0 0.5rem;
