@@ -292,7 +292,10 @@ export const DEFAULT_HACKATHON_FILTER: HackathonFilter = {
   showEvents: false,
 };
 
-const DEFAULT_SETTINGS: Settings = { weatherLocation: null, hackathonFilter: DEFAULT_HACKATHON_FILTER };
+const DEFAULT_SETTINGS: Settings = { weatherLocation: null, hackathonFilter: DEFAULT_HACKATHON_FILTER, statusBar: true };
+
+/** Where the weather is for while no location is set. */
+export const DEFAULT_WEATHER_LOCATION: GeoLocation = { name: '서울', latitude: 37.57, longitude: 126.98 };
 
 function parseLocation(value: unknown): GeoLocation | null {
   if (!isRecord(value)) return null;
@@ -339,7 +342,12 @@ function parseHackathonFilter(value: unknown): HackathonFilter {
 
 function parseSettings(raw: unknown): Settings | undefined {
   if (!isRecord(raw)) return undefined;
-  return { weatherLocation: parseLocation(raw.weatherLocation), hackathonFilter: parseHackathonFilter(raw.hackathonFilter) };
+  return {
+    weatherLocation: parseLocation(raw.weatherLocation),
+    hackathonFilter: parseHackathonFilter(raw.hackathonFilter),
+    // Settings stored before the bar existed show it.
+    statusBar: raw.statusBar !== false,
+  };
 }
 
 /** Per-browser settings. Not synced to the server. */

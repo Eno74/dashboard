@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { type Cached, caches, settings, updateSettings } from '../lib/cache.ts';
+import { type Cached, caches, DEFAULT_WEATHER_LOCATION, settings, updateSettings } from '../lib/cache.ts';
 import { CURRENT_LOCATION_NAME, requestCurrentLocation } from './geolocation.ts';
 import { fetchPlaceName } from './placeName.ts';
 import type { GeoLocation, Weather } from '../lib/model.ts';
@@ -41,7 +41,7 @@ function weekday(date: string, first: boolean): string {
 }
 
 /** Saves the location in this browser's settings; weather.ts re-fetches when settings change. */
-function LocationForm({ initial }: { initial: GeoLocation | null }) {
+export function LocationForm({ initial }: { initial: GeoLocation | null }) {
   const [name, setName] = useState(initial?.name ?? '');
   const [latitude, setLatitude] = useState(initial === null ? '' : String(initial.latitude));
   const [longitude, setLongitude] = useState(initial === null ? '' : String(initial.longitude));
@@ -50,7 +50,10 @@ function LocationForm({ initial }: { initial: GeoLocation | null }) {
   const save = (location: GeoLocation | null) => {
     const persisted = updateSettings({ weatherLocation: location });
     if (persisted) {
-      setMessage({ text: location === null ? '위치를 삭제했습니다.' : '위치를 저장했습니다.', ok: true });
+      setMessage({
+        text: location === null ? `위치를 삭제했습니다. ${DEFAULT_WEATHER_LOCATION.name} 날씨를 보여 줍니다.` : '위치를 저장했습니다.',
+        ok: true,
+      });
     } else {
       setMessage({ text: '브라우저 저장소에 위치를 저장하지 못했습니다. 이 탭에서만 적용됩니다.', ok: false });
     }
@@ -104,7 +107,7 @@ function LocationForm({ initial }: { initial: GeoLocation | null }) {
  * starts, so a late answer is never saved. Coordinates are never logged, and
  * a failed request leaves the saved location and the manual form untouched.
  */
-function CurrentLocationButton({ configured }: { configured: boolean }) {
+export function CurrentLocationButton({ configured }: { configured: boolean }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const cancel = useRef<(() => void) | null>(null);
@@ -212,10 +215,10 @@ function Status({ cached, showing }: { cached: Cached<Weather>; showing: Weather
 }
 
 /**
- * Weather for the location in settings, from the last cached Open-Meteo
- * response. The page's refresh timer fetches it (sources/weather) and keeps the
- * cache of the current location only. Data cached under another location name
- * is not shown while the refresh switches over.
+ * Weather for the location in settings (DEFAULT_WEATHER_LOCATION while none is
+ * set), from the last cached Open-Meteo response. The page's refresh timer
+ * fetches it (sources/weather) and keeps the cache of the current location only.
+ * Data cached under another location name is not shown while the refresh switches over.
  */
 export function WeatherPanel() {
   const cached = useCached(caches.weather);
@@ -235,12 +238,12 @@ export function WeatherPanel() {
     });
     return () => lookup.abort();
   }, [unnamedLatitude, unnamedLongitude]);
-  const showing =
-    location !== null && cached.data !== null && cached.data.location === location.name ? cached.data : null;
+  const shown = location ?? DEFAULT_WEATHER_LOCATION;
+  const showing = cached.data !== null && cached.data.location === shown.name ? cached.data : null;
   return (
     <section className="weather" aria-label="날씨">
-      {location !== null && <Status cached={cached} showing={showing} />}
-      {location !== null && <h2 className="weather-place">{location.name}</h2>}
+      <Status cached={cached} showing={showing} />
+      <h2 className="weather-place">{shown.name}</h2>
       {showing !== null && <Forecast weather={showing} />}
       {location === null && (
         <>

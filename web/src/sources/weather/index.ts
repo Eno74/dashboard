@@ -6,7 +6,8 @@
 // location is recorded in `dashboard:cache:weatherOrigin`, and every refresh
 // first compares it with the current setting:
 //   - different location      -> the old forecast and error are cleared before fetching,
-//   - location set to null    -> the cache is cleared and nothing is fetched,
+//   - no location set         -> the forecast is for DEFAULT_WEATHER_LOCATION (Seoul),
+//   - unusable location set   -> the cache is cleared, an error recorded and nothing fetched,
 //   - location changed while a request was in flight -> that response is
 //     discarded and a new refresh runs, so an old location can never overwrite
 //     the cache of the new one, and a failed fetch for the new location never
@@ -14,7 +15,7 @@
 // Refreshes run one at a time (like refreshCache), so a slow older response
 // cannot overwrite newer data. Failures keep the last forecast of the same
 // location and record only a fixed message; nothing is logged.
-import { type Cached, caches, refreshCache, settings } from '../../lib/cache.ts';
+import { type Cached, caches, DEFAULT_WEATHER_LOCATION, refreshCache, settings } from '../../lib/cache.ts';
 import type { GeoLocation, Weather } from '../../lib/model.ts';
 import { defineStore } from '../../lib/store.ts';
 import { fetchForecast, WeatherFetchError } from './fetch.ts';
@@ -57,13 +58,14 @@ function failureMessage(err: unknown): string {
   return '날씨를 가져오지 못했습니다.';
 }
 
-function currentLocation(): { configured: boolean; location: GeoLocation | null } {
+/** The set location, or DEFAULT_WEATHER_LOCATION while none is set; null when the set one is unusable. */
+function currentLocation(): GeoLocation | null {
   const { weatherLocation } = settings.get();
-  return { configured: weatherLocation !== null, location: usableLocation(weatherLocation) };
+  return weatherLocation === null ? DEFAULT_WEATHER_LOCATION : usableLocation(weatherLocation);
 }
 
 async function runRefresh(): Promise<void> {
-  const { configured, location } = currentLocation();
+  const location = currentLocation();
 
   // Move the cache to the current location before anything is fetched.
   if (!sameLocation(origin.get(), location)) {
@@ -71,12 +73,8 @@ async function runRefresh(): Promise<void> {
     origin.set(location);
   }
   if (location === null) {
-    if (configured) {
-      // A setting that is present but unusable is reported, not ignored.
-      caches.weather.set({ ...EMPTY, error: { message: '날씨 위치 설정이 올바르지 않습니다.', at: Date.now() } });
-    } else if (caches.weather.get().error !== null) {
-      caches.weather.set(EMPTY);
-    }
+    // A setting that is present but unusable is reported, not ignored.
+    caches.weather.set({ ...EMPTY, error: { message: '날씨 위치 설정이 올바르지 않습니다.', at: Date.now() } });
     return;
   }
 
@@ -89,7 +87,7 @@ async function runRefresh(): Promise<void> {
   }
 
   // The user may have changed the location while the request was running.
-  if (!sameLocation(currentLocation().location, location)) {
+  if (!sameLocation(currentLocation(), location)) {
     void refreshWeather();
     return;
   }

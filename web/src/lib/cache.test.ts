@@ -375,15 +375,22 @@ describe('settings', () => {
   it('persists a location and supports clearing it', () => {
     const seoul = { name: '서울', latitude: 37.57, longitude: 126.98 };
     expect(updateSettings({ weatherLocation: seoul })).toBe(true);
-    expect(settings.get()).toEqual({ weatherLocation: seoul, hackathonFilter: DEFAULT_HACKATHON_FILTER });
+    expect(settings.get()).toEqual({ weatherLocation: seoul, hackathonFilter: DEFAULT_HACKATHON_FILTER, statusBar: true });
     expect(updateSettings({ weatherLocation: null })).toBe(true);
-    expect(settings.get()).toEqual({ weatherLocation: null, hackathonFilter: DEFAULT_HACKATHON_FILTER });
+    expect(settings.get()).toEqual({ weatherLocation: null, hackathonFilter: DEFAULT_HACKATHON_FILTER, statusBar: true });
   });
 
   it('falls back to defaults for an unusable stored value', () => {
     localStorage.setItem(settings.key, JSON.stringify({ weatherLocation: 'x', calendarViews: { a: 'month', b: 'x' } }));
 
-    expect(settings.get()).toEqual({ weatherLocation: null, hackathonFilter: DEFAULT_HACKATHON_FILTER });
+    expect(settings.get()).toEqual({ weatherLocation: null, hackathonFilter: DEFAULT_HACKATHON_FILTER, statusBar: true });
+  });
+
+  it('keeps the status bar hidden once turned off, and shows it for settings stored before it existed', () => {
+    expect(updateSettings({ statusBar: false })).toBe(true);
+    expect(settings.get().statusBar).toBe(false);
+    localStorage.setItem(settings.key, JSON.stringify({ weatherLocation: null }));
+    expect(settings.get().statusBar).toBe(true);
   });
 
   it('defaults the hackathon filter to every source, online and the capital area', () => {
