@@ -18,6 +18,7 @@ import (
 	"dashboard/internal/calendar"
 	"dashboard/internal/discord"
 	"dashboard/internal/economy"
+	"dashboard/internal/githubrepos"
 	"dashboard/internal/hackathons"
 	"dashboard/internal/linkstatus"
 	"dashboard/internal/mail"
@@ -91,6 +92,8 @@ func (s *server) routes() http.Handler {
 	// public market data (any account)
 	mux.HandleFunc("GET /api/crypto/tickers", authed(getCryptoTickers))
 	mux.HandleFunc("GET /api/economy/indicators", authed(economy.GetIndicators))
+	// chosen public GitHub repositories (any account; GITHUB_TOKEN raises the rate limit)
+	githubrepos.New().Register(mux, authed)
 	mux.HandleFunc("GET /api/search/suggest", authed(getSearchSuggestions))
 	s.hackathons.Register(mux, authed)
 	// this machine's figures and watched services (status owner only)

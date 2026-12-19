@@ -10,6 +10,7 @@ import {
 import { isMailBox } from '../mail/api.ts';
 import { isStocksLink, isStocksSummary } from '../stockslink/api.ts';
 import { isServerStatus } from '../serverstatus/api.ts';
+import { isGithubRepoReportList } from '../github/api.ts';
 import { KOREAN_REGIONS } from '../hackathons/hackathons.ts';
 import { isRecord } from './guards.ts';
 import type {
@@ -41,6 +42,7 @@ import type {
 import type { MailBox } from '../mail/model.ts';
 import type { StocksLink, StocksSummary } from '../stockslink/model.ts';
 import type { ServerStatus } from '../serverstatus/model.ts';
+import type { GithubRepoReport } from '../github/model.ts';
 import { defineStore, removeStoredValues, type Store } from './store.ts';
 import { isDashboardLayout } from './layout.ts';
 
@@ -97,6 +99,8 @@ export const caches = {
   /** Tickers of every market shown by any crypto widget; each widget picks its own. */
   crypto: defineCache<CryptoTicker[]>('crypto'),
   economy: defineCache<EconomyIndicator[]>('economy'),
+  /** Summaries of every repository any GitHub widget on screen shows; each widget picks its own. Malformed stored shapes are dropped. */
+  githubRepos: defineCache<GithubRepoReport[]>('githubRepos', isGithubRepoReportList),
   /** Public listing from all sources; shown through `settings.hackathonFilter`. Older stored shapes are dropped. */
   hackathons: defineCache<HackathonList>('hackathons', isHackathonList),
   /** This account's interested / applied / hidden marks on contests; a list stored before marks kept their contest is dropped. */
