@@ -108,6 +108,8 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | PUT | `/api/timetable/{semester}` | `TimetableEntry[]` | 204, 해당 학기만 전체 교체. `subjectCode`는 6자리·`section`은 5자리 숫자 또는 빈 문자열이며 형식이 틀리면 400, 생략하면 `''` |
 | GET | `/api/timetable-settings` | 없음 | 200 `TimetableSettings { semester: string \| null, eclassCourses: {학기: {과목명: ID}} }`, 미저장 시 `{"semester":null,"eclassCourses":{}}` |
 | PUT | `/api/timetable-settings` | `TimetableSettings`, 본문 최대 64KiB | 204, 계정의 표시 학기·eclass 과목 연결 전체 교체. JSON·학기 형식 오류, 누락·null인 `eclassCourses`, 빈 과목명, `A`+숫자가 아닌 ID는 400 |
+| GET | `/api/theme` | 없음 | 200 `Theme { mode, hue, accent, background, contrast }`, 미저장 시 `null` |
+| PUT | `/api/theme` | `Theme`, 본문 최대 1KiB | 204, 계정의 색 테마 전체 교체. 필드 누락·알 수 없는 필드, `mode`가 `dark`·`light`가 아님, `hue` 0–359 밖, `accent`가 소문자 `#rrggbb`가 아님, `background`가 `sky`·`plain`이 아님, `contrast` 0–100 밖, 정수가 아닌 수는 400 |
 | GET | `/api/calendar/connect` | 없음 | state·PKCE를 `__Host-dashboard_calendar_oauth`(10분)에 두고 Google 동의 화면(`https://www.googleapis.com/auth/calendar.events`, `access_type=offline`, `prompt=select_account consent`)으로 303. redirect URI는 `GOOGLE_REDIRECT_URL` |
 | GET | `/api/calendar/callback` | `code`, `state` 또는 `error` | OAuth 쿠키 삭제. 동의가 캘린더 범위와 refresh token을 주면 이 계정의 `google_tokens`를 바꿔 저장한다. 성공·거부·실패 모두 `/#/dashboard`로 303(실패한 단계는 로그에만 남고, 저장되지 않았으면 위젯이 다시 연결을 안내한다) |
 | GET | `/api/calendar/events?days=14&past=40` | `days` 1~60(기본 14): 지금부터 며칠 뒤까지. `past` 0~62(생략하면 지금부터): 서울 날짜로 며칠 전 0시부터 | 200 `CalendarEvent[]`, 해당 계정의 `primary` 캘린더를 서울 날짜별 종일 일정 우선·시간 일정은 실제 시작 시각 순으로 반환. 반복 일정은 인스턴스로 펼침. 캘린더 미연결·권한 만료 403, 상위 실패 502, `days`·`past` 오류 400 |

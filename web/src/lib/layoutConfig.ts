@@ -67,6 +67,7 @@ export const PAGE_CARDS = {
   mail: ['folders', 'messages', 'reader'],
   serverStatus: ['summary', 'cpu', 'memory', 'disks', 'history', 'services', 'processes', 'network', 'temperatures'],
   serverStatusVm: ['summary', 'cpu', 'memory', 'disk', 'container', 'history'],
+  theme: ['presets', 'editor', 'preview'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type GridPageId = keyof typeof PAGE_CARDS;
@@ -133,6 +134,12 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
   serverStatusVm: {
     columns: [
       { span: 12, slots: ['summary', { row: ['cpu', 'memory', 'disk'] }, 'container', 'history'] },
+    ],
+  },
+  theme: {
+    columns: [
+      { span: 7, slots: ['presets', 'editor'] },
+      { span: 5, slots: ['preview'] },
     ],
   },
 };

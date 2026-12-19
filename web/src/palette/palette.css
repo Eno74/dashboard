@@ -8,11 +8,11 @@
   max-height: 76vh;
   border: 0;
   background: transparent;
-  color: #f4f6fb;
+  color: var(--text-strong);
   overflow: visible;
 }
 .palette-modal::backdrop {
-  background: #02040a8c;
+  background: rgb(var(--shade) / 0.549);
   animation: palette-fade .14s ease-out;
 }
 .palette-panel {
@@ -22,8 +22,8 @@
   box-sizing: border-box;
   padding: .55rem;
   border-radius: 1.6rem;
-  background: linear-gradient(#f7f9ff1c, #f7f9ff0e), #070b16d9;
-  border: 1px solid #e4ecff30;
+  background: linear-gradient(rgb(var(--ink) / 0.11), rgb(var(--ink) / 0.055)), rgb(var(--shade) / 0.851);
+  border: 1px solid rgb(var(--ink) / 0.188);
   backdrop-filter: blur(22px) saturate(1.15);
   box-shadow: 0 24px 60px #00000066, inset 0 1px 0 #ffffff14;
   transform-origin: top center;
@@ -41,16 +41,16 @@
 
 .palette-input {
   flex: none;
-  border: 1px solid #e4ecff30;
+  border: 1px solid rgb(var(--ink) / 0.188);
   border-radius: 1.2rem;
-  background: #f7f9ff10;
+  background: rgb(var(--ink) / 0.063);
   padding: .8rem 1.1rem;
-  color: #fff;
+  color: var(--text-strong);
   font: inherit;
   outline: none;
 }
-.palette-input:focus { border-color: #e4ecff85; background: #f7f9ff1a; }
-.palette-input::placeholder { color: #d1d8e0bb; }
+.palette-input:focus { border-color: rgb(var(--ink) / 0.522); background: rgb(var(--ink) / 0.102); }
+.palette-input::placeholder { color: color-mix(in srgb, var(--text-soft) 73%, transparent); }
 
 .palette-list {
   margin: .45rem 0 0;
@@ -59,7 +59,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: #ffffff30 transparent;
+  scrollbar-color: rgb(var(--ink) / 0.188) transparent;
 }
 .palette-option {
   display: flex;
@@ -69,21 +69,21 @@
   border-radius: 1rem;
   cursor: pointer;
 }
-.palette-option[aria-selected='true'] { background: #ffffff1f; }
+.palette-option[aria-selected='true'] { background: rgb(var(--ink) / 0.122); }
 .palette-kind {
   flex: none;
   min-width: 3.2rem;
   padding: .1rem .45rem;
   border-radius: .6rem;
-  background: #ffffff12;
-  color: #c8d4ee;
+  background: rgb(var(--ink) / 0.071);
+  color: var(--text-soft);
   font-size: .75rem;
   text-align: center;
 }
-.palette-kind[data-kind='link'] { color: #9cc7ff; }
-.palette-kind[data-kind='course'] { color: #9fe0b8; }
-.palette-kind[data-kind='todo'] { color: #ffd38a; }
-.palette-kind[data-kind='memo'] { color: #e3b4ff; }
+.palette-kind[data-kind='link'] { color: light-dark(#186bd8, #9cc7ff); }
+.palette-kind[data-kind='course'] { color: light-dark(#297f4a, #9fe0b8); }
+.palette-kind[data-kind='todo'] { color: light-dark(#976511, #ffd38a); }
+.palette-kind[data-kind='memo'] { color: light-dark(#a430e8, #e3b4ff); }
 .palette-text {
   display: flex;
   flex-direction: column;
@@ -95,16 +95,16 @@
   white-space: nowrap;
 }
 .palette-title { font-weight: 600; }
-.palette-detail { color: #a7b4cc; font-size: .8rem; }
+.palette-detail { color: var(--text-muted); font-size: .8rem; }
 
-.palette-empty { margin: .9rem .8rem; color: #a7b4cc; }
+.palette-empty { margin: .9rem .8rem; color: var(--text-muted); }
 .palette-hint {
   flex: none;
   display: flex;
   flex-wrap: wrap;
   gap: .3rem 1rem;
   margin: .5rem .6rem .15rem;
-  color: #a7b4cc;
+  color: var(--text-muted);
   font-size: .75rem;
 }
 .palette-modal kbd {
@@ -112,13 +112,13 @@
   min-width: 1.1em;
   margin-right: .25rem;
   padding: .05rem .35rem;
-  border: 1px solid #e4ecff40;
+  border: 1px solid rgb(var(--ink) / 0.251);
   border-bottom-width: 2px;
   border-radius: .35rem;
   font: inherit;
   font-size: .75rem;
   text-align: center;
-  color: #e2e8f2;
+  color: var(--text);
 }
 /* Phones have no keyboard to read the key hints for. */
 @media (hover: none) and (pointer: coarse) {
@@ -138,11 +138,11 @@
   border-radius: 1rem;
   background: transparent;
   padding: .2rem .6rem;
-  color: #e2e8f2;
+  color: var(--text);
   font-size: 1.2rem;
   cursor: pointer;
 }
-.palette-help-close:hover, .palette-help-close:focus-visible { background: #ffffff15; }
+.palette-help-close:hover, .palette-help-close:focus-visible { background: rgb(var(--ink) / 0.082); }
 .palette-help-table {
   margin-top: .6rem;
   border-collapse: collapse;

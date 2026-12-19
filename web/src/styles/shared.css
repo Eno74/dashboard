@@ -4,7 +4,7 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  /* Shown until the sky is drawn, and where WebGL is unavailable. */
+  /* Shown until the sky is drawn, where WebGL is unavailable, and as the whole background of plain themes. */
   background: #03050b;
   /* The sky is drawn once (space/spaceSky.ts); camera movement only transforms its layer. It only scales, a
      straight push toward the vanishing point that the star trails (space/skyWarp.ts) follow. Every
@@ -53,6 +53,11 @@
   opacity: 0;
   transition: opacity var(--sky-ms, 950ms) var(--sky-ease, cubic-bezier(.55, 0, .25, 1));
 }
+/* Plain themes (theme.ts, data-sky="off"): the theme's flat background without the sky, its shading or the
+   warp. The canvases stay laid out (only hidden, below), so the sky is ready when a theme turns it back on. */
+:root[data-sky='off'] .app-space { background: var(--bg); }
+:root[data-sky='off'] .app-space::before,
+:root[data-sky='off'] .app-space::after { content: none; }
 /* Dashboard depths come from space/entryTuning.ts (`--dashboard-depth`, `--nebula-dashboard-depth`). */
 .app-space-deep,
 body:has(.start .search-expansion) .app-space {
@@ -104,6 +109,12 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { t
   opacity: 0;
   will-change: transform, opacity;
 }
+/* Plain themes: the sky's canvases and effects are hidden. */
+:root[data-sky='off'] .app-space-stars,
+:root[data-sky='off'] .app-space-nebula,
+:root[data-sky='off'] .app-space-warp,
+:root[data-sky='off'] .app-space-trail,
+:root[data-sky='off'] .app-space-bloom { visibility: hidden; }
 
 /* The glass sits on ::before so .search is not a backdrop root and the suggestion list below can
    blur the sky with its own backdrop-filter. */
@@ -116,7 +127,7 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { t
   flex-wrap: nowrap;
   gap: 0;
   border-radius: 2rem;
-  border: 1px solid #e4ecff25;
+  border: 1px solid rgb(var(--ink) / 0.145);
   box-shadow: 0 8px 30px #00000012;
   transition: border-color .2s;
 }
@@ -126,13 +137,13 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { t
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: #f7f9ff10;
+  background: rgb(var(--ink) / 0.063);
   backdrop-filter: blur(18px);
   transition: background .2s;
 }
 
-.search:focus-within { border-color: #e4ecff85; }
-.search:focus-within::before { background: #f7f9ff1a; }
+.search:focus-within { border-color: rgb(var(--ink) / 0.522); }
+.search:focus-within::before { background: rgb(var(--ink) / 0.102); }
 
 .search input[type='search'] {
   flex: 1;
@@ -141,19 +152,19 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { t
   border-radius: 2rem;
   background: transparent;
   padding: .875rem 1.35rem;
-  color: #fff;
+  color: var(--text-strong);
   outline: none;
 }
 
-.search input::placeholder { color: #d1d8e0bb; }
+.search input::placeholder { color: color-mix(in srgb, var(--text-soft) 73%, transparent); }
 .search button {
   background: transparent;
   border: 0;
   padding: .7rem 1.2rem;
   border-radius: 2rem;
-  color: #e2e8f2;
+  color: var(--text);
 }
-.search button:hover { background: #ffffff15; }
+.search button:hover { background: rgb(var(--ink) / 0.082); }
 .search-suggestions {
   position: absolute;
   top: calc(100% + .5rem);
@@ -165,15 +176,15 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { t
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: #ffffff30 transparent;
+  scrollbar-color: rgb(var(--ink) / 0.188) transparent;
   text-align: left;
   border-radius: 1.6rem;
   /* The bar's glass, a touch denser so text stays readable over bright stars. */
-  background: linear-gradient(#f7f9ff1c, #f7f9ff0e), #070b1659;
-  border: 1px solid #e4ecff30;
+  background: linear-gradient(rgb(var(--ink) / 0.11), rgb(var(--ink) / 0.055)), rgb(var(--shade) / 0.349);
+  border: 1px solid rgb(var(--ink) / 0.188);
   backdrop-filter: blur(22px) saturate(1.15);
   box-shadow: 0 18px 40px #0000002e, inset 0 1px 0 #ffffff14;
-  color: #f4f6fb;
+  color: var(--text-strong);
   transform-origin: top center;
   animation: suggestions-in .18s ease-out;
 }
@@ -193,14 +204,14 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { t
   cursor: pointer;
   transition: background .12s;
 }
-.search-suggestions [role='option']:hover { background: #ffffff0f; }
-.search-suggestions [role='option'][aria-selected='true'] { background: #ffffff1f; }
+.search-suggestions [role='option']:hover { background: rgb(var(--ink) / 0.059); }
+.search-suggestions [role='option'][aria-selected='true'] { background: rgb(var(--ink) / 0.122); }
 .search-suggestion-icon {
   flex: none;
   width: .95rem;
   height: .95rem;
   fill: none;
-  stroke: #c9d3e6;
+  stroke: var(--text-soft);
   stroke-width: 1.6;
   stroke-linecap: round;
   opacity: .7;
@@ -211,7 +222,7 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { t
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.search-suggestion-typed { font-weight: 400; color: #d1d8e0cc; }
+.search-suggestion-typed { font-weight: 400; color: color-mix(in srgb, var(--text-soft) 80%, transparent); }
 
 .link-icon {
   display: inline-flex;
@@ -222,7 +233,7 @@ body:has(.page.portal-leaving) .app-space-deep.app-space-dive .app-space-far { t
   margin-right: .5rem;
   flex: none;
   border-radius: .35rem;
-  background: #ffffff0d;
+  background: rgb(var(--ink) / 0.051);
   font-size: .85rem;
   vertical-align: middle;
 }

@@ -21,20 +21,46 @@
   --page-max: 160rem;
   --page-pad: var(--space-4) clamp(var(--space-5), 2.5vw, var(--space-12)) var(--space-8);
 
+  /* Colour tokens. These are the default theme (night sky, dark); the account's theme replaces them on
+     the root element (src/theme/theme.ts themeTokens), so every colour below is checked for contrast there.
+     --ink, --shade and --panel are 'r g b' channels for translucent use: rgb(var(--ink) / 0.1).
+     Colours outside the tokens use light-dark(light, dark) and follow color-scheme. */
+  color-scheme: dark;
+  --bg: #05070a;
+  /* Foreground for hover fills, chips and lines: near-white on dark themes, dark ink on light ones. */
+  --ink: 219 230 255;
+  /* Backdrop for overlays that sit between the page and the text: black on dark, white on light. */
+  --shade: 0 0 0;
+  /* Raised panels (popovers, toasts). */
+  --panel: 17 27 50;
+  --text: #e6eaf4;
+  --text-soft: #c8d3ef;
+  --text-muted: #a9b3cb;
+  --text-strong: #ffffff;
+  --accent: #9fb4dc;
+  --on-accent: #10131a;
+  --ok: #8fe3b0;
+  --warn: #f6c177;
+  --danger: #ff7b7b;
+  /* Text on an --ok / --warn / --danger fill. */
+  --on-status: #10131a;
+  --field-bg: #14171f;
+  --field-border: #394051;
+
   /* Card surface: dashboard widgets and page sections look the same. */
   --card-pad-y: var(--space-4);
   --card-pad-x: var(--space-5);
   --card-gap: var(--space-3);
-  --card-bg: #00000073;
-  --card-border: #e4ecff25;
-  --card-border-hover: #e4ecff45;
+  --card-bg: rgb(0 0 0 / 0.45);
+  --card-border: rgb(219 230 255 / 0.145);
+  --card-border-hover: rgb(219 230 255 / 0.27);
   --card-radius: 28px;
   --card-shadow: 0 8px 30px #00000012;
-  --card-highlight: linear-gradient(90deg, transparent, #ffffff40 30%, #ffffff40 70%, transparent);
-  --card-title-color: #c8d4ee99;
-  --card-muted: #a7b4cc;
+  --card-highlight: linear-gradient(90deg, transparent, rgb(var(--ink) / 0.25) 30%, rgb(var(--ink) / 0.25) 70%, transparent);
+  --card-title-color: rgb(200 211 239 / 0.6);
+  --card-muted: #a9b3cb;
   /* Title dot colour; pages and widget types override it. */
-  --widget-accent: #9fb4dc;
+  --widget-accent: var(--accent);
 }
 
 @media (max-width: 640px) {
@@ -208,8 +234,8 @@
 /* Planned feature: dashed card with a hollow dot, never sample numbers. */
 .card-planned {
   border-style: dashed;
-  border-color: #e4ecff33;
-  background: #ffffff05;
+  border-color: rgb(var(--ink) / 0.2);
+  background: rgb(var(--ink) / 0.02);
   box-shadow: none;
 }
 .card-planned::before { content: none; }
@@ -219,21 +245,21 @@
   box-shadow: none;
 }
 .card-planned-issue { color: var(--card-muted); font-size: .8rem; }
-.card-planned-issue:hover { color: #e6ecf5; }
+.card-planned-issue:hover { color: var(--text); }
 /* Inline stand-ins inside a real card. */
 .card-planned-note {
   margin: 0;
   padding: .7rem 1rem;
-  border: 1px dashed #e4ecff26;
+  border: 1px dashed rgb(var(--ink) / 0.149);
   border-radius: 14px;
-  background: #ffffff05;
+  background: rgb(var(--ink) / 0.02);
   color: var(--card-muted);
   font-size: .85rem;
 }
 .card-planned-chip {
   display: inline-block;
   padding: 1px 8px;
-  border: 1px dashed #e4ecff33;
+  border: 1px dashed rgb(var(--ink) / 0.2);
   border-radius: 999px;
   color: var(--card-muted);
   font-size: .75rem;
@@ -268,26 +294,26 @@
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
-  color: #a7b4cc;
+  color: var(--text-muted);
   padding: 0 14px;
   font: inherit;
   font-size: 14px;
   cursor: pointer;
 }
-.page-tab:hover { background: #ffffff12; color: #e6ecf5; }
-.page-tab[aria-selected='true'] { background: #ffffff1c; border-color: #dbe8ff40; color: #e6ecf5; }
+.page-tab:hover { background: rgb(var(--ink) / 0.071); color: var(--text); }
+.page-tab[aria-selected='true'] { background: rgb(var(--ink) / 0.11); border-color: rgb(var(--ink) / 0.251); color: var(--text); }
 .page-tabpanel { min-width: 0; }
-.page-tab-dot { display: inline-block; width: 8px; height: 8px; margin-inline-start: 7px; border-radius: 50%; background: #8fe3b0; vertical-align: 1px; }
-.page-tab-dot[data-level='warn'] { background: #f6c177; }
-.page-tab-dot[data-level='problem'] { background: #ff7b7b; }
+.page-tab-dot { display: inline-block; width: 8px; height: 8px; margin-inline-start: 7px; border-radius: 50%; background: var(--ok); vertical-align: 1px; }
+.page-tab-dot[data-level='warn'] { background: var(--warn); }
+.page-tab-dot[data-level='problem'] { background: var(--danger); }
 .page-tab-count {
   display: inline-block;
   min-width: 18px;
   margin-inline-start: 6px;
   padding: 0 5px;
   border-radius: 999px;
-  background: #f6c177;
-  color: #1b1408;
+  background: var(--warn);
+  color: var(--on-status);
   font-size: .72rem;
   font-weight: 700;
   line-height: 18px;
@@ -307,15 +333,15 @@
   justify-content: space-between;
   gap: var(--space-2) var(--space-4);
   padding: 12px 16px;
-  border: 1px solid #f6c17759;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
   border-radius: 18px;
-  background: #1a1408cc;
-  color: #f3e6cf;
+  background: light-dark(#fff4dccc, #1a1408cc);
+  color: var(--text-soft);
   font-size: .9rem;
   line-height: 1.5;
 }
 .server-banner-text { margin: 0; flex: 1 1 18rem; }
-.server-banner-text strong { color: #f6c177; font-weight: 600; }
+.server-banner-text strong { color: var(--warn); font-weight: 600; }
 .server-banner .pill { flex: none; }
 
 @supports (corner-shape: squircle) {

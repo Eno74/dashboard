@@ -26,6 +26,7 @@ func TestRoutesNeedAnAllowedLogin(t *testing.T) {
 		{"GET", "/api/timetable-settings"}, {"GET", "/api/calendar/events"}, {"GET", "/api/auth/me"},
 		{"POST", "/api/todos"}, {"PATCH", "/api/todos/1"}, {"DELETE", "/api/todos/1"}, {"PUT", "/api/links"}, {"POST", "/api/memo/sections"},
 		{"PATCH", "/api/memo/sections/1"}, {"DELETE", "/api/memo/sections/1"}, {"PUT", "/api/timetable/2026-2"}, {"PUT", "/api/timetable-settings"},
+		{"GET", "/api/theme"}, {"PUT", "/api/theme"},
 		{"GET", "/api/calendar/connect"}, {"GET", "/api/calendar/callback"},
 		{"POST", "/api/calendar/events"}, {"PATCH", "/api/calendar/events/abc"}, {"DELETE", "/api/calendar/events/abc"},
 		{"GET", "/api/mail/gmail"}, {"GET", "/api/mail/gmail/connect"}, {"GET", "/api/mail/gmail/callback"}, {"GET", "/api/mail/gmail/1/inbox"},

@@ -295,3 +295,16 @@ CREATE TABLE IF NOT EXISTS custom_apis (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS custom_apis_user ON custom_apis (user_id);
+
+-- One row per account: its colour theme (internal/theme), the same on every device. mode 'dark' or
+-- 'light', hue 0–359, accent '#rrggbb', background 'sky' or 'plain', contrast 0–100. The page derives
+-- and contrast-checks the colours (web/src/theme/theme.ts).
+CREATE TABLE IF NOT EXISTS themes (
+  user_id    INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  mode       TEXT    NOT NULL CHECK (mode IN ('dark', 'light')),
+  hue        INTEGER NOT NULL CHECK (hue BETWEEN 0 AND 359),
+  accent     TEXT    NOT NULL,
+  background TEXT    NOT NULL CHECK (background IN ('sky', 'plain')),
+  contrast   INTEGER NOT NULL CHECK (contrast BETWEEN 0 AND 100),
+  updated_at INTEGER NOT NULL
+) STRICT;

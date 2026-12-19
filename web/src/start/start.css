@@ -9,7 +9,7 @@
   box-sizing: border-box;
   padding: 5vh 2rem 1.5rem;
   overflow: hidden;
-  color: #f4f5ff;
+  color: var(--text-strong);
   font-family: 'Segoe UI', sans-serif;
   background: transparent;
 }
@@ -34,7 +34,7 @@
 }
 
 .start .clock-date {
-  color: #e0e6ef;
+  color: var(--text);
   font-size: 1rem;
   letter-spacing: .04em;
   margin-top: .4rem;
@@ -90,18 +90,18 @@
   gap: .55rem;
   width: 4.5rem;
   padding: .65rem .25rem;
-  color: #eef2ff;
+  color: var(--text-strong);
   border: 0;
   border-radius: .9rem;
   background: transparent;
   text-decoration: none;
 }
-.start .links a:hover { background: #e4ecff16; }
+.start .links a:hover { background: rgb(var(--ink) / 0.086); }
 .start .links li { touch-action: none; user-select: none; border-radius: .9rem; }
 .start .links li.is-dragging { position: relative; z-index: 2; opacity: .85; cursor: grabbing; }
-.start .links li.is-dragging a { background: #e4ecff1f; }
-.start .links li.drop-before { box-shadow: inset 3px 0 0 #e4ecffaa; }
-.start .links li.drop-after { box-shadow: inset -3px 0 0 #e4ecffaa; }
+.start .links li.is-dragging a { background: rgb(var(--ink) / 0.122); }
+.start .links li.drop-before { box-shadow: inset 3px 0 0 rgb(var(--ink) / 0.667); }
+.start .links li.drop-after { box-shadow: inset -3px 0 0 rgb(var(--ink) / 0.667); }
 .start .links .link-icon {
   width: 3rem;
   height: 3rem;
@@ -130,39 +130,39 @@
   margin: 0 0 .25rem;
   font-size: 1rem;
   font-weight: normal;
-  color: #d9e1ec;
+  color: var(--text-soft);
 }
 .weather-now { margin: 0 0 .5rem; font-size: .9rem; }
 .weather-now strong { font-size: 1.5rem; font-weight: 400; }
 .weather-wind { display: none; }
 .weather-rain,
-.weather-form-note { color: #9b97b8; font-size: .85rem; }
+.weather-form-note { color: var(--text-muted); font-size: .85rem; }
 
-.weather-updated { color: #b6c2d4; font-size: .7rem; margin: 0 0 .2rem; }
-.weather-empty { color: #c4cfde; font-size: .85rem; margin: .5rem 0 0; }
+.weather-updated { color: var(--text-muted); font-size: .7rem; margin: 0 0 .2rem; }
+.weather-empty { color: var(--text-soft); font-size: .85rem; margin: .5rem 0 0; }
 .weather-settings { margin: .5rem 0; font-size: .85rem; }
-.weather-settings summary { cursor: pointer; color: #d9e1ec; list-style: none; }
+.weather-settings summary { cursor: pointer; color: var(--text-soft); list-style: none; }
 .weather-form {
   display: grid;
   gap: .5rem;
   margin-top: .5rem;
   padding: 1.2rem;
   border-radius: 1rem;
-  border: 1px solid #ffffff25;
-  background: #101b30ed;
+  border: 1px solid rgb(var(--ink) / 0.145);
+  background: rgb(var(--panel) / 0.929);
   text-align: left;
   box-shadow: 0 15px 50px #0005;
 }
 .weather-form input {
   min-width: 0;
   padding: .5rem .75rem;
-  border: 1px solid #ffffff30;
+  border: 1px solid rgb(var(--ink) / 0.188);
   border-radius: .5rem;
-  background: #ffffff08;
-  color: #e4e1f5;
+  background: rgb(var(--ink) / 0.031);
+  color: var(--text);
 }
-.weather button { border-radius: .65rem; padding: .5rem .8rem; background: #ffffff0d; border-color: #ffffff30; }
-.weather-form button { color: #e4e1f5; }
+.weather button { border-radius: .65rem; padding: .5rem .8rem; background: rgb(var(--ink) / 0.051); border-color: rgb(var(--ink) / 0.188); }
+.weather-form button { color: var(--text); }
 .weather-form label {
   display: grid;
   gap: 0.2rem;
@@ -179,7 +179,7 @@
 }
 
 .weather-form-ok {
-  color: #a0e8b8;
+  color: light-dark(#1f7f3f, #a0e8b8);
   font-size: 0.85rem;
 }
 
@@ -189,7 +189,7 @@
 .weather-forecast[open] summary { margin-bottom: .6rem; }
 
 .start a:focus-visible, .start button:focus-visible, .start summary:focus-visible {
-  outline: 2px solid #d0e4ff;
+  outline: 2px solid var(--text);
   outline-offset: 4px;
 }
 

@@ -34,6 +34,7 @@ import {
   refreshServerStatus,
   refreshStocksSummary,
   refreshTimetableFor,
+  refreshTheme,
   refreshTimetableSettings,
   refreshTodos,
 } from './sources/server/index.ts';
@@ -88,6 +89,7 @@ export function startApp(): () => void {
     serverStatus: () => canRefresh() ? refreshServerStatus() : Promise.resolve(false),
     customApis: () => canRefresh() ? refreshCustomApis() : Promise.resolve(false),
     customApiData: (options) => canRefresh() ? refreshCustomApiDataFor(options) : Promise.resolve(false),
+    theme: () => canRefresh() ? refreshTheme() : Promise.resolve(false),
   });
 
   let serverAt = 0;

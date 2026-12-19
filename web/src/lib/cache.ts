@@ -12,6 +12,8 @@ import { isCustomApiData, isCustomApiList } from '../customapi/api.ts';
 import { isStocksLink, isStocksSummary } from '../stockslink/api.ts';
 import { isServerStatus } from '../serverstatus/api.ts';
 import { isGithubRepoReportList } from '../github/api.ts';
+import { isTheme } from '../theme/api.ts';
+import type { Theme } from '../theme/model.ts';
 import { KOREAN_REGIONS } from '../hackathons/hackathons.ts';
 import { isRecord } from './guards.ts';
 import type {
@@ -115,6 +117,8 @@ export const caches = {
   serverStatus: defineCache<ServerStatus>('serverStatus', isServerStatus),
   /** The account's custom API widget sources (header values masked); malformed stored shapes are dropped. */
   customApis: defineCache<CustomApi[]>('customApis', isCustomApiList),
+  /** The account's colour theme; null data is no saved theme (the default shows). Applied before the first paint. */
+  theme: defineCache<Theme>('theme', isTheme),
 };
 
 /** When this device last opened the contests page; null before the first visit. */
@@ -132,7 +136,7 @@ const CUSTOM_API_CACHE_PREFIX = 'dashboard:cache:customApi:';
 // (and the holdings, trade records and rules withdrawn before); values stored before then are still
 // cleared with the account's caches.
 function isAccountCacheKey(key: string): boolean {
-  return /^dashboard:cache:(links|linkStatus|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|stocksEvents|stocksWeather|stocksGrades|stocksRules|stocksSummary|contestMarks|contestHarness|serverStatus|customApis)$/.test(key) ||
+  return /^dashboard:cache:(links|linkStatus|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|stocksEvents|stocksWeather|stocksGrades|stocksRules|stocksSummary|contestMarks|contestHarness|serverStatus|customApis|theme)$/.test(key) ||
     key.startsWith('dashboard:cache:timetable:') || key.startsWith(MAIL_CACHE_PREFIX) || key.startsWith(CUSTOM_API_CACHE_PREFIX);
 }
 
