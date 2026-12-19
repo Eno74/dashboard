@@ -136,6 +136,34 @@
 }
 .widget-frame.is-editing > .card-head :is(button, a, input, select, textarea, label) { cursor: pointer; }
 
+/* Outside editing, a click on the head folds the widget to it (WidgetFrame). */
+.widget-frame:not(.is-editing) > .card-head { cursor: pointer; }
+.widget-collapse {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  /* Like the delete pill, it does not make the head taller than the title. */
+  margin-block: -.375rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--card-muted);
+  cursor: pointer;
+}
+.widget-collapse:hover { background: #ffffff14; color: #e6ecf5; }
+.widget-collapse:focus-visible { outline: 2px solid #9fb4dc; outline-offset: 2px; }
+.widget-collapse svg { transition: transform .18s ease; }
+.widget-frame.is-collapsed .widget-collapse svg { transform: rotate(-90deg); }
+/* A folded widget is one grid row: the head alone, centred in it. */
+.widget-frame.is-collapsed > .card-head { flex: 1; flex-wrap: nowrap; padding-block: 0; }
+.widget-frame.is-collapsed > .card-body { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .widget-collapse svg { transition: none; }
+}
+
 /* Portal target for widget controls; its children sit in the card's actions row. */
 .widget-header-actions {
   display: contents;

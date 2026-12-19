@@ -10,6 +10,7 @@ import { useActiveAccount } from '../lib/session.ts';
 import { useStore } from '../lib/useCached.ts';
 import { coveredByOutage, useServerReach } from '../lib/serverReach.ts';
 import { CardState } from './Card.tsx';
+import { setShowsAll, ShowMore, showsAll } from './ShowMore.tsx';
 import type { WidgetProps } from './types.ts';
 
 const INTERACTIVE = 'button, a, input, select, textarea, label';
@@ -39,7 +40,7 @@ export function useMailCaches(accounts: readonly MailAccount[]): ReadonlyMap<str
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 
-/** Rows shown before the list has been measured; afterwards as many whole rows as fit. */
+/** Rows shown before the list has been measured; afterwards as many whole rows as fit until "show more". */
 const INITIAL_ROWS = 2;
 /** Upper bound of merged messages considered (every mailbox sends at most 20). */
 const MAX_ROWS = 50;
@@ -89,7 +90,9 @@ export function MailWidget({ instance, onConfigChange, headerActionsTarget }: Wi
       {account === null
         ? <CardState kind="empty">로그인하면 이 브라우저에 추가한 메일 계정을 볼 수 있습니다.</CardState>
         : <MailSummary accountId={account.id} folder={typeof instance.config.folder === 'string' ? instance.config.folder : 'all'}
-          onFolder={(folder) => onConfigChange({ ...instance.config, folder })} onOpen={(event) => open(event, true)} />}
+          onFolder={(folder) => onConfigChange({ ...instance.config, folder })} onOpen={(event) => open(event, true)}
+          expanded={showsAll(instance.config, 'mail')}
+          onExpanded={(all) => onConfigChange(setShowsAll(instance.config, 'mail', all))} />}
     </div>
   );
 }
@@ -100,9 +103,12 @@ interface MailSummaryProps {
   folder: string;
   onFolder: (folder: string) => void;
   onOpen: (event: MouseEvent<HTMLElement>) => void;
+  /** Lists every merged message (scrolling) instead of the rows that fit. */
+  expanded: boolean;
+  onExpanded: (all: boolean) => void;
 }
 
-function MailSummary({ accountId, folder, onFolder, onOpen }: MailSummaryProps) {
+function MailSummary({ accountId, folder, onFolder, onOpen, expanded, onExpanded }: MailSummaryProps) {
   const accounts = useStore(mailAccountsStoreFor(accountId));
   const caches = useMailCaches(accounts);
 
@@ -140,7 +146,7 @@ function MailSummary({ accountId, folder, onFolder, onOpen }: MailSummaryProps) 
   // a taller row entering would shrink `fit` and could flip back and forth.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the rows change
   useLayoutEffect(() => measureRef.current?.(), [sorted]);
-  const recent = sorted.slice(0, fit);
+  const recent = expanded ? sorted : sorted.slice(0, fit);
   const reach = useServerReach();
 
   if (accounts.length === 0) {
@@ -200,7 +206,7 @@ function MailSummary({ accountId, folder, onFolder, onOpen }: MailSummaryProps) 
       {failureCovered && fetched.length === 0 && <CardState kind="empty">서버에 연결되면 불러옵니다.</CardState>}
       {untouched && <CardState kind="empty">아직 자료를 가져오지 않았습니다.</CardState>}
       {!untouched && fetched.length > 0 && recent.length === 0 && <CardState kind="empty">받은 메일이 없습니다.</CardState>}
-      <ul className="mail-widget-list" ref={listRef}>
+      <ul className={expanded ? 'mail-widget-list is-expanded' : 'mail-widget-list'} ref={listRef}>
         {recent.map(({ account: mail, message }) => {
           const subject = message.subject === '' ? '(제목 없음)' : message.subject;
           const color = ACCOUNT_COLORS[accounts.indexOf(mail) % ACCOUNT_COLORS.length];
@@ -225,6 +231,7 @@ function MailSummary({ accountId, folder, onFolder, onOpen }: MailSummaryProps) 
           );
         })}
       </ul>
+      <ShowMore total={sorted.length} limit={fit} expanded={expanded} onToggle={() => onExpanded(!expanded)} />
     </>
   );
 }

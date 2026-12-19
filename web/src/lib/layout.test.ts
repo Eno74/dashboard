@@ -7,6 +7,7 @@ import {
   placedLayouts,
   removeWidget,
   removeWidgetTypes,
+  setCollapsed,
   setGrid,
 } from './layout.ts';
 import type { DashboardLayout, WidgetInstance } from './model.ts';
@@ -190,5 +191,21 @@ describe('layout edits', () => {
 
     expect(result.layouts.md).toEqual([{ i: 'a', x: 1, y: 2, w: 3, h: 4 }]);
     expect(result.layouts.lg).toEqual(base.layouts.lg);
+  });
+
+  it('keeps the stored height of a collapsed widget when the grid reports its one-row size', () => {
+    const folded: WidgetInstance = { id: 'a', type: 'x', config: setCollapsed({ keep: 1 }, true) };
+    const base = normalizeLayout({ version: 1, widgets: [folded, widget('b')], layouts: {} }, sizeOf);
+
+    const result = setGrid(base, 'lg', [
+      { i: 'a', x: 4, y: 0, w: 4, h: 1 },
+      { i: 'b', x: 0, y: 1, w: 4, h: 3 },
+    ]);
+
+    expect(result.layouts.lg).toEqual([
+      { i: 'a', x: 4, y: 0, w: 4, h: 2 },
+      { i: 'b', x: 0, y: 1, w: 4, h: 3 },
+    ]);
+    expect(setCollapsed(folded.config, false)).toEqual({ keep: 1 });
   });
 });

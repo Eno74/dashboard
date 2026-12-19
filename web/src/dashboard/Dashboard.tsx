@@ -1,7 +1,16 @@
 import { useMemo, useState } from 'react';
 import { type LayoutItem, ResponsiveGridLayout, verticalCompactor } from 'react-grid-layout';
 import { calcGridColWidth, calcGridItemWHPx } from 'react-grid-layout/core';
-import { BREAKPOINTS, breakpointFor, COLS, GRID_GAP, GRID_ROW_HEIGHT, gridWidthFor } from '../lib/layout.ts';
+import {
+  BREAKPOINTS,
+  breakpointFor,
+  COLLAPSED_ROWS,
+  COLS,
+  GRID_GAP,
+  GRID_ROW_HEIGHT,
+  gridWidthFor,
+  isCollapsed,
+} from '../lib/layout.ts';
 import { useDashboardSurface, useWidgetEntrance } from '../space/portalTransition.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useGridWidth } from './useGridWidth.ts';
@@ -79,25 +88,25 @@ export function Dashboard() {
 
   // Minimum sizes come from the registry; unknown widget types have none. A saved
   // size below the minimum (older layouts, narrower breakpoints) is enlarged so
-  // the widget content keeps room; the compactor then resolves the overlaps.
+  // the widget content keeps room; the compactor then resolves the overlaps. A collapsed
+  // widget is drawn at its head's height without resize handles, and the ones below move up.
   const gridLayouts = useMemo(() => {
     const typeById = new Map(layout.widgets.map((widget) => [widget.id, widget.type] as const));
+    const collapsed = new Set(layout.widgets.filter(isCollapsed).map((widget) => widget.id));
     const result: Record<string, LayoutItem[]> = {};
     for (const [name, items] of Object.entries(layout.layouts)) {
       const cols: number = name in COLS ? COLS[name as keyof typeof COLS] : Number.POSITIVE_INFINITY;
       const sized = items.map((item) => {
         const type = typeById.get(item.i);
         const min = type === undefined ? undefined : findWidget(type)?.minSize;
-        if (min === undefined) return item;
-        const w = Math.min(Math.max(item.w, min.w), cols);
-        return {
-          ...item,
-          w,
-          x: Math.min(item.x, cols - w),
-          h: Math.max(item.h, min.h),
-          minW: Math.min(min.w, cols),
-          minH: min.h,
-        };
+        let fitted: LayoutItem = item;
+        if (min !== undefined) {
+          const w = Math.min(Math.max(item.w, min.w), cols);
+          fitted = { ...item, w, x: Math.min(item.x, cols - w), h: Math.max(item.h, min.h), minW: Math.min(min.w, cols), minH: min.h };
+        }
+        return collapsed.has(item.i)
+          ? { ...fitted, h: COLLAPSED_ROWS, minH: COLLAPSED_ROWS, isResizable: false }
+          : fitted;
       });
       result[name] = Number.isFinite(cols) ? [...verticalCompactor.compact(sized, cols)] : sized;
     }

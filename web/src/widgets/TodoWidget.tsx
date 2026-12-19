@@ -8,15 +8,19 @@ import { useCached } from '../lib/useCached.ts';
 import { CacheStatus } from './CacheStatus.tsx';
 import { CardState } from './Card.tsx';
 import { errorMessage, SaveMessage, type SaveState, Toast } from './SaveStatus.tsx';
+import { setShowsAll, ShowMore, showsAll } from './ShowMore.tsx';
+import type { WidgetProps } from './types.ts';
 
 /** Id of an item shown before the server assigned one; never sent to the server. */
 const UNSAVED_ID = -1;
+/** Rows shown until the list is opened with "show more". */
+const TODO_ROWS = 6;
 
 /**
  * Shared to-do list. Every change is one server write shown on screen first;
  * a rejected write puts the server list back, and only an accepted one counts as saved.
  */
-export function TodoWidget() {
+export function TodoWidget({ instance, onConfigChange }: WidgetProps) {
   const cached = useCached(caches.todos);
   const [pending, setPending] = useState<Todo[] | null>(null);
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
@@ -30,7 +34,9 @@ export function TodoWidget() {
   const saving = state.kind === 'saving';
   const open = todos.filter((todo) => !todo.done);
   // Open items first, then done ones; the server order is kept within each group.
-  const shown = [...open, ...todos.filter((todo) => todo.done)];
+  const sorted = [...open, ...todos.filter((todo) => todo.done)];
+  const expanded = showsAll(instance.config, 'todos');
+  const shown = expanded ? sorted : sorted.slice(0, TODO_ROWS);
 
   // A search-palette jump scrolls the item into view and flashes it.
   const listRef = useRef<HTMLUListElement>(null);
@@ -150,6 +156,12 @@ export function TodoWidget() {
                 </li>
               ))}
             </ul>
+            <ShowMore
+              total={sorted.length}
+              limit={TODO_ROWS}
+              expanded={expanded}
+              onToggle={() => onConfigChange(setShowsAll(instance.config, 'todos', !expanded))}
+            />
           </>
         ))}
       {saving && <Toast>할 일을 서버에 저장하는 중입니다…</Toast>}

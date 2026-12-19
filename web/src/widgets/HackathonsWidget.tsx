@@ -11,13 +11,16 @@ import { useCached, useStore } from '../lib/useCached.ts';
 import { useNow } from '../hackathons/useNow.ts';
 import { CacheStatus } from './CacheStatus.tsx';
 import { CardState } from './Card.tsx';
+import { setShowsAll, ShowMore, showsAll } from './ShowMore.tsx';
 import type { WidgetProps } from './types.ts';
 
 const INTERACTIVE = 'button, a, input, select, textarea, label';
 const NO_ITEMS: Hackathon[] = [];
 const NO_MARKS: ContestMark[] = [];
-/** Harness contests the widget lists ahead of the contest list. */
+/** Harness contests the widget lists ahead of the contest list until opened with "show more". */
 const ATTENTION_ROWS = 3;
+/** Contests listed until opened with "show more". */
+const CONTEST_ROWS = 5;
 const ATTENTION_HASH = hackathonsHash('attention');
 
 /** Korean places by 시/도, elsewhere by country. */
@@ -28,7 +31,7 @@ function placeBadge(item: Hackathon): string {
   return place.country === 'KR' && place.region !== '' ? place.region : countryName(place.country);
 }
 
-export function HackathonsWidget({ headerActionsTarget }: WidgetProps) {
+export function HackathonsWidget({ instance, onConfigChange, headerActionsTarget }: WidgetProps) {
   const cached = useCached(caches.hackathons);
   const marks = useCached(caches.contestMarks);
   const harness = useCached(caches.contestHarness);
@@ -78,10 +81,14 @@ export function HackathonsWidget({ headerActionsTarget }: WidgetProps) {
     if (status === 'interested') interested.add(item.id);
     return status !== 'hidden';
   });
-  const items = [...shown.filter((item) => interested.has(item.id)), ...shown.filter((item) => !interested.has(item.id))].slice(0, 5);
+  const allContests = showsAll(instance.config, 'contests');
+  const allAttention = showsAll(instance.config, 'attention');
+  const ordered = [...shown.filter((item) => interested.has(item.id)), ...shown.filter((item) => !interested.has(item.id))];
+  const items = allContests ? ordered : ordered.slice(0, CONTEST_ROWS);
   const newCount = shown.filter((item) => isNewContest(item, seenAt)).length;
   const snap = harness.data?.snapshot ?? null;
-  const attention = snap === null ? null : attentionSummary(snap, ATTENTION_ROWS);
+  const attention = snap === null ? null : attentionSummary(snap, allAttention ? Number.POSITIVE_INFINITY : ATTENTION_ROWS);
+  const toggleList = (list: string, all: boolean) => onConfigChange(setShowsAll(instance.config, list, !all));
   // Plain links still work without the dive (new tab, keyboard); a plain click plays it.
   const openAttention = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -113,6 +120,8 @@ export function HackathonsWidget({ headerActionsTarget }: WidgetProps) {
               </li>
             ))}
           </ul>
+          <ShowMore total={attention.total} limit={ATTENTION_ROWS} expanded={allAttention}
+            onToggle={() => toggleList('attention', allAttention)} />
         </section>
       )}
       <CacheStatus cached={cached} label="공모전" />
@@ -130,6 +139,8 @@ export function HackathonsWidget({ headerActionsTarget }: WidgetProps) {
           </li>
         ))}
       </ul>
+      <ShowMore total={ordered.length} limit={CONTEST_ROWS} expanded={allContests}
+        onToggle={() => toggleList('contests', allContests)} />
       {(cached.data?.failed.length ?? 0) > 0 && (
         <p className="hackathons-widget-note hackathons-widget-failed" role="status">
           {cached.data?.failed.map((source) => HACKATHON_SOURCE_NAMES[source]).join(' · ')} 갱신 실패

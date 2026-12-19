@@ -1721,6 +1721,7 @@
   font-variant-numeric: tabular-nums;
 }
 .mail-widget-list { flex: 1 1 0; min-height: 0; overflow: hidden; list-style: none; margin: 0; padding: 0; }
+.mail-widget-list.is-expanded { overflow-y: auto; }
 .mail-widget-list li + li { border-top: 1px solid #dbe8ff1a; }
 .mail-widget-row {
   display: grid;
@@ -1901,3 +1902,19 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
 @keyframes jumped-flash {
   0%, 30% { background-color: #9cc7ff40; box-shadow: 0 0 0 2px #9cc7ff80; }
 }
+
+/* "Show more" under a shortened widget list (ShowMore.tsx). */
+.widget-show-more {
+  flex: none;
+  align-self: flex-start;
+  padding: .2rem .5rem;
+  margin-inline-start: -.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--card-muted);
+  font-size: .8rem;
+  cursor: pointer;
+}
+.widget-show-more:hover { background: #ffffff12; color: #e6ecf5; }
+.widget-show-more:focus-visible { outline: 2px solid #9fb4dc; outline-offset: 2px; }
