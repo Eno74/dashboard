@@ -24,6 +24,91 @@
 }
 /* 2.5rem button + 9rem add pill + two .6rem gaps. */
 .dashboard-tools:has(.dashboard-add-pill) + .dashboard-bar { padding-inline-start: 12.7rem; }
+/* With the status bar, the account wraps under it instead of squeezing it. */
+.dashboard-bar:has(.status-bar) { flex-wrap: wrap; row-gap: var(--space-1); }
+
+/* Top status bar: clock, weather and the server's load in one thin row. */
+/* Positioned above the grid so the weather popover is not covered by widgets. */
+.status-bar {
+  position: relative;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: .9rem;
+  min-width: 0;
+  min-height: 2rem;
+  padding: 0 .9rem;
+  border-radius: 1rem;
+  border: 1px solid #dbe8ff1f;
+  background: #111c32b3;
+  backdrop-filter: blur(8px);
+  color: #e6ecf5;
+  font-size: .8rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.status-bar strong { font-weight: 600; }
+.status-bar-date, .status-bar-place, .status-bar-host, .status-bar-label, .status-bar-muted { color: #a7b4cc; }
+.status-bar-weather { position: relative; }
+.status-bar-weather > summary {
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  cursor: pointer;
+  list-style: none;
+}
+.status-bar-weather > summary::-webkit-details-marker { display: none; }
+.status-bar-weather > summary:hover strong,
+.status-bar-server:hover .status-bar-host { color: #fff; }
+.status-bar-popover {
+  position: absolute;
+  top: calc(100% + .5rem);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  gap: .5rem;
+  width: min(18rem, calc(100vw - 2rem));
+  padding: .9rem;
+  border-radius: 1rem;
+  border: 1px solid #ffffff25;
+  background: #101b30;
+  box-shadow: 0 15px 50px #0008;
+  white-space: normal;
+  font-variant-numeric: normal;
+}
+.status-bar-popover-title { margin: 0; color: #d9e1ec; }
+.status-bar-popover input { box-sizing: border-box; width: 100%; }
+.status-bar-popover .weather-form { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.status-bar-popover button {
+  border-radius: .65rem;
+  padding: .45rem .8rem;
+  background: #ffffff0d;
+  border: 1px solid #ffffff30;
+  color: #e4e1f5;
+  font: inherit;
+}
+.status-bar-server {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  color: inherit;
+  text-decoration: none;
+}
+.status-bar-metric[data-level='warn'] { color: #f6c177; }
+.status-bar-metric[data-level='problem'] { color: #ff7b7b; }
+.status-bar-toggle { display: inline-flex; flex: none; align-items: center; gap: .4rem; white-space: nowrap; cursor: pointer; }
+
+/* Phones: time, temperature and the three figures only; the account wraps to its own row. */
+@media (max-width: 640px) {
+  .status-bar { gap: .55rem; padding: 0 .7rem; }
+  .status-bar-date, .status-bar-place, .status-bar-host { display: none; }
+  .status-bar-server { gap: .4rem; }
+  /* The popover spans the bar instead of running off the right edge from the weather item. */
+  .status-bar-weather { position: static; }
+  .status-bar-popover { left: 0; right: 0; width: auto; }
+  /* While editing, the add pill fills the first row; the bar moves below it instead of overflowing. */
+  .dashboard-tools:has(.dashboard-add-pill) + .dashboard-bar:has(.status-bar) { margin-top: 0; padding-inline-start: 0; }
+}
 
 .dashboard-account {
   margin-left: auto;

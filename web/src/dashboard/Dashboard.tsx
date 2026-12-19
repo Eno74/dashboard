@@ -23,6 +23,9 @@ import { useDragAutoScroll } from './useDragAutoScroll.ts';
 import { WidgetFrame } from './WidgetFrame.tsx';
 import { Toast } from '../widgets/SaveStatus.tsx';
 import { ServerBanner } from '../layout/ServerBanner.tsx';
+import { settings, updateSettings } from '../lib/cache.ts';
+import { useStore } from '../lib/useCached.ts';
+import { StatusBar } from './StatusBar.tsx';
 
 const MARGIN = [GRID_GAP, GRID_GAP] as const;
 /** The page shell already pads the grid. */
@@ -37,6 +40,7 @@ export function Dashboard() {
   const { session, account } = useActiveAccount();
   const dashboard = useDashboardLayout(account?.id ?? null);
   const [editing, setEditing] = useState(false);
+  const { statusBar } = useStore(settings);
   const { width, containerRef, mounted } = useGridWidth();
   const autoScroll = useDragAutoScroll();
   const breakpoint = breakpointFor(width);
@@ -167,6 +171,13 @@ export function Dashboard() {
       )}
       {account !== null && (
         <header className="dashboard-bar">
+          {statusBar && <StatusBar />}
+          {editing && (
+            <label className="pill status-bar-toggle">
+              <input type="checkbox" checked={statusBar} onChange={(event) => updateSettings({ statusBar: event.target.checked })} />
+              상단 막대
+            </label>
+          )}
           <AccountMenu key={account.id} account={account} />
         </header>
       )}

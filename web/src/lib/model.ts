@@ -130,6 +130,8 @@ export interface Settings {
   weatherLocation: GeoLocation | null;
   /** Which hackathons the widget and the hackathons page show. */
   hackathonFilter: HackathonFilter;
+  /** Whether the dashboard shows its top status bar (clock, weather, server). */
+  statusBar: boolean;
 }
 
 /** 'month': titles in a full-height month grid. 'agenda': two-week strip over the list by day. */

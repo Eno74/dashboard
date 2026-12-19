@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { caches, updateSettings } from '../../lib/cache.ts';
+import { caches, DEFAULT_WEATHER_LOCATION, updateSettings } from '../../lib/cache.ts';
 import type { GeoLocation } from '../../lib/model.ts';
 import { memoryStorage } from '../../test/memoryStorage.ts';
 import { refreshWeather } from './index.ts';
@@ -88,9 +88,9 @@ describe('refreshWeather', () => {
     expect(cached.error?.message).toBe('Open-Meteo에 연결하지 못했습니다.');
   });
 
-  it('clears the cache without fetching when the location is removed', async () => {
+  it('fetches Seoul when no location is set, and switches to it when the location is removed', async () => {
     vi.stubGlobal('fetch', vi.fn(ok));
-    updateSettings({ weatherLocation: seoul });
+    updateSettings({ weatherLocation: busan });
     await refreshWeather();
     const fetchMock = vi.fn(ok);
     vi.stubGlobal('fetch', fetchMock);
@@ -98,8 +98,10 @@ describe('refreshWeather', () => {
 
     await refreshWeather();
 
-    expect(caches.weather.get()).toEqual({ data: null, fetchedAt: null, error: null });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(caches.weather.get().data?.location).toBe(DEFAULT_WEATHER_LOCATION.name);
+    const url = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    expect(url.searchParams.get('latitude')).toBe(String(DEFAULT_WEATHER_LOCATION.latitude));
+    expect(url.searchParams.get('longitude')).toBe(String(DEFAULT_WEATHER_LOCATION.longitude));
   });
 
   it('discards a response for a location that was replaced while it was in flight', async () => {
