@@ -141,7 +141,7 @@ COMMIT;
 
 | 키 | 값 | 원본·용도 |
 |---|---|---|
-| `dashboard:settings` | `Settings { weatherLocation: GeoLocation \| null, hackathonFilter: HackathonFilter, statusBar: boolean }` | 기기별 날씨 좌표(권한을 받은 현재 위치 또는 수동 입력, `null`이면 서울 37.57, 126.98의 날씨를 보인다)와 해커톤 위젯·화면이 같이 쓰는 필터, 대시보드 상단 상태 막대 표시 여부(`statusBar`, 없으면 켬). 서버에 올리지 않는다. `hackathonFilter`가 없거나 형식이 틀리면 기본값(숨긴 출처 없음, 온라인 포함, `KR:서울`·`KR:경기`·`KR:인천`, 무료만 끔, 이벤트·모집 숨김)을 쓰고, 알 수 없는 출처·형식이 틀린 장소 값은 버린다. 예전 `calendarViews`가 있으면 해당 달력 위젯의 `config.view`(`'month'`/`'agenda'`)로 옮기고, 새 배치 저장이 성공한 뒤에만 지운다. |
+| `dashboard:settings` | `Settings { weatherLocation: GeoLocation \| null, hackathonFilter: HackathonFilter, statusBar: boolean, linksOnlyPages: string[] }` | 기기별 날씨 좌표(권한을 받은 현재 위치 또는 수동 입력, `null`이면 서울 37.57, 126.98의 날씨를 보인다)와 해커톤 위젯·화면이 같이 쓰는 필터, 대시보드 상단 상태 막대 표시 여부(`statusBar`, 없으면 켬), 위젯 대신 링크만 보이는 대시보드 페이지의 id 목록(`linksOnlyPages`, 페이지가 하나뿐인 지금은 `'main'`, 없거나 형식이 틀리면 빈 목록). 서버에 올리지 않는다. `hackathonFilter`가 없거나 형식이 틀리면 기본값(숨긴 출처 없음, 온라인 포함, `KR:서울`·`KR:경기`·`KR:인천`, 무료만 끔, 이벤트·모집 숨김)을 쓰고, 알 수 없는 출처·형식이 틀린 장소 값은 버린다. 예전 `calendarViews`가 있으면 해당 달력 위젯의 `config.view`(`'month'`/`'agenda'`)로 옮기고, 새 배치 저장이 성공한 뒤에만 지운다. |
 | `dashboard:account` | `Account { id: number, email: string } \| null` | 서버가 마지막으로 알려 준 이 기기의 계정(tailnet 로그인). 오프라인 표시용이며 서버 인증을 대신하지 않는다. |
 | `dashboard:cache:links` | `Cached<Link[]>` | 서버 링크 목록. 오프라인 시작화면에서도 사용한다. |
 | `dashboard:cache:linkStatus` | `Cached<LinkStatus[]>` | 계정의 확인 대상 링크의 최근 확인 결과(`GET /api/links/status`). 링크 위젯이 보이는 동안 1분마다 갱신한다. 계정 캐시다. 형식이 맞지 않는 저장값은 버린다. |

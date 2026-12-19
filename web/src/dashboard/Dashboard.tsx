@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { type LayoutItem, ResponsiveGridLayout, verticalCompactor } from 'react-grid-layout';
 import { calcGridColWidth, calcGridItemWHPx } from 'react-grid-layout/core';
 import {
@@ -24,8 +24,11 @@ import { WidgetFrame } from './WidgetFrame.tsx';
 import { Toast } from '../widgets/SaveStatus.tsx';
 import { ServerBanner } from '../layout/ServerBanner.tsx';
 import { settings, updateSettings } from '../lib/cache.ts';
+import { usePendingJump } from '../lib/jump.ts';
 import { useStore } from '../lib/useCached.ts';
 import { StatusBar } from './StatusBar.tsx';
+import { LinksView } from './LinksView.tsx';
+import { DASHBOARD_PAGE_ID, type DashboardView, viewOf, withView } from './viewMode.ts';
 
 const MARGIN = [GRID_GAP, GRID_GAP] as const;
 /** The page shell already pads the grid. */
@@ -40,7 +43,18 @@ export function Dashboard() {
   const { session, account } = useActiveAccount();
   const dashboard = useDashboardLayout(account?.id ?? null);
   const [editing, setEditing] = useState(false);
-  const { statusBar } = useStore(settings);
+  const { statusBar, linksOnlyPages } = useStore(settings);
+  const view = viewOf(linksOnlyPages, DASHBOARD_PAGE_ID);
+  const setView = (next: DashboardView) => {
+    setEditing(false);
+    updateSettings({ linksOnlyPages: withView(linksOnlyPages, DASHBOARD_PAGE_ID, next) });
+  };
+  // A search-palette jump goes to a todo or memo widget; only the widget view holds them.
+  const jump = usePendingJump();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new jump switches the view
+  useEffect(() => {
+    if (jump !== null && view === 'links') setView('widgets');
+  }, [jump]);
   const { width, containerRef, mounted } = useGridWidth();
   const autoScroll = useDragAutoScroll();
   const breakpoint = breakpointFor(width);
@@ -126,6 +140,33 @@ export function Dashboard() {
           <button
             type="button"
             className="dashboard-edit"
+            aria-pressed={view === 'links'}
+            aria-label="링크만 보기"
+            title={view === 'links' ? '위젯 보기로 돌아가기' : '링크만 보기'}
+            onClick={() => setView(view === 'links' ? 'widgets' : 'links')}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {view === 'links' ? (
+                <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />
+              ) : (
+                <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+              )}
+            </svg>
+          </button>
+          {view === 'widgets' && (
+          <button
+            type="button"
+            className="dashboard-edit"
             aria-pressed={editing}
             aria-label={editing ? '편집 끝내기' : '배치 편집'}
             title={editing ? '편집 끝내기' : '배치 편집'}
@@ -145,6 +186,7 @@ export function Dashboard() {
               {editing ? <path d="M5 12.5l4.5 4.5L19 7.5" /> : <path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />}
             </svg>
           </button>
+          )}
           {editing && (
             <div className="dashboard-add-pill">
               <select
@@ -189,7 +231,7 @@ export function Dashboard() {
         <Toast alert>이 브라우저에 배치를 저장하지 못했습니다. 이 탭을 닫으면 방금 바꾼 배치가 사라집니다.</Toast>
       )}
       <div ref={containerRef} className={editing ? 'dashboard-grid is-editing' : 'dashboard-grid'}>
-        {account === null ? <AccessPanel session={session} /> : mounted && (
+        {account === null ? <AccessPanel session={session} /> : view === 'links' ? <LinksView /> : mounted && (
           <ResponsiveGridLayout
             key={account.id}
             width={gridWidth}

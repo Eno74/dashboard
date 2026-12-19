@@ -10,7 +10,7 @@ import {
   serverHash,
   START_HASH,
 } from '../lib/route.ts';
-import { courseIdOf, courseIdsFromEntries, readCourseIds } from '../widgets/eclassCourses.ts';
+import { linkedCourses } from '../widgets/eclassCourses.ts';
 
 export type PaletteKind = 'page' | 'link' | 'course' | 'todo' | 'memo';
 
@@ -94,30 +94,15 @@ export function paletteItems(sources: PaletteSources): PaletteItem[] {
     });
   }
 
-  const semester = sources.timetableSettings?.semester ?? null;
-  const timetable = sources.timetable;
-  if (semester !== null && timetable !== null && timetable.semester === semester) {
-    // Same precedence as the timetable widget: a hand-entered link overrides the automatic id.
-    const ids = {
-      ...courseIdsFromEntries(semester, timetable.entries),
-      ...readCourseIds(sources.timetableSettings?.eclassCourses ?? {}, semester),
-    };
-    const professors = new Map<string, string>();
-    for (const entry of timetable.entries) {
-      if (entry.course !== '' && !professors.has(entry.course)) professors.set(entry.course, entry.professor);
-    }
-    for (const [course, professor] of professors) {
-      const id = courseIdOf(ids, course);
-      if (id === null) continue;
-      items.push({
-        key: `course:${course}`,
-        kind: 'course',
-        title: course,
-        detail: professor === '' ? 'eclass 강의실' : `eclass 강의실 · ${professor}`,
-        extra: '',
-        action: { kind: 'course', id },
-      });
-    }
+  for (const { course, professor, id } of linkedCourses(sources.timetableSettings, sources.timetable)) {
+    items.push({
+      key: `course:${course}`,
+      kind: 'course',
+      title: course,
+      detail: professor === '' ? 'eclass 강의실' : `eclass 강의실 · ${professor}`,
+      extra: '',
+      action: { kind: 'course', id },
+    });
   }
 
   const todos = sources.todos ?? [];

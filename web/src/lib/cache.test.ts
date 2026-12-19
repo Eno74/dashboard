@@ -375,15 +375,15 @@ describe('settings', () => {
   it('persists a location and supports clearing it', () => {
     const seoul = { name: '서울', latitude: 37.57, longitude: 126.98 };
     expect(updateSettings({ weatherLocation: seoul })).toBe(true);
-    expect(settings.get()).toEqual({ weatherLocation: seoul, hackathonFilter: DEFAULT_HACKATHON_FILTER, statusBar: true });
+    expect(settings.get()).toEqual({ weatherLocation: seoul, hackathonFilter: DEFAULT_HACKATHON_FILTER, statusBar: true, linksOnlyPages: [] });
     expect(updateSettings({ weatherLocation: null })).toBe(true);
-    expect(settings.get()).toEqual({ weatherLocation: null, hackathonFilter: DEFAULT_HACKATHON_FILTER, statusBar: true });
+    expect(settings.get()).toEqual({ weatherLocation: null, hackathonFilter: DEFAULT_HACKATHON_FILTER, statusBar: true, linksOnlyPages: [] });
   });
 
   it('falls back to defaults for an unusable stored value', () => {
     localStorage.setItem(settings.key, JSON.stringify({ weatherLocation: 'x', calendarViews: { a: 'month', b: 'x' } }));
 
-    expect(settings.get()).toEqual({ weatherLocation: null, hackathonFilter: DEFAULT_HACKATHON_FILTER, statusBar: true });
+    expect(settings.get()).toEqual({ weatherLocation: null, hackathonFilter: DEFAULT_HACKATHON_FILTER, statusBar: true, linksOnlyPages: [] });
   });
 
   it('keeps the status bar hidden once turned off, and shows it for settings stored before it existed', () => {
@@ -391,6 +391,14 @@ describe('settings', () => {
     expect(settings.get().statusBar).toBe(false);
     localStorage.setItem(settings.key, JSON.stringify({ weatherLocation: null }));
     expect(settings.get().statusBar).toBe(true);
+  });
+
+  it('remembers links-only pages, dropping repeated and malformed ids', () => {
+    expect(settings.get().linksOnlyPages).toEqual([]);
+    localStorage.setItem(settings.key, JSON.stringify({ linksOnlyPages: ['main', 'main', 3, '', 'work'] }));
+    expect(settings.get().linksOnlyPages).toEqual(['main', 'work']);
+    localStorage.setItem(settings.key, JSON.stringify({ linksOnlyPages: 'main' }));
+    expect(settings.get().linksOnlyPages).toEqual([]);
   });
 
   it('defaults the hackathon filter to every source, online and the capital area', () => {

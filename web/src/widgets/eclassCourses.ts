@@ -4,7 +4,7 @@
 // ids are stored and sent.
 import { isSemester } from '../lib/api.ts';
 import { isRecord } from '../lib/guards.ts';
-import type { TimetableEntry, TimetableSettings } from '../lib/model.ts';
+import type { Timetable, TimetableEntry, TimetableSettings } from '../lib/model.ts';
 
 /** Regular eclass course ids, e.g. A2026310982911001. */
 const COURSE_ID = /^A\d+$/;
@@ -70,6 +70,34 @@ export function courseIdsFromEntries(semester: string, entries: readonly Timetab
     else if (ids.get(entry.course) !== id) ids.set(entry.course, null);
   }
   return Object.fromEntries([...ids].filter((pair): pair is [string, string] => pair[1] !== null));
+}
+
+export interface LinkedCourse {
+  course: string;
+  /** Professor of the course's first entry; '' when unknown. */
+  professor: string;
+  id: string;
+}
+
+/**
+ * Courses of the shown semester that open an eclass room, in timetable order. A hand-entered link
+ * overrides the automatic id (the timetable widget's precedence). A timetable cached for another
+ * semester gives none.
+ */
+export function linkedCourses(settings: TimetableSettings | null, timetable: Timetable | null): LinkedCourse[] {
+  const semester = settings?.semester ?? null;
+  if (semester === null || timetable === null || timetable.semester !== semester) return [];
+  const ids = { ...courseIdsFromEntries(semester, timetable.entries), ...readCourseIds(settings?.eclassCourses ?? {}, semester) };
+  const professors = new Map<string, string>();
+  for (const entry of timetable.entries) {
+    if (entry.course !== '' && !professors.has(entry.course)) professors.set(entry.course, entry.professor);
+  }
+  const courses: LinkedCourse[] = [];
+  for (const [course, professor] of professors) {
+    const id = courseIdOf(ids, course);
+    if (id !== null) courses.push({ course, professor, id });
+  }
+  return courses;
 }
 
 /** Stored links that differ from the automatic ids; equal ones are redundant and dropped. */
