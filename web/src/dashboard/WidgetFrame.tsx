@@ -1,7 +1,7 @@
 import { type CSSProperties, type MouseEvent, useEffect, useState } from 'react';
 import { JUMP_WIDGET_TYPES, usePendingJump } from '../lib/jump.ts';
 import { isCollapsed, setCollapsed } from '../lib/layout.ts';
-import type { WidgetInstance } from '../lib/model.ts';
+import type { DashboardPage, WidgetInstance } from '../lib/model.ts';
 import { Card } from '../widgets/Card.tsx';
 import { GROUP_TYPE, groupConfigOf } from '../widgets/group.ts';
 import { findWidget, RETIRED_WIDGET_TYPES } from '../widgets/registry.ts';
@@ -13,6 +13,9 @@ interface Props {
   /** Pixel size to draw at instead of filling the grid item (during a resize). */
   size?: CSSProperties;
   onRemove?: () => void;
+  /** Other pages the widget can move to while editing. */
+  moveTargets?: readonly Pick<DashboardPage, 'id' | 'name'>[];
+  onMove?: (pageId: string) => void;
   onConfigChange: (config: Record<string, unknown>) => void;
 }
 
@@ -23,7 +26,7 @@ const HEAD_CONTROLS = 'button, a, input, select, textarea, label, [role="button"
  * One dashboard grid item: the card shell around a registered widget. The head folds the widget
  * (its button, or a click on the head outside layout editing); a folded widget renders no body.
  */
-export function WidgetFrame({ widget, editing, size, onRemove, onConfigChange }: Props) {
+export function WidgetFrame({ widget, editing, size, onRemove, moveTargets = [], onMove, onConfigChange }: Props) {
   const definition = findWidget(widget.type);
   const Content = definition?.component;
   const title = definition?.title ?? widget.type;
@@ -64,6 +67,20 @@ export function WidgetFrame({ widget, editing, size, onRemove, onConfigChange }:
       actions={
         <>
           {!collapsed && <div className="widget-header-actions" ref={setHeaderActionsTarget} />}
+          {editing && onMove !== undefined && moveTargets.length > 0 && (
+            <select
+              className="widget-move"
+              aria-label={`${title} 다른 페이지로 옮기기`}
+              title="다른 페이지로 옮기기"
+              value=""
+              onChange={(event) => { if (event.target.value !== '') onMove(event.target.value); }}
+            >
+              <option value="" disabled>옮기기</option>
+              {moveTargets.map((page) => (
+                <option key={page.id} value={page.id}>{page.name}</option>
+              ))}
+            </select>
+          )}
           {editing && onRemove !== undefined && (
             <button type="button" className="pill pill-danger" onClick={onRemove}>
               삭제

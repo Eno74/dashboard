@@ -2,7 +2,7 @@
 // Widget kinds are unknown here: callers pass sizes in, and widgets of an
 // unknown type stay in the document untouched.
 import { isRecord } from './guards.ts';
-import type { DashboardLayout, GridItem, WidgetInstance } from './model.ts';
+import type { DashboardLayout, GridItem, PageGrid, WidgetInstance } from './model.ts';
 
 function isNonNegativeInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
@@ -26,13 +26,18 @@ export function isWidgetInstance(value: unknown): value is WidgetInstance {
   return typeof value.id === 'string' && typeof value.type === 'string' && isRecord(value.config);
 }
 
-/** Shape check for a stored layout document; anything else is ignored and the default layout is used. */
-export function isDashboardLayout(value: unknown): value is DashboardLayout {
-  if (!isRecord(value) || value.version !== 1) return false;
+/** Shape check for the widgets and positions of one grid. */
+export function isPageGrid(value: unknown): value is PageGrid {
+  if (!isRecord(value)) return false;
   const { widgets, layouts } = value;
   if (!Array.isArray(widgets) || !widgets.every(isWidgetInstance)) return false;
   if (!isRecord(layouts)) return false;
   return Object.values(layouts).every((items) => Array.isArray(items) && items.every(isGridItem));
+}
+
+/** Shape check for a stored version 1 layout document; anything else is ignored and the default layout is used. */
+export function isDashboardLayout(value: unknown): value is DashboardLayout {
+  return isRecord(value) && value.version === 1 && isPageGrid(value);
 }
 
 // Grid numbers shared by the dashboard grid and the page grid; styles/layout.css
@@ -65,7 +70,7 @@ export interface Size {
   h: number;
 }
 
-type SizeOf = (widget: WidgetInstance) => Size;
+export type SizeOf = (widget: WidgetInstance) => Size;
 
 const BREAKPOINT_NAMES = Object.keys(COLS) as (keyof typeof COLS)[];
 
@@ -159,7 +164,7 @@ export function placedLayouts(items: readonly Placement[]): Record<string, GridI
  * below the others. Positions of widgets that are not in the document are
  * dropped. Other breakpoint keys are kept as they are.
  */
-export function normalizeLayout(layout: DashboardLayout, sizeOf: SizeOf): DashboardLayout {
+export function normalizeLayout<T extends object>(layout: T & PageGrid, sizeOf: SizeOf): T & PageGrid {
   const known = new Set(layout.widgets.map((widget) => widget.id));
   const saved = new Map<string, GridItem[]>();
   for (const [name, items] of Object.entries(layout.layouts)) {
@@ -195,47 +200,44 @@ export function normalizeLayout(layout: DashboardLayout, sizeOf: SizeOf): Dashbo
       layouts[name] = [...kept, ...flow(missing, cols, belowKept)];
     }
   }
-  return { version: 1, widgets: layout.widgets, layouts };
+  return { ...layout, layouts };
 }
 
 /** Appends a widget; it is placed below the existing ones in every breakpoint. */
-export function addWidget(layout: DashboardLayout, instance: WidgetInstance, sizeOf: SizeOf): DashboardLayout {
+export function addWidget<T extends object>(layout: T & PageGrid, instance: WidgetInstance, sizeOf: SizeOf): T & PageGrid {
   return normalizeLayout({ ...layout, widgets: [...layout.widgets, instance] }, sizeOf);
 }
 
 /** Removes a widget and its positions in every breakpoint. */
-export function removeWidget(layout: DashboardLayout, id: string): DashboardLayout {
+export function removeWidget<T extends object>(layout: T & PageGrid, id: string): T & PageGrid {
+  return removeWidgetIds(layout, new Set([id]));
+}
+
+/** Removes the widgets with these ids and their positions; returns the same layout when none match. */
+export function removeWidgetIds<T extends object>(layout: T & PageGrid, ids: ReadonlySet<string>): T & PageGrid {
+  if (!layout.widgets.some((widget) => ids.has(widget.id))) return layout;
   const layouts: Record<string, GridItem[]> = {};
   for (const [name, items] of Object.entries(layout.layouts)) {
-    layouts[name] = items.filter((item) => item.i !== id);
+    layouts[name] = items.filter((item) => !ids.has(item.i));
   }
-  return { version: 1, widgets: layout.widgets.filter((widget) => widget.id !== id), layouts };
+  return { ...layout, widgets: layout.widgets.filter((widget) => !ids.has(widget.id)), layouts };
 }
 
 /** Removes every widget whose type is a key of `types` with its positions; returns the same layout when none match. */
-export function removeWidgetTypes(layout: DashboardLayout, types: Readonly<Record<string, true>>): DashboardLayout {
-  const removed = new Set(layout.widgets.filter((widget) => Object.hasOwn(types, widget.type)).map((widget) => widget.id));
-  if (removed.size === 0) return layout;
-  const layouts: Record<string, GridItem[]> = {};
-  for (const [name, items] of Object.entries(layout.layouts)) {
-    layouts[name] = items.filter((item) => !removed.has(item.i));
-  }
-  return { version: 1, widgets: layout.widgets.filter((widget) => !removed.has(widget.id)), layouts };
+export function removeWidgetTypes<T extends object>(layout: T & PageGrid, types: Readonly<Record<string, true>>): T & PageGrid {
+  return removeWidgetIds(layout, new Set(layout.widgets.filter((widget) => Object.hasOwn(types, widget.type)).map((widget) => widget.id)));
 }
 
 /** Replaces one widget's config. */
-export function setWidgetConfig(layout: DashboardLayout, id: string, config: Record<string, unknown>): DashboardLayout {
-  return {
-    ...layout,
-    widgets: layout.widgets.map((widget) => (widget.id === id ? { ...widget, config } : widget)),
-  };
+export function setWidgetConfig<T extends object>(layout: T & PageGrid, id: string, config: Record<string, unknown>): T & PageGrid {
+  return { ...layout, widgets: layout.widgets.map((widget) => (widget.id === id ? { ...widget, config } : widget)) };
 }
 
 /**
  * Stores the positions the grid reports after a drag or resize for one breakpoint. A collapsed
  * widget is drawn one row tall; it keeps its stored height so it opens at its old size.
  */
-export function setGrid(layout: DashboardLayout, breakpoint: string, items: readonly GridItem[]): DashboardLayout {
+export function setGrid<T extends object>(layout: T & PageGrid, breakpoint: string, items: readonly GridItem[]): T & PageGrid {
   const known = new Set(layout.widgets.map((widget) => widget.id));
   const collapsed = new Set(layout.widgets.filter(isCollapsed).map((widget) => widget.id));
   const before = new Map((layout.layouts[breakpoint] ?? []).map((item) => [item.i, item.h] as const));

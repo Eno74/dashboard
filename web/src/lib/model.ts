@@ -99,13 +99,37 @@ export interface TimetableSettings {
   eclassCourses: Record<string, Record<string, string>>;
 }
 
-/** Dashboard widget placement. The server stores it as an opaque document. */
-export interface DashboardLayout {
-  version: 1;
+/** Widgets of one dashboard grid and their positions. */
+export interface PageGrid {
   widgets: WidgetInstance[];
   /** Breakpoint name (lg, md, sm, ...) → grid positions, in react-grid-layout form. */
   layouts: Record<string, GridItem[]>;
 }
+
+/** Single-grid dashboard document stored before pages; read as one page named FIRST_PAGE_NAME. */
+export interface DashboardLayout extends PageGrid {
+  version: 1;
+}
+
+/** One dashboard page (tab) with its own widgets and grid. */
+export interface DashboardPage extends PageGrid {
+  /** Unique in the document; a page made from a version 1 layout is 'main'. */
+  id: string;
+  /** Tab label, trimmed, 1 to PAGE_NAME_MAX characters. */
+  name: string;
+}
+
+/** Dashboard pages of one account on this device. */
+export interface DashboardPages {
+  version: 2;
+  /** At least one page, in tab order. Widget ids are unique across pages. */
+  pages: DashboardPage[];
+  /** Id of the page shown last on this device; an unknown id shows the first page. */
+  active: string;
+}
+
+/** What the browser keeps under dashboard:layout:<accountId>: the old single grid or the pages. */
+export type StoredDashboard = DashboardLayout | DashboardPages;
 
 export interface WidgetInstance {
   id: string;

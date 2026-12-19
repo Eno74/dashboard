@@ -56,7 +56,7 @@
 - 모든 계정 자료 조회·수정은 요청의 tailnet 로그인으로 정한 계정으로 한정한다. 예전 Google 로그인의 `sessions` 표는 서버가 시작할 때 지운다. `todos`·`links`·`memo_sections`·`timetable_entries`의 `user_id`는 `users.id`를 참조하며 계정 삭제 시 함께 삭제한다. `NULL`인 계정 도입 전 자료는 DB에 남지만 어떤 계정에도 자동 귀속되지 않고 API에 표시되지 않는다. 이미 귀속된 자료는 변경하지 않는다.
 - 링크는 비밀값을 포함하지 않는 `http`/`https` 바로가기다. Vaultwarden 로그인 정보, 토큰 포함 URL, 검색어 기록을 저장하지 않는다.
 - 메모 생성 시 빈 본문으로 맨 뒤에 추가한다. 이동·삭제 시 순서를 다시 매긴다. 섹션 수정과 순서 변경은 한 트랜잭션으로 처리한다.
-- 배치 문서(`DashboardLayout`)는 브라우저 저장소에만 둔다(4절 `dashboard:layout:<accountId>`). 계정별·기기별로 위젯 구성·위치·기기별 위젯 설정(`config`: 달력 보기, 식단 학사 등)이 따로이며 서버에 올리지 않는다. 시간표 표시 학기와 eclass 과목 연결은 배치가 아니라 서버의 계정별 `TimetableSettings`에 저장한다. 형식이 맞지 않는 배치 저장값은 버리고 기본 배치를 쓴다.
+- 배치 문서(`DashboardPages`, 예전 형식 `DashboardLayout`)는 브라우저 저장소에만 둔다(4절 `dashboard:layout:<accountId>`). 계정별·기기별로 페이지·위젯 구성·위치·기기별 위젯 설정(`config`: 달력 보기, 식단 학사 등)이 따로이며 서버에 올리지 않는다. 시간표 표시 학기와 eclass 과목 연결은 배치가 아니라 서버의 계정별 `TimetableSettings`에 저장한다. 형식이 맞지 않는 배치 저장값은 버리고 기본 배치를 쓴다.
 - 학기 묶음은 API·웹 클라이언트에서 `Timetable { semester, entries }`로 다룬다. 서버의 학기별 GET/PUT 본문은 `TimetableEntry[]`이며 학기는 경로에 있다.
 - **가정:** 학기는 `{연도}-{1|2|summer|winter}`(예: `2026-2`)로 정규화한다. FOR-S 원래 코드·교시·분반·복수 요일의 변환 가능성은 확인하지 않았다. 실패한 수집을 빈 시간표로 저장하지 않는다.
 - 별도 과목 마스터 테이블은 만들지 않는다. 시간표 과목의 eclass 강의실 ID는 과목 이름이 아니라 저장된 `subjectCode`·`section`으로 계산하며(`A`+연도+학기 숫자+과목코드+강좌번호), 계정 설정 `eclassCourses`의 직접 연결이 우선한다. `eclassCourses`에는 계산값과 다른 직접 연결만 남긴다.
@@ -128,6 +128,9 @@ COMMIT;
 
 | 엔티티 | 필드 | 제약 |
 |---|---|---|
+| `DashboardPages` | `version: 2`, `pages: DashboardPage[]`, `active: string` | 대시보드 페이지(탭) 문서. 페이지는 하나 이상이고 탭 순서대로 둔다. `active`는 이 기기에서 마지막으로 연 페이지의 `id`이며, 없는 `id`면 첫 페이지를 연다. 위젯 `id`는 페이지를 통틀어 유일하고, 앞 페이지에 이미 있는 위젯은 뒤 페이지에서 버린다. 마지막 페이지는 지울 수 없고, 페이지를 지우면 그 위젯도 함께 지운다. |
+| `DashboardPage` | `id: string`, `name: string`, `widgets: WidgetInstance[]`, `layouts: Record<string, GridItem[]>` | 페이지 하나의 위젯과 격자. `id`는 문서 안에서 유일(새 페이지는 UUID, 예전 배치에서 온 첫 페이지는 `main`). `name`은 앞뒤 공백을 뺀 1~20자이며, 비었으면 '페이지 N'으로 보인다. 위젯을 다른 페이지로 옮기면 `config`와 구간별 크기를 그대로 가지고 그 페이지 맨 아래에 놓인다. |
+| `DashboardLayout` (예전 형식) | `version: 1`, `widgets: WidgetInstance[]`, `layouts: Record<string, GridItem[]>` | 페이지 도입 전의 단일 격자 문서. 읽을 때 `id: 'main'`, `name: '기본'`인 첫 페이지로 위젯·설정·위치를 그대로 옮기며, 저장값은 처음 배치를 바꿀 때 `version: 2`로 다시 쓴다. |
 | `WidgetInstance` | `id: string`, `type: string`, `config: Record<string, unknown>` | `id`는 문서 내 유일한 UUID, `type`은 등록 키. `config`에는 표시 옵션·리소스 참조만 두며 비밀값은 넣지 않는다. |
 | 모든 위젯 `config`의 공통 키 | `collapsed?: true`, `showAll?: string[]` | `collapsed`는 위젯을 제목 줄만 남기고 접은 상태다. 접힌 위젯은 격자에서 한 줄 높이로 그리고 크기 조절을 막으며, 배치(`layouts`)에는 원래 높이를 그대로 둬서 펼치면 원래 크기로 돌아온다. `showAll`은 목록을 처음 몇 개만 보이다가 '더 보기'로 펼친 목록 이름(메일 `mail`, 할 일 `todos`, 공모전 `contests`, 공모전 하네스 `attention`)이다. 펼치지 않은 상태는 키를 지운다. 탭 묶음 안 위젯의 `showAll`은 그 탭의 `config`에 둔다. |
 | 탭 묶음 위젯 `config` (`type: 'group'`) | `tabs: WidgetInstance[]`, `active: string` | 한 칸에 탭으로 넣은 위젯들. 각 탭은 자기 `id`·`type`·`config`를 가진 완전한 위젯이라 탭 안에서도 위젯 설정이 그대로 저장된다. `active`는 이 기기에서 마지막으로 연 탭의 `id`. 묶음 안의 묶음, 은퇴한 종류, 형식이 틀리거나 `id`가 겹친 탭은 버리고, `active`가 없거나 맞지 않으면 첫 탭을 연다. |
@@ -141,13 +144,13 @@ COMMIT;
 
 | 키 | 값 | 원본·용도 |
 |---|---|---|
-| `dashboard:settings` | `Settings { weatherLocation: GeoLocation \| null, hackathonFilter: HackathonFilter, statusBar: boolean, linksOnlyPages: string[] }` | 기기별 날씨 좌표(권한을 받은 현재 위치 또는 수동 입력, `null`이면 서울 37.57, 126.98의 날씨를 보인다)와 해커톤 위젯·화면이 같이 쓰는 필터, 대시보드 상단 상태 막대 표시 여부(`statusBar`, 없으면 켬), 위젯 대신 링크만 보이는 대시보드 페이지의 id 목록(`linksOnlyPages`, 페이지가 하나뿐인 지금은 `'main'`, 없거나 형식이 틀리면 빈 목록). 서버에 올리지 않는다. `hackathonFilter`가 없거나 형식이 틀리면 기본값(숨긴 출처 없음, 온라인 포함, `KR:서울`·`KR:경기`·`KR:인천`, 무료만 끔, 이벤트·모집 숨김)을 쓰고, 알 수 없는 출처·형식이 틀린 장소 값은 버린다. 예전 `calendarViews`가 있으면 해당 달력 위젯의 `config.view`(`'month'`/`'agenda'`)로 옮기고, 새 배치 저장이 성공한 뒤에만 지운다. |
+| `dashboard:settings` | `Settings { weatherLocation: GeoLocation \| null, hackathonFilter: HackathonFilter, statusBar: boolean, linksOnlyPages: string[] }` | 기기별 날씨 좌표(권한을 받은 현재 위치 또는 수동 입력, `null`이면 서울 37.57, 126.98의 날씨를 보인다)와 해커톤 위젯·화면이 같이 쓰는 필터, 대시보드 상단 상태 막대 표시 여부(`statusBar`, 없으면 켬), 위젯 대신 링크만 보이는 대시보드 페이지의 id 목록(`linksOnlyPages`, `DashboardPage.id`. 페이지 도입 전에 저장한 `'main'`은 예전 배치에서 온 첫 페이지의 `id`라 그 페이지의 보기로 이어지고, 페이지를 지우면 그 `id`도 뺀다. 없거나 형식이 틀리면 빈 목록). 서버에 올리지 않는다. `hackathonFilter`가 없거나 형식이 틀리면 기본값(숨긴 출처 없음, 온라인 포함, `KR:서울`·`KR:경기`·`KR:인천`, 무료만 끔, 이벤트·모집 숨김)을 쓰고, 알 수 없는 출처·형식이 틀린 장소 값은 버린다. 예전 `calendarViews`가 있으면 해당 달력 위젯의 `config.view`(`'month'`/`'agenda'`)로 옮기고, 새 배치 저장이 성공한 뒤에만 지운다. |
 | `dashboard:account` | `Account { id: number, email: string } \| null` | 서버가 마지막으로 알려 준 이 기기의 계정(tailnet 로그인). 오프라인 표시용이며 서버 인증을 대신하지 않는다. |
 | `dashboard:cache:links` | `Cached<Link[]>` | 서버 링크 목록. 오프라인 시작화면에서도 사용한다. |
 | `dashboard:cache:linkStatus` | `Cached<LinkStatus[]>` | 계정의 확인 대상 링크의 최근 확인 결과(`GET /api/links/status`). 링크 위젯이 보이는 동안 1분마다 갱신한다. 계정 캐시다. 형식이 맞지 않는 저장값은 버린다. |
 | `dashboard:cache:memo` | `Cached<MemoSection[]>` | 서버 메모 목록. 오프라인에는 마지막 저장본을 읽는다. |
 | `dashboard:cache:todos` | `Cached<Todo[]>` | 서버 할 일 목록(`GET /api/todos`, id 순). 할 일 위젯이 먼저 표시하고 기기 사이 공유는 서버가 기준이다. |
-| `dashboard:layout:<accountId>` | `DashboardLayout` | 이 계정·기기의 대시보드 배치와 위젯 설정. 서버에 올리지 않는다. 계정 전환에도 보존한다. |
+| `dashboard:layout:<accountId>` | `DashboardPages` 또는 예전 `DashboardLayout` | 이 계정·기기의 대시보드 페이지·배치와 위젯 설정. 서버에 올리지 않는다. 계정 전환에도 보존한다. 예전 형식은 첫 페이지로 읽고 첫 변경 때 `DashboardPages`로 저장한다. |
 | `dashboard:layout` | `DashboardLayout` | 계정 도입 전 기기 배치. 그 기기에서 처음 확인된 계정의 배치로 이전한다. 기존 계정 배치는 덮어쓰지 않으며, 계정 배치가 이미 있거나 저장에 성공했을 때만 원본을 지운다. 저장 실패 시 원본을 유지한다. 예전 서버 배치 캐시(`dashboard:cache:layout`)도 먼저 이 키로 이전한다. |
 | `dashboard:cache:calendar` | `Cached<CalendarEvent[]>` | 계정이 연결한 Google 계정의 `primary` 일정. 40일 전 0시부터 60일 뒤까지(달력의 지난 날짜용). '일정' 위젯은 끝나지 않은 일정만 보인다. |
 | `dashboard:cache:timetable:<semester>` | `Cached<Timetable>` | 학기별 서버 시간표. 다른 학기 위젯의 데이터·오류·갱신 시각과 분리한다. |

@@ -34,6 +34,7 @@ import {
 import { keepFailedSources } from '../../hackathons/hackathons.ts';
 import { MAIL_PASSWORD_MISSING, mailAccountsStoreFor, readMailPassword } from '../../mail/mailAccounts.ts';
 import type { Dorm } from '../../lib/model.ts';
+import { allWidgets } from '../../lib/pages.ts';
 import type { MailAccount, MailBox } from '../../mail/model.ts';
 import { activeRefreshOptions, isRefreshTargetActive, type RefreshOptions } from '../../lib/refresh.ts';
 import { activeAccount } from '../../lib/session.ts';
@@ -215,7 +216,7 @@ export async function refreshServer(): Promise<void> {
   let linkStatus = isRefreshTargetActive('linkStatus');
   let customApis = isRefreshTargetActive('customApis');
   const customApiIds = new Set<number>();
-  for (const widget of layout?.widgets ?? []) {
+  for (const widget of layout === null ? [] : allWidgets(layout)) {
     if (widget.type === 'meals') dorms.add(isDorm(widget.config.dorm) ? widget.config.dorm : 'kb');
     if (widget.type === 'stocks') stocks = true;
     if (widget.type === 'economy') economy = true;

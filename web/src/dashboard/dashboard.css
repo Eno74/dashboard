@@ -170,7 +170,8 @@
   border-left: 1px solid #dbe8ff26;
   padding-right: .6rem;
 }
-.dashboard-add-pill select option { color: #111c32; background: #fff; }
+.dashboard-add-pill select option,
+select.widget-move option { color: #111c32; background: #fff; }
 
 .dashboard-search {
   display: flex;
@@ -179,6 +180,51 @@
      inline margin would shrink this flex item of .page to its content and the search box with it. */
   margin-block: var(--space-1) var(--space-8);
 }
+
+/* Page tabs under the search; the search keeps less room below once they are there. */
+.dashboard:has(> .dashboard-pages) > .dashboard-search { margin-bottom: var(--space-2); }
+.dashboard-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.dashboard-page-tabs { min-width: 0; }
+.dashboard-page-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.dashboard-page-name {
+  box-sizing: border-box;
+  width: 9rem;
+  height: 2rem;
+  padding: 0 .8rem;
+  border-radius: 999px;
+  border: 1px solid #dbe8ff40;
+  background: #111c32e6;
+  color: #e6ecf5;
+  font: inherit;
+  font-size: .85rem;
+}
+
+/* Page picker in an editing widget's head; looks like a quiet pill. */
+.widget-move {
+  appearance: none;
+  margin-block: -.375rem;
+  max-width: 6.5rem;
+  border: 1px solid #dbe8ff26;
+  border-radius: 999px;
+  background: #ffffff0d url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a7b4cc' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right .55rem center / .7rem;
+  color: #e6ecf5;
+  padding: .35rem 1.6rem .35rem .9rem;
+  font: inherit;
+  font-size: .85rem;
+  cursor: pointer;
+}
+.widget-move:hover { background-color: #ffffff1c; }
 
 .widget {
   overflow: hidden;
