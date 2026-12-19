@@ -26,31 +26,34 @@ var linkIconTypes = map[string]bool{
 
 // Link is one saved link. Home: shown as a shortcut on the start screen; the
 // dashboard links widget lists every link either way. Icon: data: URL of a
-// custom icon, "" for the site's own favicon.
+// custom icon, "" for the site's own favicon. Monitor: the server checks the
+// URL for the links widget's status dot (internal/linkstatus).
 type Link struct {
-	Title string `json:"title"`
-	URL   string `json:"url"`
-	Home  bool   `json:"home"`
-	Icon  string `json:"icon"`
+	Title   string `json:"title"`
+	URL     string `json:"url"`
+	Home    bool   `json:"home"`
+	Icon    string `json:"icon"`
+	Monitor bool   `json:"monitor"`
 	// keepIcon: the PUT left icon out (a client from before custom icons), so the
 	// link keeps the icon saved for its URL.
 	keepIcon bool
 }
 
 // UnmarshalJSON treats a missing home as true, so clients that predate the
-// flag keep every link on the start screen, and a missing (or null) icon as
-// "keep the saved one".
+// flag keep every link on the start screen, a missing monitor as true (checking
+// is on by default), and a missing (or null) icon as "keep the saved one".
 func (l *Link) UnmarshalJSON(data []byte) error {
 	var p struct {
-		Title string  `json:"title"`
-		URL   string  `json:"url"`
-		Home  *bool   `json:"home"`
-		Icon  *string `json:"icon"`
+		Title   string  `json:"title"`
+		URL     string  `json:"url"`
+		Home    *bool   `json:"home"`
+		Icon    *string `json:"icon"`
+		Monitor *bool   `json:"monitor"`
 	}
 	if err := json.Unmarshal(data, &p); err != nil {
 		return err
 	}
-	*l = Link{Title: p.Title, URL: p.URL, Home: p.Home == nil || *p.Home, keepIcon: p.Icon == nil}
+	*l = Link{Title: p.Title, URL: p.URL, Home: p.Home == nil || *p.Home, Monitor: p.Monitor == nil || *p.Monitor, keepIcon: p.Icon == nil}
 	if p.Icon != nil {
 		l.Icon = *p.Icon
 	}
@@ -92,7 +95,7 @@ func iconBytes(icon string) (b []byte, ok bool) {
 }
 
 func (s *server) listLinks(w http.ResponseWriter, r *http.Request, uid int64) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT title, url, home, icon FROM links WHERE user_id = ? ORDER BY position`, uid)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT title, url, home, icon, monitor FROM links WHERE user_id = ? ORDER BY position`, uid)
 	if err != nil {
 		shared.InternalError(w, "list links", err)
 		return
@@ -103,7 +106,7 @@ func (s *server) listLinks(w http.ResponseWriter, r *http.Request, uid int64) {
 	for rows.Next() {
 		var l Link
 		var icon []byte
-		if err := rows.Scan(&l.Title, &l.URL, &l.Home, &icon); err != nil {
+		if err := rows.Scan(&l.Title, &l.URL, &l.Home, &icon, &l.Monitor); err != nil {
 			shared.InternalError(w, "scan link", err)
 			return
 		}
@@ -135,7 +138,7 @@ func (s *server) replaceLinks(w http.ResponseWriter, r *http.Request, uid int64)
 	var in []Link
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxLinksBody))
 	if err := dec.Decode(&in); err != nil || in == nil {
-		http.Error(w, "body must be a JSON array of {title, url, home, icon}", http.StatusBadRequest)
+		http.Error(w, "body must be a JSON array of {title, url, home, icon, monitor}", http.StatusBadRequest)
 		return
 	}
 	icons := make([][]byte, len(in))
@@ -180,7 +183,7 @@ func (s *server) replaceLinks(w http.ResponseWriter, r *http.Request, uid int64)
 	}
 	for i, l := range in {
 		if _, err := tx.ExecContext(r.Context(),
-			`INSERT INTO links (user_id, position, title, url, home, icon) VALUES (?, ?, ?, ?, ?, ?)`, uid, i, l.Title, l.URL, l.Home, icons[i]); err != nil {
+			`INSERT INTO links (user_id, position, title, url, home, icon, monitor) VALUES (?, ?, ?, ?, ?, ?, ?)`, uid, i, l.Title, l.URL, l.Home, icons[i], l.Monitor); err != nil {
 			shared.InternalError(w, "replace links", err)
 			return
 		}
@@ -189,6 +192,7 @@ func (s *server) replaceLinks(w http.ResponseWriter, r *http.Request, uid int64)
 		shared.InternalError(w, "replace links", err)
 		return
 	}
+	s.linkStatus.CheckSoon()
 	w.WriteHeader(http.StatusNoContent)
 }
 

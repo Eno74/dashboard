@@ -15,6 +15,7 @@ import (
 	"dashboard/internal/auth"
 	"dashboard/internal/calendar"
 	"dashboard/internal/hackathons"
+	"dashboard/internal/linkstatus"
 	"dashboard/internal/mail"
 	"dashboard/internal/serverstatus"
 	"dashboard/internal/stockslink"
@@ -36,7 +37,7 @@ func newTestServer(t *testing.T, path string) (*server, http.Handler) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	google, tokens := testutil.OAuth(t)
-	s := &server{db: db, hackathons: hackathons.New(db), serverStatus: serverstatus.Load(db)}
+	s := &server{db: db, hackathons: hackathons.New(db), serverStatus: serverstatus.Load(db), linkStatus: linkstatus.New(db)}
 	if s.stocksLink, err = stockslink.Load(db); err != nil {
 		t.Fatal(err)
 	}
@@ -127,13 +128,13 @@ func TestLinksReplaceOrderAndPersist(t *testing.T) {
 	}
 
 	testutil.Expect(t, testutil.Do(h, "PUT", "/api/links", `[{"title":"B","url":"https://b.example"},{"title":"A","url":"http://a.example/x"}]`), http.StatusNoContent)
-	testutil.Expect(t, testutil.Do(h, "PUT", "/api/links", `[{"title":"Z","url":"https://z.example","home":false},{"title":"A","url":"https://a.example"}]`), http.StatusNoContent)
+	testutil.Expect(t, testutil.Do(h, "PUT", "/api/links", `[{"title":"Z","url":"https://z.example","home":false,"monitor":false},{"title":"A","url":"https://a.example"}]`), http.StatusNoContent)
 	_ = s.db.Close()
 
 	_, h = newTestServer(t, path)
 	rec = testutil.Do(h, "GET", "/api/links", "")
-	// A link sent without home stays a start-screen shortcut.
-	want := `[{"title":"Z","url":"https://z.example","home":false,"icon":""},{"title":"A","url":"https://a.example","home":true,"icon":""}]`
+	// A link sent without home stays a start-screen shortcut, and one without monitor is checked.
+	want := `[{"title":"Z","url":"https://z.example","home":false,"icon":"","monitor":false},{"title":"A","url":"https://a.example","home":true,"icon":"","monitor":true}]`
 	if got := strings.TrimSpace(rec.Body.String()); got != want {
 		t.Fatalf("links after reopen = %s", got)
 	}
@@ -162,7 +163,7 @@ func TestLinksInvalidInputKeepsExisting(t *testing.T) {
 	}
 
 	got := strings.TrimSpace(testutil.Do(h, "GET", "/api/links", "").Body.String())
-	if got != `[{"title":"A","url":"https://a.example","home":true,"icon":""}]` {
+	if got != `[{"title":"A","url":"https://a.example","home":true,"icon":"","monitor":true}]` {
 		t.Fatalf("links changed by rejected PUT: %s", got)
 	}
 }
@@ -185,7 +186,7 @@ func TestLinkIcons(t *testing.T) {
 		return strings.TrimSpace(testutil.Body(t, h, "GET", "/api/links", "", http.StatusOK))
 	}
 	link := func(title, url, icon string) string {
-		return `{"title":"` + title + `","url":"` + url + `","home":true,"icon":"` + icon + `"}`
+		return `{"title":"` + title + `","url":"` + url + `","home":true,"icon":"` + icon + `","monitor":true}`
 	}
 
 	testutil.Expect(t, testutil.Do(h, "PUT", "/api/links", `[`+link("A", "https://a.example", icon)+`,`+link("B", "https://b.example", "")+`]`), http.StatusNoContent)
@@ -237,7 +238,8 @@ func TestLinkIcons(t *testing.T) {
 	}
 }
 
-// Links saved before the home and icon columns existed stay start-screen shortcuts with the site favicon.
+// Links saved before the home, icon and monitor columns existed stay start-screen shortcuts with
+// the site favicon and get a status dot.
 func TestLinksHomeMigrationKeepsShortcuts(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.db")
 	db, err := sql.Open("sqlite", path)
@@ -270,6 +272,10 @@ INSERT INTO links (user_id, position, title, url) VALUES (NULL, 0, 'old', 'https
 	var icon []byte
 	if err := s.db.QueryRow(`SELECT icon FROM links WHERE title = 'old'`).Scan(&icon); err != nil || icon != nil {
 		t.Fatalf("migrated link icon = %v, err = %v", icon, err)
+	}
+	var monitor int
+	if err := s.db.QueryRow(`SELECT monitor FROM links WHERE title = 'old'`).Scan(&monitor); err != nil || monitor != 1 {
+		t.Fatalf("migrated link monitor = %d, err = %v", monitor, err)
 	}
 	if _, err := s.db.Exec(`INSERT INTO links (user_id, position, title, url, home) VALUES (NULL, 1, 'bad', 'https://bad.example', 2)`); err == nil {
 		t.Fatal("home outside 0 and 1 accepted")

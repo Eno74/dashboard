@@ -19,6 +19,7 @@ import (
 	"dashboard/internal/discord"
 	"dashboard/internal/economy"
 	"dashboard/internal/hackathons"
+	"dashboard/internal/linkstatus"
 	"dashboard/internal/mail"
 	"dashboard/internal/oauth"
 	"dashboard/internal/serverstatus"
@@ -38,6 +39,7 @@ type server struct {
 	stocksLink   *stockslink.Server   // /api/stocks-link and /api/stocks-summary
 	hackathons   *hackathons.Server   // /api/hackathons, /api/contest-marks and /api/contest-harness
 	serverStatus *serverstatus.Server // /api/server-status* (status owner only)
+	linkStatus   *linkstatus.Monitor  // /api/links/status: the links widget's status dots
 	statusBot    *discord.Bot         // nil when the server status bot is off
 	contestBot   *discord.Bot         // also keeps the harness panel; nil when the contest bot is off
 }
@@ -65,6 +67,7 @@ func (s *server) routes() http.Handler {
 	// shortcut links
 	mux.HandleFunc("GET /api/links", authed(s.listLinks))
 	mux.HandleFunc("PUT /api/links", authed(s.replaceLinks))
+	s.linkStatus.Register(mux, authed)
 
 	// memo sections
 	mux.HandleFunc("GET /api/memo/sections", authed(s.listMemoSections))
@@ -125,7 +128,7 @@ func main() {
 	if webDir == "" {
 		webDir = defaultWebDir
 	}
-	s := &server{db: db, webDir: webDir, hackathons: hackathons.New(db), serverStatus: serverstatus.Load(db)}
+	s := &server{db: db, webDir: webDir, hackathons: hackathons.New(db), serverStatus: serverstatus.Load(db), linkStatus: linkstatus.New(db)}
 	s.serverStatus.WatchVM(s.hackathons.VMReading, s.hackathons.VMHistory)
 	s.calendar = calendar.New(db, google, tokens)
 	if s.auth, err = auth.New(db); err != nil {
@@ -154,6 +157,7 @@ func main() {
 	}
 	go s.serverStatus.Run()
 	go s.hackathons.RunHarness()
+	go s.linkStatus.Run(ctx)
 
 	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {

@@ -1,4 +1,4 @@
-import { isDorm, isSemester } from './api.ts';
+import { isDorm, isLinkStatusList, isSemester } from './api.ts';
 import {
   isContestField,
   isContestMarkList,
@@ -21,6 +21,7 @@ import type {
   EconomyIndicator,
   GeoLocation,
   Link,
+  LinkStatus,
   MemoSection,
   Settings,
   Timetable,
@@ -82,6 +83,8 @@ function defineCache<T>(name: string, isData?: (data: unknown) => data is T): Ca
 
 export const caches = {
   links: defineCache<Link[]>('links'),
+  /** The server's latest check of the account's monitored links; malformed stored shapes are dropped. */
+  linkStatus: defineCache<LinkStatus[]>('linkStatus', isLinkStatusList),
   memo: defineCache<MemoSection[]>('memo'),
   weather: defineCache<Weather>('weather'),
   calendar: defineCache<CalendarEvent[]>('calendar'),
@@ -117,7 +120,7 @@ const MAIL_CACHE_PREFIX = 'dashboard:cache:mail:';
 // (and the holdings, trade records and rules withdrawn before); values stored before then are still
 // cleared with the account's caches.
 function isAccountCacheKey(key: string): boolean {
-  return /^dashboard:cache:(links|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|stocksEvents|stocksWeather|stocksGrades|stocksRules|stocksSummary|contestMarks|contestHarness|serverStatus)$/.test(key) ||
+  return /^dashboard:cache:(links|linkStatus|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|stocksEvents|stocksWeather|stocksGrades|stocksRules|stocksSummary|contestMarks|contestHarness|serverStatus)$/.test(key) ||
     key.startsWith('dashboard:cache:timetable:') || key.startsWith(MAIL_CACHE_PREFIX);
 }
 
