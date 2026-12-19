@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
-import { type JumpKind, usePendingJump } from '../lib/jump.ts';
+import { JUMP_WIDGET_TYPES, usePendingJump } from '../lib/jump.ts';
 import type { WidgetInstance } from '../lib/model.ts';
 import { addTab, GROUP_TYPE, type GroupConfig, groupConfigOf, moveTab, removeTab, selectTab, setTabConfig } from './group.ts';
 // The registry lists this widget too; the cycle is safe because both sides only use the other at render time.
@@ -13,9 +13,6 @@ const TAB_KEYS: Readonly<Record<string, (index: number, count: number) => number
   Home: () => 0,
   End: (_index, count) => count - 1,
 };
-
-/** The widget that shows each kind of search-palette jump. */
-const JUMP_WIDGETS: Readonly<Record<JumpKind, string>> = { todo: 'todos', memo: 'memo' };
 
 /**
  * The group widget: several widgets as tabs in one grid cell (most useful on a phone, where every
@@ -32,7 +29,7 @@ export function GroupWidget({ instance, onConfigChange, headerActionsTarget }: W
 
   // A palette jump to an item of a hidden tab shows that tab, unless the widget also stands on its own.
   const jump = usePendingJump();
-  const jumpType = jump === null ? null : JUMP_WIDGETS[jump.kind];
+  const jumpType = jump === null ? null : JUMP_WIDGET_TYPES[jump.kind];
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new jump switches the tab
   useEffect(() => {
     if (jumpType === null || editing) return;

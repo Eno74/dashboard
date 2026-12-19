@@ -128,6 +128,7 @@ COMMIT;
 | 엔티티 | 필드 | 제약 |
 |---|---|---|
 | `WidgetInstance` | `id: string`, `type: string`, `config: Record<string, unknown>` | `id`는 문서 내 유일한 UUID, `type`은 등록 키. `config`에는 표시 옵션·리소스 참조만 두며 비밀값은 넣지 않는다. |
+| 모든 위젯 `config`의 공통 키 | `collapsed?: true`, `showAll?: string[]` | `collapsed`는 위젯을 제목 줄만 남기고 접은 상태다. 접힌 위젯은 격자에서 한 줄 높이로 그리고 크기 조절을 막으며, 배치(`layouts`)에는 원래 높이를 그대로 둬서 펼치면 원래 크기로 돌아온다. `showAll`은 목록을 처음 몇 개만 보이다가 '더 보기'로 펼친 목록 이름(메일 `mail`, 할 일 `todos`, 공모전 `contests`, 공모전 하네스 `attention`)이다. 펼치지 않은 상태는 키를 지운다. 탭 묶음 안 위젯의 `showAll`은 그 탭의 `config`에 둔다. |
 | 탭 묶음 위젯 `config` (`type: 'group'`) | `tabs: WidgetInstance[]`, `active: string` | 한 칸에 탭으로 넣은 위젯들. 각 탭은 자기 `id`·`type`·`config`를 가진 완전한 위젯이라 탭 안에서도 위젯 설정이 그대로 저장된다. `active`는 이 기기에서 마지막으로 연 탭의 `id`. 묶음 안의 묶음, 은퇴한 종류, 형식이 틀리거나 `id`가 겹친 탭은 버리고, `active`가 없거나 맞지 않으면 첫 탭을 연다. |
 | `GridItem` | `i: string`, `x: number`, `y: number`, `w: number`, `h: number` | `i = WidgetInstance.id`. 좌표는 0 이상 정수, 크기는 양의 정수. 화면 너비 구간별 같은 `i`는 한 번만 등장한다. |
 

@@ -231,9 +231,30 @@ export function setWidgetConfig(layout: DashboardLayout, id: string, config: Rec
   };
 }
 
-/** Stores the positions the grid reports after a drag or resize for one breakpoint. */
+/**
+ * Stores the positions the grid reports after a drag or resize for one breakpoint. A collapsed
+ * widget is drawn one row tall; it keeps its stored height so it opens at its old size.
+ */
 export function setGrid(layout: DashboardLayout, breakpoint: string, items: readonly GridItem[]): DashboardLayout {
   const known = new Set(layout.widgets.map((widget) => widget.id));
-  const positions = items.filter((item) => known.has(item.i)).map(({ i, x, y, w, h }) => ({ i, x, y, w, h }));
+  const collapsed = new Set(layout.widgets.filter(isCollapsed).map((widget) => widget.id));
+  const before = new Map((layout.layouts[breakpoint] ?? []).map((item) => [item.i, item.h] as const));
+  const positions = items
+    .filter((item) => known.has(item.i))
+    .map(({ i, x, y, w, h }) => ({ i, x, y, w, h: collapsed.has(i) ? (before.get(i) ?? h) : h }));
   return { ...layout, layouts: { ...layout.layouts, [breakpoint]: positions } };
+}
+
+/** Grid rows a collapsed widget takes: its head only. */
+export const COLLAPSED_ROWS = 1;
+
+/** Whether a widget is folded to its head (`config.collapsed`, kept per widget on this device). */
+export function isCollapsed(widget: WidgetInstance): boolean {
+  return widget.config.collapsed === true;
+}
+
+/** The config with the widget folded or opened; an open widget drops the key. */
+export function setCollapsed(config: Record<string, unknown>, collapsed: boolean): Record<string, unknown> {
+  const { collapsed: _old, ...rest } = config;
+  return collapsed ? { ...rest, collapsed: true } : rest;
 }
