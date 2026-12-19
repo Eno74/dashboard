@@ -13,10 +13,13 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-12: 48px;
 
   --grid-gap: var(--space-3);
-  --page-max: 96rem;
-  --page-pad: var(--space-4) var(--space-5) var(--space-8);
+  /* Pages fill the window up to 2560px wide (a 1440p monitor); wider windows centre
+     the page so widget lines stay readable. Side padding grows with the window. */
+  --page-max: 160rem;
+  --page-pad: var(--space-4) clamp(var(--space-5), 2.5vw, var(--space-12)) var(--space-8);
 
   /* Card surface: dashboard widgets and page sections look the same. */
   --card-pad-y: var(--space-4);
