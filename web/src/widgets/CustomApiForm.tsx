@@ -11,6 +11,8 @@ interface HeaderDraft {
 }
 
 interface Draft {
+  /** Origin of the saved URL; stored header values are kept only while the URL stays on it. */
+  savedOrigin: string | null;
   title: string;
   url: string;
   headers: HeaderDraft[];
@@ -24,6 +26,7 @@ let nextKey = 0;
 
 function draftOf(api: CustomApi | null): Draft {
   return {
+    savedOrigin: api === null ? null : originOf(api.url),
     title: api?.title ?? '',
     url: api?.url ?? '',
     headers: (api?.headers ?? []).map((h) => ({ key: nextKey++, name: h.name, value: '', stored: { name: h.name, hint: h.hint } })),
@@ -32,6 +35,14 @@ function draftOf(api: CustomApi | null): Draft {
     limit: String(api?.template.limit ?? 10),
     ttl: String(api?.ttlSeconds ?? 300),
   };
+}
+
+function originOf(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
 }
 
 function inRange(text: string, low: number, high: number): number | null {
@@ -52,13 +63,17 @@ function toInput(draft: Draft): CustomApiInput | { error: string } {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return { error: '주소는 http 또는 https여야 합니다.' };
   if (url.username !== '' || url.password !== '') return { error: '주소에 계정 정보를 넣지 말고 헤더에 넣으세요.' };
   const headers: CustomApiHeaderInput[] = [];
+  const sameOrigin = draft.savedOrigin !== null && draft.savedOrigin === url.origin;
   for (const row of draft.headers) {
     const name = row.name.trim();
     if (name === '' && row.value === '') continue;
     if (name === '') return { error: '헤더 이름을 입력하세요.' };
     if (row.value !== '') headers.push({ name, value: row.value });
-    else if (row.stored !== null && row.stored.name.toLowerCase() === name.toLowerCase()) headers.push({ name });
-    else return { error: `헤더 ${name}의 값을 입력하세요.` };
+    else if (row.stored !== null && row.stored.name.toLowerCase() === name.toLowerCase()) {
+      // The server sends a stored value only to the host it was saved for.
+      if (!sameOrigin) return { error: `주소의 호스트가 바뀌었습니다. 헤더 ${name}의 값을 다시 입력하세요.` };
+      headers.push({ name });
+    } else return { error: `헤더 ${name}의 값을 입력하세요.` };
   }
   if (parsePath(draft.list) === null) return { error: '목록 경로의 형식이 올바르지 않습니다.' };
   const fields = parseFieldLines(draft.fields);

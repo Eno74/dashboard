@@ -112,6 +112,11 @@ func TestHeaderValuesStayOnTheServer(t *testing.T) {
 	if got := up.key.Load(); got != secret {
 		t.Fatalf("upstream key = %v", got)
 	}
+	// Another host does not get the stored value: it has to be entered again.
+	testutil.Body(t, f.h, "PUT", path, sourceBody("https://elsewhere.example/x", `[{"name":"X-Api-Key"}]`), http.StatusBadRequest)
+	testutil.Body(t, f.h, "PUT", path, sourceBody(strings.Replace(up.URL, "http://", "https://", 1), `[{"name":"X-Api-Key"}]`), http.StatusBadRequest)
+	testutil.Body(t, f.h, "PUT", path, sourceBody(up.URL+"/other?x=1", `[{"name":"X-Api-Key"}]`), http.StatusOK)
+	testutil.Body(t, f.h, "PUT", path, sourceBody(up.URL, `[{"name":"X-Api-Key"}]`), http.StatusOK)
 	// A header that was never stored needs a value.
 	testutil.Body(t, f.h, "PUT", path, sourceBody(up.URL, `[{"name":"Authorization"}]`), http.StatusBadRequest)
 	testutil.Body(t, f.h, "POST", "/api/custom-apis", sourceBody(up.URL, `[{"name":"X-Api-Key"}]`), http.StatusBadRequest)

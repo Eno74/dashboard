@@ -299,6 +299,12 @@ func checkURL(raw string) error {
 	return nil
 }
 
+func sameOrigin(a, b string) bool {
+	ua, errA := url.Parse(strings.TrimSpace(a))
+	ub, errB := url.Parse(strings.TrimSpace(b))
+	return errA == nil && errB == nil && ua.Scheme == ub.Scheme && strings.EqualFold(ua.Host, ub.Host)
+}
+
 // validHeaderValue rejects control characters other than tab, which would split the request.
 func validHeaderValue(v string) bool {
 	for i := range len(v) {
@@ -415,7 +421,13 @@ func (s *Server) update(w http.ResponseWriter, r *http.Request, uid int64) {
 		shared.InternalError(w, "update custom api", err)
 		return
 	}
-	headers, err := in.validate(current.values)
+	// A stored value goes only to the origin it was saved for: a new scheme or host needs the
+	// values again, so whoever can edit the source cannot send its keys elsewhere.
+	stored := current.values
+	if !sameOrigin(in.URL, current.URL) {
+		stored = nil
+	}
+	headers, err := in.validate(stored)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

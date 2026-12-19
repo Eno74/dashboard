@@ -136,7 +136,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | GET | `/api/meals?dorm=kb` | `dorm`은 `kb`·`sunglim`·`surim`(기본 `kb`) | 200 `DormMenu`, 생활관 사이트(`/livng/dining/?foodtype=`)의 이번 주 식단. 서버가 학사별로 30분 캐시한다. `dorm` 오류 400, 상위 실패·구조 변경(식단 행 없음) 502 |
 | GET | `/api/custom-apis` | 없음 | 200 `CustomApi[]`, 계정의 사용자 API 출처(`id` 순). 헤더는 `{ name, hint }`만, 값은 보내지 않는다 |
 | POST | `/api/custom-apis` | `CustomApiInput { title, url, headers: { name, value }[], template, ttlSeconds }`, 본문 16KiB, 모르는 필드는 400 | 201 `CustomApi`. 형식 오류(데이터 모델 `CustomApi`), 헤더 이름이 토큰이 아니거나 겹치거나 `Host`·`Content-Length`·`Content-Type`·`Accept-Encoding`·연결 헤더·`Proxy-*`이면, 값에 제어 문자가 있거나 4096바이트를 넘으면, 헤더 16개·항목 20개·계정당 50개를 넘으면 400. `template.limit`·`ttlSeconds`는 0이면 10·300 |
-| PUT | `/api/custom-apis/{id}` | `CustomApiInput`. `value`가 없는 헤더는 같은 이름으로 저장된 값을 유지(없으면 400) | 200 `CustomApi`, 캐시한 응답을 버린다. 다른 계정·없는 출처 404 |
+| PUT | `/api/custom-apis/{id}` | `CustomApiInput`. `value`가 없는 헤더는 같은 이름으로 저장된 값을 유지. 주소의 scheme·호스트가 바뀌었거나 저장된 값이 없으면 400(저장된 키가 다른 호스트로 가지 않게) | 200 `CustomApi`, 캐시한 응답을 버린다. 다른 계정·없는 출처 404 |
 | DELETE | `/api/custom-apis/{id}` | 없음 | 204, 없으면 404 |
 | GET | `/api/custom-apis/{id}/data` | 없음 | 200 `{ fetchedAt, data }`: 서버가 가져온 JSON 그대로(`fetchedAt`은 서버가 가져온 시각, 캐시 중이면 그때). 상위 실패는 502이고 본문 대신 `X-Dashboard-Reason`에 원인 낱말(`timeout`·`dns`·`refused`·`tls`·`network`·`redirect`·`status-<코드>`·`too-large`·`not-json`)을 준다. 가져오기 제한 초과 429(`Retry-After`), 없음 404 |
 | GET | `/api/mail/gmail` | 없음 | 200 `GmailAccount[] { id, email }`, 이 계정이 연결한 Gmail(연결 순). `id`는 Google 계정 id(`sub`, 숫자) |
