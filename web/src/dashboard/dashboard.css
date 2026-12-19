@@ -22,8 +22,9 @@
   margin-top: calc(-2.5rem - var(--grid-gap));
   padding-inline-start: 3.1rem;
 }
-/* 2.5rem button + 9rem add pill + two .6rem gaps. */
-.dashboard-tools:has(.dashboard-add-pill) + .dashboard-bar { padding-inline-start: 12.7rem; }
+/* Tool buttons are 2.5rem with .6rem gaps: view and edit, then the 9rem add pill while editing. */
+.dashboard-tools:has(.dashboard-edit + .dashboard-edit) + .dashboard-bar { padding-inline-start: 6.2rem; }
+.dashboard-tools:has(.dashboard-edit + .dashboard-add-pill) + .dashboard-bar { padding-inline-start: 15.8rem; }
 /* With the status bar, the account wraps under it instead of squeezing it. */
 .dashboard-bar:has(.status-bar) { flex-wrap: wrap; row-gap: var(--space-1); }
 
@@ -107,7 +108,7 @@
   .status-bar-weather { position: static; }
   .status-bar-popover { left: 0; right: 0; width: auto; }
   /* While editing, the add pill fills the first row; the bar moves below it instead of overflowing. */
-  .dashboard-tools:has(.dashboard-add-pill) + .dashboard-bar:has(.status-bar) { margin-top: 0; padding-inline-start: 0; }
+  .dashboard-tools:has(.dashboard-edit + .dashboard-add-pill) + .dashboard-bar:has(.status-bar) { margin-top: 0; padding-inline-start: 0; }
 }
 
 .dashboard-account {
@@ -399,3 +400,38 @@
 /* While editing, room below the grid keeps the page height steady: a resize or drag that shortens
    the grid does not clamp the scroll position, and an item can be dropped below the last row. */
 .dashboard-grid.is-editing { padding-bottom: 100svh; }
+
+/* Links-only view: link and eclass tiles fill the width, two columns on phones. Link icons bring
+   their own end margin; the title takes the rest of the row and pushes the status dot to the end. */
+.links-view { display: grid; gap: var(--grid-gap); }
+.links-view-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.links-view-tile {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 3rem;
+  margin: 0;
+  padding: .5rem .75rem;
+  border: 1px solid #dbe8ff1a;
+  border-radius: .8rem;
+  background: #ffffff08;
+  color: #e6ecf5;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.links-view-tile:hover { background: #ffffff14; }
+.links-view-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) {
+  .links-view-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .links-view-tile { padding-inline: .6rem; }
+}

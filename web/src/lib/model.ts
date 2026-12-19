@@ -132,6 +132,8 @@ export interface Settings {
   hackathonFilter: HackathonFilter;
   /** Whether the dashboard shows its top status bar (clock, weather, server). */
   statusBar: boolean;
+  /** Ids of the dashboard pages shown as links only (links, eclass rooms) instead of widgets (dashboard/viewMode.ts). */
+  linksOnlyPages: string[];
 }
 
 /** 'month': titles in a full-height month grid. 'agenda': two-week strip over the list by day. */
