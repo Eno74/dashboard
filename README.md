@@ -123,8 +123,9 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 모든 화면의 카드 자리는 `web/src/lib/layoutConfig.ts` 한 파일이 정한다. 실선 카드는 있는 기능, 점선 카드는 예정 기능(이름·짧은 설명·이슈 번호)이다.
 
 - 격자: 대시보드와 페이지 모두 12열, 칸 사이 12px(`lib/layout.ts`의 `COLS`·`GRID_GAP`, `styles/layout.css`의 `--grid-gap`). 대시보드는 끌어서 바꾸는 격자(react-grid-layout, 1000px 미만 8열·640px 미만 4열, 한 줄 48px)이고, 공모전·메일·서버 상태 화면은 격자가 1000px보다 좁으면 카드가 한 열로 쌓인다.
+- 페이지 너비: 대시보드와 위젯에서 들어가는 화면은 창 너비를 따라 넓어지고 2560px(`--page-max`)에서 멈춘다. 더 넓은 창에서는 가운데에 놓인다. 열 너비는 페이지 너비의 12분의 1이라 위젯도 같이 넓어지고, 높이(48px 줄)는 그대로다.
 - 크기 단위: 대시보드 위젯은 `{ w, h }`(12열 중 칸 수, 48px 줄 수), 페이지 카드는 열의 `span`(12열 중 칸 수). 한 열 안의 카드는 위에서 아래로 쌓이고, `row`로 묶은 카드는 같은 너비로 나란히 놓인다. 한 열로 쌓일 때의 순서는 카드의 `order`다.
-- 공통 뼈대: `styles/layout.css`(간격 단계 `--space-1`~`--space-8`, 카드 토큰, `.page`·`.page-bar`·`.layout-*`·`.card*`), `widgets/Card.tsx`(`Card`: 제목·여백·본문, `CardState`: 불러오는 중·빈 자료·오류, `PlannedCard`·`PlannedNote`: 예정 표시), `layout/PageLayout.tsx`(설정대로 놓기), `layout/DivePage.tsx`(위젯에서 들어가는 화면의 상단 막대·돌아가기·전환).
+- 공통 뼈대: `styles/layout.css`(간격 단계 `--space-1`~`--space-12`, 카드 토큰, `.page`·`.page-bar`·`.layout-*`·`.card*`), `widgets/Card.tsx`(`Card`: 제목·여백·본문, `CardState`: 불러오는 중·빈 자료·오류, `PlannedCard`·`PlannedNote`: 예정 표시), `layout/PageLayout.tsx`(설정대로 놓기), `layout/DivePage.tsx`(위젯에서 들어가는 화면의 상단 막대·돌아가기·전환).
 
 | 하고 싶은 것 | 고칠 곳 |
 |---|---|
