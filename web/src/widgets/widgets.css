@@ -1789,3 +1789,88 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
 }
 .server-status-widget-open:hover { background: #ffffff1c; border-color: #dbe8ff40; color: #fff; }
 .server-status-widget-open:focus-visible { outline: 2px solid #9fb4dc; outline-offset: 2px; }
+
+/* ---- group widget (GroupWidget.tsx) ---- */
+/* The tab row stays put; only the open tab's panel scrolls, laid out like a widget body. */
+.widget-body:has(> .group-widget) { overflow: hidden; }
+.widget-body > .group-widget {
+  flex: 1 1 0;
+  min-height: 0;
+  gap: var(--space-2);
+}
+.group-widget-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.group-widget-tabs {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.group-widget-tab {
+  flex: none;
+  min-height: 2rem;
+  padding: 0 .8rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: #a7b4cc;
+  font: inherit;
+  font-size: .82rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.group-widget-tab:hover { background: #ffffff12; color: #e6ecf5; }
+.group-widget-tab[aria-selected='true'] { background: #ffffff1c; border-color: #dbe8ff40; color: #e6ecf5; }
+.group-widget-edit {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: #a7b4cc;
+}
+.group-widget-edit:hover { background: #ffffff12; color: #e6ecf5; }
+.group-widget-panel {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--card-gap);
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.widget-body > .group-widget-editor { overflow: auto; }
+.group-widget-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.group-widget-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.group-widget-row-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-widget-add { max-width: 100%; }

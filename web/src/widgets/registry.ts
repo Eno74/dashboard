@@ -9,6 +9,8 @@ import { CalendarMonthWidget } from './CalendarMonthWidget.tsx';
 import { CalendarWidget } from './CalendarWidget.tsx';
 import { CryptoWidget } from './CryptoWidget.tsx';
 import { EconomyWidget } from './EconomyWidget.tsx';
+import { GROUP_TYPE } from './group.ts';
+import { GroupWidget } from './GroupWidget.tsx';
 import { HackathonsWidget } from './HackathonsWidget.tsx';
 import { LinksWidget } from './LinksWidget.tsx';
 import { MailWidget } from './MailWidget.tsx';
@@ -44,6 +46,7 @@ export const widgetDefinitions: readonly WidgetDefinition[] = [
   { type: 'hackathons', title: '공모전', component: HackathonsWidget, minSize: { w: 3, h: 3 } },
   { type: 'mail', title: '메일', component: MailWidget, minSize: { w: 3, h: 3 } },
   { type: 'server-status', title: '서버 상태', component: ServerStatusWidget, minSize: { w: 3, h: 4 } },
+  { type: GROUP_TYPE, title: '탭 묶음', component: GroupWidget, minSize: { w: 3, h: 4 } },
 ];
 
 /** Removed widget kinds. Saved instances are dropped instead of shown as unsupported. */

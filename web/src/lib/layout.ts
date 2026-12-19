@@ -21,7 +21,7 @@ function isGridItem(value: unknown): value is GridItem {
   );
 }
 
-function isWidgetInstance(value: unknown): value is WidgetInstance {
+export function isWidgetInstance(value: unknown): value is WidgetInstance {
   if (!isRecord(value)) return false;
   return typeof value.id === 'string' && typeof value.type === 'string' && isRecord(value.config);
 }
