@@ -16,6 +16,7 @@ import (
 
 	"dashboard/internal/auth"
 	"dashboard/internal/calendar"
+	"dashboard/internal/customapi"
 	"dashboard/internal/discord"
 	"dashboard/internal/economy"
 	"dashboard/internal/githubrepos"
@@ -41,6 +42,7 @@ type server struct {
 	hackathons   *hackathons.Server   // /api/hackathons, /api/contest-marks and /api/contest-harness
 	serverStatus *serverstatus.Server // /api/server-status* (status owner only)
 	linkStatus   *linkstatus.Monitor  // /api/links/status: the links widget's status dots
+	customAPI    *customapi.Server    // /api/custom-apis*: the custom API widget's sources and answers
 	statusBot    *discord.Bot         // nil when the server status bot is off
 	contestBot   *discord.Bot         // also keeps the harness panel; nil when the contest bot is off
 }
@@ -69,6 +71,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /api/links", authed(s.listLinks))
 	mux.HandleFunc("PUT /api/links", authed(s.replaceLinks))
 	s.linkStatus.Register(mux, authed)
+	// custom API widget: sources with server-side header secrets, answers fetched by the server
+	s.customAPI.Register(mux, authed)
 
 	// memo sections
 	mux.HandleFunc("GET /api/memo/sections", authed(s.listMemoSections))
@@ -141,6 +145,7 @@ func main() {
 		log.Fatalf("stocks link config: %v", err)
 	}
 	s.mail = mail.New(db, google, tokens)
+	s.customAPI = customapi.New(db, tokens)
 	backupDir := os.Getenv("DASHBOARD_BACKUP_DIR")
 	if backupDir == "" {
 		backupDir = filepath.Join(filepath.Dir(path), "backups")

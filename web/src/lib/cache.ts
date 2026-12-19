@@ -8,6 +8,7 @@ import {
   isHarnessStatus,
 } from '../hackathons/api.ts';
 import { isMailBox } from '../mail/api.ts';
+import { isCustomApiData, isCustomApiList } from '../customapi/api.ts';
 import { isStocksLink, isStocksSummary } from '../stockslink/api.ts';
 import { isServerStatus } from '../serverstatus/api.ts';
 import { isGithubRepoReportList } from '../github/api.ts';
@@ -40,6 +41,7 @@ import type {
   HarnessStatus,
 } from '../hackathons/model.ts';
 import type { MailBox } from '../mail/model.ts';
+import type { CustomApi, CustomApiData } from '../customapi/model.ts';
 import type { StocksLink, StocksSummary } from '../stockslink/model.ts';
 import type { ServerStatus } from '../serverstatus/model.ts';
 import type { GithubRepoReport } from '../github/model.ts';
@@ -109,6 +111,8 @@ export const caches = {
   contestHarness: defineCache<HarnessStatus>('contestHarness', isHarnessStatus),
   /** The status owner's view of the server's machine; cleared with the account's caches. Malformed stored shapes are dropped. */
   serverStatus: defineCache<ServerStatus>('serverStatus', isServerStatus),
+  /** The account's custom API widget sources (header values masked); malformed stored shapes are dropped. */
+  customApis: defineCache<CustomApi[]>('customApis', isCustomApiList),
 };
 
 /** When this device last opened the contests page; null before the first visit. */
@@ -119,13 +123,15 @@ const timetableCaches = new Map<string, CacheItem<Timetable>>();
 const mealsCaches = new Map<Dorm, CacheItem<DormMenu>>();
 const mailCaches = new Map<string, CacheItem<MailBox>>();
 const MAIL_CACHE_PREFIX = 'dashboard:cache:mail:';
+const customApiCaches = new Map<number, CacheItem<CustomApiData>>();
+const CUSTOM_API_CACHE_PREFIX = 'dashboard:cache:customApi:';
 
 // The stocks* names other than stocksSummary belong to the stocks pages that moved to the stocks service
 // (and the holdings, trade records and rules withdrawn before); values stored before then are still
 // cleared with the account's caches.
 function isAccountCacheKey(key: string): boolean {
-  return /^dashboard:cache:(links|linkStatus|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|stocksEvents|stocksWeather|stocksGrades|stocksRules|stocksSummary|contestMarks|contestHarness|serverStatus)$/.test(key) ||
-    key.startsWith('dashboard:cache:timetable:') || key.startsWith(MAIL_CACHE_PREFIX);
+  return /^dashboard:cache:(links|linkStatus|memo|todos|calendar|timetable|timetableSettings|stocksWatchlist|stocksQuotes|stocksIndices|stocksPortfolio|stocksTrades|stocksAccounts|stocksEvents|stocksWeather|stocksGrades|stocksRules|stocksSummary|contestMarks|contestHarness|serverStatus|customApis)$/.test(key) ||
+    key.startsWith('dashboard:cache:timetable:') || key.startsWith(MAIL_CACHE_PREFIX) || key.startsWith(CUSTOM_API_CACHE_PREFIX);
 }
 
 let generation = 0;
@@ -211,6 +217,22 @@ export function getMailCache(mailAccountId: string): CacheItem<MailBox> {
     mailCaches.set(mailAccountId, item);
   }
   return item;
+}
+
+/** The last answer of one custom API source (CustomApi.id); an account cache. */
+export function getCustomApiDataCache(id: number): CacheItem<CustomApiData> {
+  let item = customApiCaches.get(id);
+  if (item === undefined) {
+    item = defineCache<CustomApiData>(`customApi:${id}`, isCustomApiData);
+    customApiCaches.set(id, item);
+  }
+  return item;
+}
+
+/** Drops the cached answer of a deleted custom API source. */
+export function removeCustomApiDataCache(id: number): void {
+  const key = `${CUSTOM_API_CACHE_PREFIX}${id}`;
+  removeStoredValues((candidate) => candidate === key);
 }
 
 /** Drops the cached summary of a removed mail account. */

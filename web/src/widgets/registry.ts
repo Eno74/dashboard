@@ -8,6 +8,7 @@ import type { DashboardLayout, WidgetInstance } from '../lib/model.ts';
 import { CalendarMonthWidget } from './CalendarMonthWidget.tsx';
 import { CalendarWidget } from './CalendarWidget.tsx';
 import { CryptoWidget } from './CryptoWidget.tsx';
+import { CustomApiWidget } from './CustomApiWidget.tsx';
 import { EconomyWidget } from './EconomyWidget.tsx';
 import { GithubWidget } from './GithubWidget.tsx';
 import { GROUP_TYPE } from './group.ts';
@@ -49,6 +50,7 @@ export const widgetDefinitions: readonly WidgetDefinition[] = [
   { type: 'mail', title: '메일', component: MailWidget, minSize: { w: 3, h: 3 } },
   { type: 'server-status', title: '서버 상태', component: ServerStatusWidget, minSize: { w: 3, h: 4 } },
   { type: GROUP_TYPE, title: '탭 묶음', component: GroupWidget, minSize: { w: 3, h: 4 } },
+  { type: 'custom-api', title: '사용자 API', component: CustomApiWidget, minSize: { w: 3, h: 3 } },
 ];
 
 /** Removed widget kinds. Saved instances are dropped instead of shown as unsupported. */

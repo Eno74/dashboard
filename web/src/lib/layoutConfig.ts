@@ -100,6 +100,8 @@ export const DASHBOARD_LAYOUT: BoardPage = {
     { widget: 'github', w: 4, h: 8 },
     // Tabs of other widgets in one cell; tall enough for the tallest usual tab (mail, todos).
     { widget: 'group', w: 4, h: 8 },
+    // A JSON API through the server and a template; room for a short list.
+    { widget: 'custom-api', w: 4, h: 6 },
   ],
 };
 

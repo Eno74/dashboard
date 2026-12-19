@@ -194,6 +194,20 @@ func (s Sealer) OpenMicrosoft(uid int64, sealed []byte) (string, error) {
 	return s.open(microsoftAAD(uid), sealed)
 }
 
+func customAPIAAD(uid, id int64) []byte {
+	return []byte("custom_apis:" + strconv.FormatInt(uid, 10) + ":" + strconv.FormatInt(id, 10))
+}
+
+// SealCustomAPI seals the request headers of custom_apis row id of account uid.
+func (s Sealer) SealCustomAPI(uid, id int64, plain string) []byte {
+	return s.seal(customAPIAAD(uid, id), plain)
+}
+
+// OpenCustomAPI opens custom_apis headers sealed for (uid, id).
+func (s Sealer) OpenCustomAPI(uid, id int64, sealed []byte) (string, error) {
+	return s.open(customAPIAAD(uid, id), sealed)
+}
+
 // RandomToken is 32 random bytes, base64url without padding.
 func RandomToken() string {
 	var b [32]byte

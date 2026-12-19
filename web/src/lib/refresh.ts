@@ -7,6 +7,7 @@ import type { Dorm } from './model.ts';
 export const REFRESH_TARGETS = [
   'links', 'linkStatus', 'memo', 'timetable', 'timetableSettings', 'calendar', 'meals', 'todos',
   'crypto', 'economy', 'githubRepos', 'hackathons', 'contestMarks', 'contestHarness', 'mail', 'stocksLink', 'stocksSummary', 'serverStatus',
+  'customApis', 'customApiData',
 ] as const;
 
 export type RefreshTarget = (typeof REFRESH_TARGETS)[number];
@@ -22,6 +23,8 @@ export interface RefreshOptions {
   githubRepos?: readonly string[];
   /** For 'mail': refresh only this mail account (MailAccount.id); omitted refreshes every mail account of the active account. */
   mailAccountId?: string;
+  /** Required for 'customApiData': the custom API source (CustomApi.id) whose answer to fetch. */
+  customApiId?: number;
 }
 
 /** Resolves true when the target's cache holds no error afterwards. Never rejects. */
