@@ -12,13 +12,13 @@ html {
 }
 
 body {
-  background: #05050a;
-  color: #e6e3f5;
+  background: var(--bg);
+  color: var(--text);
   font-family: sans-serif;
 }
 
 a {
-  color: #a9b8ff;
+  color: var(--accent);
 }
 
 button,
@@ -27,8 +27,8 @@ select,
 textarea {
   font: inherit;
   color: inherit;
-  background: #14141f;
-  border: 1px solid #3a3a52;
+  background: var(--field-bg);
+  border: 1px solid var(--field-border);
   border-radius: 4px;
   padding: 0.25rem 0.5rem;
 }
@@ -53,7 +53,7 @@ button:disabled {
 
 .cache-error,
 [role='alert'] {
-  color: #e8a0a0;
+  color: light-dark(#ce3636, #e8a0a0);
 }
 
 .cache-error {
@@ -62,7 +62,7 @@ button:disabled {
 }
 
 .widget-error {
-  color: #e8a0a0;
+  color: light-dark(#ce3636, #e8a0a0);
 }
 
 .toast-stack {
@@ -82,17 +82,17 @@ button:disabled {
 .toast {
   margin: 0;
   padding: 0.65rem 1.1rem;
-  border: 1px solid #dbe8ff26;
+  border: 1px solid rgb(var(--ink) / 0.149);
   border-radius: 1rem;
-  background: #111c32e6;
-  color: #e6ecf5;
+  background: rgb(var(--panel) / 0.902);
+  color: var(--text);
   box-shadow: 0 8px 28px #02071340;
   pointer-events: auto;
   animation: toast-in 0.2s ease-out;
 }
 
 .toast-alert {
-  border-color: #ff8a8a80;
+  border-color: light-dark(#dc181880, #ff8a8a80);
 }
 
 @keyframes toast-in {

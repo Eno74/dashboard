@@ -22,6 +22,7 @@ import { getStocksLink, getStocksSummary } from '../../stockslink/api.ts';
 import { getServerStatus } from '../../serverstatus/api.ts';
 import { GITHUB_MAX_REPOS, getGithubRepos, isGithubRepo } from '../../github/api.ts';
 import { getCustomApiData, getCustomApis } from '../../customapi/api.ts';
+import { getTheme } from '../../theme/api.ts';
 import {
   caches,
   getCustomApiDataCache,
@@ -58,6 +59,11 @@ export function refreshTodos(): Promise<boolean> {
 
 export function refreshTimetableSettings(): Promise<boolean> {
   return refreshCache(caches.timetableSettings, getTimetableSettings);
+}
+
+/** The account's colour theme; every device of the account picks up a change on its next server refresh. */
+export function refreshTheme(): Promise<boolean> {
+  return refreshCache(caches.theme, getTheme);
 }
 
 /** Fetches one semester without replacing another semester's last good data. */
@@ -243,6 +249,7 @@ export async function refreshServer(): Promise<void> {
     refreshMemo(),
     refreshCalendar(),
     refreshTodos(),
+    refreshTheme(),
     refreshTimetableSettings().then(async () => {
       const semester = caches.timetableSettings.get().data?.semester;
       if (semester !== undefined && semester !== null && !semesters.has(semester)) await refreshTimetable(semester);

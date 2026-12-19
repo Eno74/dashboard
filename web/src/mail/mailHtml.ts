@@ -24,10 +24,14 @@ const BACKGROUND_PROPERTIES: Readonly<Record<string, true>> = { background: true
 // A CSS or SVG reference to anything but a fragment of this document: a request the mail could aim at
 // the image fetcher (the one place img-src allows) to report the reader's view or the mail's own text.
 const EXTERNAL_REFERENCE = /url\(\s*(?!['"]?\s*#)|image-set\(|\bsrc\(/i;
+// The dashboard style takes the page theme's scheme (theme.ts sets it on the root as data-theme): a frame
+// whose scheme differs from its element's gets an opaque backdrop instead of the card behind it.
 const FRAME_STYLE = {
   dashboard: `html { color-scheme: dark; background: transparent; color: #e6ecf5; }
+html.light { color-scheme: light; color: #1f2328; }
 body { margin: 0; padding: 4px 0 16px; font: 15px/1.6 system-ui, sans-serif; overflow-wrap: break-word; }
 a { color: #9cc0ff; }
+html.light a { color: #0b57c2; }
 img { max-width: 100%; height: auto; }`,
   original: `html { color-scheme: light; background: #fff; color: #1f2328; }
 body { margin: 0; padding: 16px; font: 15px/1.6 system-ui, sans-serif; overflow-wrap: break-word; }
@@ -37,7 +41,8 @@ img { max-width: 100%; height: auto; }`,
 /** The frame's `srcdoc`: its CSP is in force before `fillMailFrame` adds anything that could load. */
 export function mailFrameShell(original: boolean): string {
   const csp = `default-src 'none'; img-src data: ${location.origin}${MAIL_IMAGE_PATH}; font-src data:; style-src 'unsafe-inline'`;
-  return '<!doctype html><html><head>' +
+  const light = !original && document.documentElement.dataset.theme === 'light';
+  return `<!doctype html><html${light ? ' class="light"' : ''}><head>` +
     `<meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer">` +
     `<meta http-equiv="x-dns-prefetch-control" content="off"><style>${FRAME_STYLE[original ? 'original' : 'dashboard']}</style>` +
     '</head><body></body></html>';

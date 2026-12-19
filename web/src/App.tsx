@@ -8,6 +8,7 @@ import { MailPage } from './mail/MailPage.tsx';
 import { ServerStatusPage } from './serverstatus/ServerStatusPage.tsx';
 import { StartScreen } from './start/StartScreen.tsx';
 import { StocksRedirect } from './stockslink/StocksRedirect.tsx';
+import { ThemePage } from './theme/ThemePage.tsx';
 
 const TITLES = {
   start: '시작화면',
@@ -16,6 +17,7 @@ const TITLES = {
   hackathons: '공모전',
   mail: '메일',
   server: '서버 상태',
+  theme: '테마',
 } as const;
 
 function view(route: Route) {
@@ -25,11 +27,12 @@ function view(route: Route) {
     case 'hackathons': return <HackathonsPage />;
     case 'mail': return <MailPage />;
     case 'server': return <ServerStatusPage />;
+    case 'theme': return <ThemePage />;
     default: return <StartScreen />;
   }
 }
 
-/** One page, six views; only the visible view is mounted, so hidden ones run no animation or timers. */
+/** One page, seven views; only the visible view is mounted, so hidden ones run no animation or timers. */
 export default function App() {
   const route = useRoute();
   const nebula = useRef<HTMLCanvasElement>(null);
@@ -40,7 +43,7 @@ export default function App() {
     document.title = TITLES[route];
   }, [route]);
 
-  const dived = route === 'stocks' || route === 'hackathons' || route === 'mail' || route === 'server';
+  const dived = route === 'stocks' || route === 'hackathons' || route === 'mail' || route === 'server' || route === 'theme';
   return (
     <>
       {/* Pages opened from a widget lie below the dashboard: the same sky, pushed further in and darker.

@@ -27,6 +27,7 @@ import (
 	"dashboard/internal/serverstatus"
 	"dashboard/internal/stockslink"
 	"dashboard/internal/store"
+	"dashboard/internal/theme"
 )
 
 // server holds the dependencies of the DB-backed handlers.
@@ -86,6 +87,9 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("PUT /api/timetable/{semester}", authed(s.putTimetable))
 	mux.HandleFunc("GET /api/timetable-settings", authed(s.getTimetableSettings))
 	mux.HandleFunc("PUT /api/timetable-settings", authed(s.putTimetableSettings))
+
+	// the account's colour theme, shared by its devices
+	theme.New(s.db).Register(mux, authed)
 
 	// Google Calendar (primary calendar of the Google account the dashboard account connected)
 	s.calendar.Register(mux, authed)

@@ -5,6 +5,7 @@ import App from './App.tsx';
 import { startApp } from './bootstrap.ts';
 import { applyEntryTuning } from './space/entryTuning.ts';
 import { registerServiceWorker } from './registerServiceWorker.ts';
+import { startTheme } from './theme/theme.ts';
 import './style.css';
 import './styles/layout.css';
 import './styles/shared.css';
@@ -14,8 +15,11 @@ import './hackathons/hackathons.css';
 import './mail/mail.css';
 import './serverstatus/serverstatus.css';
 import './palette/palette.css';
+import './theme/theme.css';
 import './widgets/widgets.css';
 
+// Before the first render, so the saved theme's colours are on the page from the first paint.
+startTheme();
 startApp();
 applyEntryTuning(document.documentElement);
 registerServiceWorker();

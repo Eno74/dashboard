@@ -9,6 +9,7 @@ import {
   MAIL_HASH,
   serverHash,
   START_HASH,
+  THEME_HASH,
 } from '../lib/route.ts';
 import { linkedCourses } from '../widgets/eclassCourses.ts';
 
@@ -52,6 +53,7 @@ const PAGES: readonly { title: string; hash: string; extra: string }[] = [
   { title: '메일', hash: MAIL_HASH, extra: 'mail inbox' },
   { title: '서버 상태 · ser8', hash: serverHash('ser8'), extra: 'server status' },
   { title: '서버 상태 · oracle', hash: serverHash('oracle'), extra: 'server status vm' },
+  { title: '테마', hash: THEME_HASH, extra: 'theme colors 색 다크 라이트 dark light 대비 contrast' },
   // The dashboard's old stocks address forwards to the stocks service.
   { title: '주식', hash: '#/stocks', extra: 'stocks' },
 ];

@@ -18,10 +18,10 @@
   min-width: 0;
 }
 
-.links-widget-row:hover { background: #ffffff08; }
+.links-widget-row:hover { background: rgb(var(--ink) / 0.031); }
 .links-widget-row.dragging { opacity: 0.4; }
-.links-widget-row.drop-above { box-shadow: inset 0 2px 0 #9fb4dc; }
-.links-widget-row.drop-below { box-shadow: inset 0 -2px 0 #9fb4dc; }
+.links-widget-row.drop-above { box-shadow: inset 0 2px 0 var(--accent); }
+.links-widget-row.drop-below { box-shadow: inset 0 -2px 0 var(--accent); }
 
 .links-widget-row > a,
 .links-widget-invalid {
@@ -30,7 +30,7 @@
   display: flex;
   align-items: center;
   overflow: hidden;
-  color: #c8c4e0;
+  color: var(--text-soft);
   text-decoration: none;
   white-space: nowrap;
 }
@@ -44,7 +44,7 @@
 
 .links-widget-invalid {
   display: block;
-  color: #c8c4e080;
+  color: color-mix(in srgb, var(--text-soft) 50%, transparent);
   text-decoration: line-through;
   text-overflow: ellipsis;
 }
@@ -64,18 +64,18 @@
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 50%;
-  background: #8a8fa3;
+  background: var(--text-muted);
 }
 
-.links-widget-status[data-state='up']::before { background: #5fd08a; box-shadow: 0 0 0.35rem #5fd08a80; }
-.links-widget-status[data-state='down']::before { background: #ef6b6b; box-shadow: 0 0 0.35rem #ef6b6b80; }
+.links-widget-status[data-state='up']::before { background: light-dark(#268048, #5fd08a); box-shadow: 0 0 0.35rem light-dark(#26804880, #5fd08a80); }
+.links-widget-status[data-state='down']::before { background: light-dark(#dc1818, #ef6b6b); box-shadow: 0 0 0.35rem light-dark(#dc181880, #ef6b6b80); }
 
 .links-widget-handle {
   flex: none;
   padding: 0.1rem 0.5rem;
   border: none;
   background: none;
-  color: #c8d4ee80;
+  color: color-mix(in srgb, var(--text-soft) 50%, transparent);
   font-size: 1.1rem;
   line-height: 1;
   cursor: grab;
@@ -90,7 +90,7 @@
   }
 }
 
-.links-widget-handle:hover { color: #fff; }
+.links-widget-handle:hover { color: var(--text-strong); }
 .links-widget-handle:active { cursor: grabbing; }
 
 .links-widget-form {
@@ -117,7 +117,7 @@
   align-items: center;
   gap: 0.35rem;
   width: 100%;
-  color: #c8c4e0;
+  color: var(--text-soft);
 }
 
 .links-widget-icon {
@@ -135,7 +135,7 @@
 .links-widget-icon legend {
   padding: 0;
   margin-bottom: 0.35rem;
-  color: #c8c4e0;
+  color: var(--text-soft);
 }
 
 .links-widget-icon-drop {
@@ -145,10 +145,10 @@
   gap: 0.25rem;
   min-width: 0;
   padding: 0.5rem 0.6rem;
-  border: 1px dashed #dbe8ff40;
+  border: 1px dashed rgb(var(--ink) / 0.251);
   border-radius: 0.6rem;
   background: none;
-  color: #a7b4cc;
+  color: var(--text-muted);
   font: inherit;
   font-size: 0.85rem;
   text-align: left;
@@ -158,7 +158,7 @@
 
 .links-widget-icon-drop strong {
   display: block;
-  color: #e6ecf5;
+  color: var(--text);
   font-weight: 500;
 }
 
@@ -171,8 +171,8 @@
 .links-widget-icon-drop:focus-visible,
 .links-widget-icon-drop.is-over {
   outline: none;
-  border-color: #dbe8ffa0;
-  background: #ffffff0d;
+  border-color: rgb(var(--ink) / 0.627);
+  background: rgb(var(--ink) / 0.051);
 }
 
 .links-widget-icon-drop:disabled { cursor: default; }
@@ -198,7 +198,7 @@
   align-items: flex-start;
 }
 
-.memo-row.open { background: #ffffff0a; }
+.memo-row.open { background: rgb(var(--ink) / 0.039); }
 
 .memo-row > .links-widget-handle { padding-top: 0.2rem; }
 
@@ -211,14 +211,14 @@
   padding: 0.1rem 0;
   border: none;
   background: none;
-  color: #c8c4e0;
+  color: var(--text-soft);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
 .memo-section-open:focus-visible {
-  outline: 2px solid #9fb4dc;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: 0.3rem;
 }
@@ -227,7 +227,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: #e6ecf5;
+  color: var(--text);
 }
 
 .memo-section-body {
@@ -238,7 +238,7 @@
   line-clamp: 3;
   white-space: pre-line;
   overflow-wrap: anywhere;
-  color: #a7b4cc;
+  color: var(--text-muted);
   font-size: 0.9rem;
   line-height: 1.4;
 }
@@ -248,10 +248,10 @@
   -webkit-line-clamp: unset;
   line-clamp: none;
   white-space: pre-wrap;
-  color: #c8c4e0;
+  color: var(--text-soft);
 }
 
-.memo-section-body.empty { color: #a7b4cc80; }
+.memo-section-body.empty { color: color-mix(in srgb, var(--text-muted) 50%, transparent); }
 
 .memo-read-actions {
   width: 100%;
@@ -305,23 +305,23 @@
   width: 2rem;
   height: 2rem;
   padding: 0;
-  border: 1px solid #dbe8ff26;
+  border: 1px solid rgb(var(--ink) / 0.149);
   border-radius: 999px;
-  background: #ffffff0d;
-  color: #c8d4ee;
+  background: rgb(var(--ink) / 0.051);
+  color: var(--text-soft);
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
 .timetable-edit-toggle:hover:not(:disabled) {
-  background: #ffffff1c;
-  border-color: #dbe8ff40;
-  color: #fff;
+  background: rgb(var(--ink) / 0.11);
+  border-color: rgb(var(--ink) / 0.251);
+  color: var(--text-strong);
 }
 
 .timetable-edit-toggle[aria-expanded='true'] {
-  background: color-mix(in srgb, var(--widget-accent, #8fe3b0) 22%, transparent);
-  border-color: color-mix(in srgb, var(--widget-accent, #8fe3b0) 60%, transparent);
-  color: #fff;
+  background: color-mix(in srgb, var(--widget-accent, var(--ok)) 22%, transparent);
+  border-color: color-mix(in srgb, var(--widget-accent, var(--ok)) 60%, transparent);
+  color: var(--text-strong);
 }
 
 /* Stocks widget, the stocks service's summary; the open link copies the timetable pencil's shape. */
@@ -334,28 +334,28 @@
   width: 2rem;
   height: 2rem;
   padding: 0;
-  border: 1px solid #dbe8ff26;
+  border: 1px solid rgb(var(--ink) / 0.149);
   border-radius: 999px;
-  background: #ffffff0d;
-  color: #c8d4ee;
+  background: rgb(var(--ink) / 0.051);
+  color: var(--text-soft);
   text-decoration: none;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
 .stocks-widget-open:hover {
-  background: #ffffff1c;
-  border-color: #dbe8ff40;
-  color: #fff;
+  background: rgb(var(--ink) / 0.11);
+  border-color: rgb(var(--ink) / 0.251);
+  color: var(--text-strong);
 }
 
 .stocks-widget-open:focus-visible {
-  outline: 2px solid #9fb4dc;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-.stock-up { color: #ff6b6b; }
-.stock-down { color: #5aa9ff; }
-.stock-flat { color: #a7b4cc; }
+.stock-up { color: light-dark(#dc1818, #ff6b6b); }
+.stock-down { color: light-dark(#176fcf, #5aa9ff); }
+.stock-flat { color: var(--text-muted); }
 
 .stocks-widget {
   display: flex;
@@ -381,7 +381,7 @@
   gap: 0.5rem;
   align-items: baseline;
   padding: 0.3rem 0;
-  border-bottom: 1px solid #dbe8ff14;
+  border-bottom: 1px solid rgb(var(--ink) / 0.078);
   color: inherit;
   font-variant-numeric: tabular-nums;
   text-decoration: none;
@@ -402,7 +402,7 @@
 }
 
 .stocks-widget-link:focus-visible {
-  outline: 2px solid #9fb4dc;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -413,7 +413,7 @@
 .stocks-widget-weather,
 .stocks-widget-source {
   margin: 0;
-  color: #c8d4ee;
+  color: var(--text-soft);
 }
 
 .stocks-widget-source {
@@ -447,7 +447,7 @@
   flex-direction: column;
   gap: 0.25rem;
   font-size: 0.8rem;
-  color: #c8d4ee;
+  color: var(--text-soft);
 }
 
 .crypto-widget-list,
@@ -466,7 +466,7 @@
   gap: 0.5rem;
   align-items: baseline;
   padding: 0.3rem 0;
-  border-bottom: 1px solid #dbe8ff14;
+  border-bottom: 1px solid rgb(var(--ink) / 0.078);
   font-variant-numeric: tabular-nums;
 }
 
@@ -484,7 +484,7 @@
 
 .economy-widget-period {
   margin: 0;
-  color: #a7b4cc;
+  color: var(--text-muted);
   font-size: 0.75rem;
 }
 
@@ -497,7 +497,7 @@
 .economy-widget-picker fieldset {
   margin: 0 0 0.5rem;
   padding: 0.25rem 0.5rem;
-  border: 1px solid #dbe8ff26;
+  border: 1px solid rgb(var(--ink) / 0.149);
   border-radius: 6px;
 }
 
@@ -528,7 +528,7 @@
   flex-direction: column;
   gap: 0.25rem;
   font-size: 0.8rem;
-  color: #c8d4ee;
+  color: var(--text-soft);
 }
 
 .github-widget-form textarea {
@@ -548,7 +548,7 @@
 
 .github-widget-repo {
   padding: 0.4rem 0 0.5rem;
-  border-bottom: 1px solid #dbe8ff14;
+  border-bottom: 1px solid rgb(var(--ink) / 0.078);
 }
 
 .github-widget-repo:last-child { border-bottom: 0; }
@@ -578,7 +578,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   display: flex;
   flex: none;
   gap: 0.5rem;
-  color: #c8d4ee;
+  color: var(--text-soft);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
@@ -599,14 +599,14 @@ a.github-widget-message:hover { text-decoration: underline; }
 
 .github-widget-muted {
   margin: 0;
-  color: #a7b4cc;
+  color: var(--text-muted);
   font-size: 0.75rem;
   white-space: nowrap;
 }
 
 .github-widget-error {
   margin: 0.2rem 0 0;
-  color: #ffb4a8;
+  color: light-dark(#d33117, #ffb4a8);
   font-size: 0.75rem;
 }
 
@@ -636,7 +636,7 @@ a.github-widget-message:hover { text-decoration: underline; }
 
 .timetable-semester {
   margin: 0 0 0.5rem;
-  color: #a7b4cc;
+  color: var(--text-muted);
   font-size: 0.8rem;
 }
 
@@ -652,7 +652,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   display: grid;
   box-sizing: border-box;
   width: 100%;
-  border-bottom: 1px solid #dbe8ff1f;
+  border-bottom: 1px solid rgb(var(--ink) / 0.122);
   font-size: clamp(.6rem, 2.1cqi, .74rem);
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
@@ -668,31 +668,31 @@ a.github-widget-message:hover { text-decoration: underline; }
 
 .timetable-grid-day {
   padding: 0.35rem 0;
-  border-left: 1px solid #dbe8ff14;
+  border-left: 1px solid rgb(var(--ink) / 0.078);
   text-align: center;
   font-size: clamp(.68rem, 2.3cqi, .8rem);
   font-weight: 600;
-  color: #c8d4ee;
+  color: var(--text-soft);
 }
 
-.timetable-grid-day.is-saturday { color: #7fa8ff; }
-.timetable-grid-day.is-sunday { color: #ff8a8a; }
+.timetable-grid-day.is-saturday { color: light-dark(#2c68e8, #7fa8ff); }
+.timetable-grid-day.is-sunday { color: light-dark(#dc1818, #ff8a8a); }
 
 /* Today: tinted column and header; the class under way is outlined; a line marks the current time. */
 .timetable-grid-day.is-today,
 .timetable-grid-cell.is-today {
-  background-color: #00000080;
+  background-color: rgb(var(--shade) / 0.502);
 }
 .timetable-block.is-now {
-  border-color: color-mix(in srgb, var(--widget-accent, #8fe3b0) 30%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--widget-accent, #8fe3b0) 30%, transparent), inset 0 1px 0 #ffffff40;
+  border-color: color-mix(in srgb, var(--widget-accent, var(--ok)) 30%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--widget-accent, var(--ok)) 30%, transparent), inset 0 1px 0 #ffffff40;
 }
 .timetable-now-line {
   position: relative;
   z-index: 3;
   align-self: start;
   height: 1px;
-  background: #ffffff;
+  background: var(--text-strong);
   pointer-events: none;
 }
 
@@ -704,7 +704,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   min-height: var(--tt-hour);
   padding-right: 0.4rem;
   text-align: right;
-  color: #a7b4cc;
+  color: var(--text-muted);
 }
 
 .timetable-grid-hour span {
@@ -715,9 +715,9 @@ a.github-widget-message:hover { text-decoration: underline; }
 /* One cell per day and hour; the dashed line marks the half hour. */
 .timetable-grid-cell {
   min-height: var(--tt-hour);
-  border-top: 1px solid #dbe8ff1f;
-  border-left: 1px solid #dbe8ff14;
-  background: linear-gradient(#dbe8ff10, #dbe8ff10) 0 50% / 100% 1px no-repeat;
+  border-top: 1px solid rgb(var(--ink) / 0.122);
+  border-left: 1px solid rgb(var(--ink) / 0.078);
+  background: linear-gradient(rgb(var(--ink) / 0.063), rgb(var(--ink) / 0.063)) 0 50% / 100% 1px no-repeat;
 }
 
 .timetable-block {
@@ -729,7 +729,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   padding: clamp(.12rem, .8cqi, .25rem) clamp(.15rem, 1cqi, .35rem);
   border: 1px solid hsl(var(--tt-hue) 85% 82% / 0.126);
   border-radius: 0.6rem;
-  background: #0a0f1c80;
+  background: rgb(var(--shade) / 0.502);
   box-shadow: inset 0 1px 0 #ffffff40;
   color: hsl(var(--tt-hue) 90% 93%);
   word-break: keep-all;
@@ -760,7 +760,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   padding: 0.25rem 0.35rem;
   border: 1px solid hsl(var(--tt-hue) 85% 82% / 0.126);
   border-radius: 0.6rem;
-  background: #0a0f1c80;
+  background: rgb(var(--shade) / 0.502);
   color: hsl(var(--tt-hue) 90% 93%);
   font: inherit;
   text-align: left;
@@ -769,7 +769,7 @@ a.github-widget-message:hover { text-decoration: underline; }
 }
 
 .timetable-block-link:hover:not(:disabled) {
-  background: #1b2b42a6;
+  background: rgb(var(--panel) / 0.651);
   border-color: hsl(var(--tt-hue) 85% 82% / 0.21);
 }
 
@@ -778,7 +778,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   margin: 0.5rem 0 0;
   font-size: 0.8rem;
   line-height: 1.5;
-  color: #a7b4cc;
+  color: var(--text-muted);
 }
 
 /* ---- eclass course links ---- */
@@ -800,11 +800,11 @@ a.github-widget-message:hover { text-decoration: underline; }
 .eclass-links p {
   font-size: 0.85rem;
   line-height: 1.5;
-  color: #c8d4ee;
+  color: var(--text-soft);
 }
 
 .eclass-links p[role='alert'] {
-  color: #e8a0a0;
+  color: light-dark(#ce3636, #e8a0a0);
 }
 
 .eclass-links-actions {
@@ -833,31 +833,31 @@ a.github-widget-message:hover { text-decoration: underline; }
 
 .eclass-links-row {
   padding: 0.5rem 0.7rem;
-  border: 1px solid #dbe8ff1f;
+  border: 1px solid rgb(var(--ink) / 0.122);
   border-radius: 1rem;
-  background: #ffffff08;
+  background: rgb(var(--ink) / 0.031);
   font-size: 0.8rem;
 }
 
 .eclass-links-course {
   min-width: 0;
   font-weight: 600;
-  color: #e6ecf5;
+  color: var(--text);
 }
 
 .eclass-links-row input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  border: 1px solid #dbe8ff26;
+  border: 1px solid rgb(var(--ink) / 0.149);
   border-radius: 0.6rem;
-  color: #e6ecf5;
+  color: var(--text);
 }
 
 .timetable-block-link:focus-visible,
 .eclass-links button:focus-visible,
 .eclass-links input:focus-visible {
-  outline: 2px solid #9fb4dc;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -898,14 +898,14 @@ a.github-widget-message:hover { text-decoration: underline; }
 }
 
 .timetable-import h3 a:hover {
-  color: #fff;
+  color: var(--text-strong);
 }
 
 .timetable-editor p,
 .timetable-import p {
   font-size: 0.85rem;
   line-height: 1.5;
-  color: #c8d4ee;
+  color: var(--text-soft);
 }
 
 .timetable-editor .timetable-edit-list {
@@ -923,15 +923,15 @@ a.github-widget-message:hover { text-decoration: underline; }
   min-width: 0;
   margin: 0;
   padding: 0.5rem 0.7rem 0.7rem;
-  border: 1px solid #dbe8ff1f;
+  border: 1px solid rgb(var(--ink) / 0.122);
   border-radius: 1rem;
-  background: #ffffff08;
+  background: rgb(var(--ink) / 0.031);
 }
 
 .timetable-edit-row legend {
   padding: 0 0.35rem;
   font-size: 0.75rem;
-  color: #a7b4cc;
+  color: var(--text-muted);
 }
 
 .timetable-edit-row label {
@@ -940,7 +940,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   gap: 0.2rem;
   min-width: 0;
   font-size: 0.75rem;
-  color: #a7b4cc;
+  color: var(--text-muted);
 }
 
 .timetable-edit-row input,
@@ -948,9 +948,9 @@ a.github-widget-message:hover { text-decoration: underline; }
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  border: 1px solid #dbe8ff26;
+  border: 1px solid rgb(var(--ink) / 0.149);
   border-radius: 0.6rem;
-  color: #e6ecf5;
+  color: var(--text);
 }
 
 .timetable-edit-row button {
@@ -991,10 +991,10 @@ a.github-widget-message:hover { text-decoration: underline; }
   max-width: 100%;
   min-height: 2rem;
   padding: 0.4rem 1.1rem;
-  border: 1px solid #dbe8ff40;
+  border: 1px solid rgb(var(--ink) / 0.251);
   border-radius: 999px;
-  background: #ffffff14;
-  color: #e6ecf5;
+  background: rgb(var(--ink) / 0.078);
+  color: var(--text);
   font-size: 0.85rem;
   font-weight: 600;
   line-height: 1.2;
@@ -1005,8 +1005,8 @@ a.github-widget-message:hover { text-decoration: underline; }
 }
 
 .timetable-file-label:hover {
-  background: #ffffff24;
-  border-color: #dbe8ff66;
+  background: rgb(var(--ink) / 0.141);
+  border-color: rgb(var(--ink) / 0.4);
 }
 
 .timetable-file-input:disabled + .timetable-file-label,
@@ -1020,7 +1020,7 @@ a.github-widget-message:hover { text-decoration: underline; }
 .timetable-edit-row input:focus-visible,
 .timetable-edit-row select:focus-visible,
 .timetable-edit-row button:focus-visible {
-  outline: 2px solid #9fb4dc;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -1028,7 +1028,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   flex: 1 1 8rem;
   min-width: 0;
   font-size: 0.8rem;
-  color: #a7b4cc;
+  color: var(--text-muted);
   overflow-wrap: anywhere;
 }
 
@@ -1047,7 +1047,7 @@ a.github-widget-message:hover { text-decoration: underline; }
 .timetable-import-preview th,
 .timetable-import-preview td {
   padding: 0.25rem 0.4rem;
-  border-bottom: 1px solid #dbe8ff1a;
+  border-bottom: 1px solid rgb(var(--ink) / 0.102);
   text-align: left;
   vertical-align: top;
   overflow-wrap: anywhere;
@@ -1071,7 +1071,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   padding: 0.2rem 0;
 }
 .calendar-time {
-  color: #b9b5d6;
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 .calendar-title {
@@ -1080,7 +1080,7 @@ a.github-widget-message:hover { text-decoration: underline; }
 .calendar-location {
   grid-column: 2;
   font-size: 0.8rem;
-  color: #b9b5d6;
+  color: var(--text-muted);
   overflow-wrap: anywhere;
 }
 /* An event row opens its editor. */
@@ -1095,7 +1095,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   cursor: pointer;
 }
 .calendar-event-button:hover:not(:disabled) {
-  background: #ffffff12;
+  background: rgb(var(--ink) / 0.071);
 }
 .calendar-add {
   margin-top: 0.3rem;
@@ -1111,12 +1111,11 @@ a.github-widget-message:hover { text-decoration: underline; }
 .calendar-editor input[type='time'] {
   min-width: 0;
   padding: 0.25rem 0.4rem;
-  border: 1px solid #dbe8ff33;
+  border: 1px solid rgb(var(--ink) / 0.2);
   border-radius: 0.4rem;
-  background: #ffffff0d;
+  background: rgb(var(--ink) / 0.051);
   color: inherit;
   font: inherit;
-  color-scheme: dark;
 }
 .calendar-editor-title {
   font-weight: 600;
@@ -1133,10 +1132,10 @@ a.github-widget-message:hover { text-decoration: underline; }
   gap: 0.3rem;
 }
 .calendar-editor-row > span {
-  color: #b9b5d6;
+  color: var(--text-muted);
 }
 .calendar-editor-problem {
-  color: #ffb4b4;
+  color: light-dark(#dc1818, #ffb4b4);
 }
 .calendar-editor-actions {
   display: flex;
@@ -1146,10 +1145,10 @@ a.github-widget-message:hover { text-decoration: underline; }
 
 /* ---- calendar-month widget ---- */
 .calendar-month {
-  --calendar-exam: #ff7b86;
-  --calendar-deadline: #ffb07c;
-  --calendar-meeting: #a9b3ff;
-  --calendar-allday: #7fd8c4;
+  --calendar-exam: light-dark(#dc1829, #ff7b86);
+  --calendar-deadline: light-dark(#b35314, #ffb07c);
+  --calendar-meeting: light-dark(#475aeb, #a9b3ff);
+  --calendar-allday: light-dark(#267d6a, #7fd8c4);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -1170,12 +1169,12 @@ a.github-widget-message:hover { text-decoration: underline; }
   padding: 0.1rem 0.2rem;
   border: 0;
   background: transparent;
-  color: #c8d4eecc;
+  color: color-mix(in srgb, var(--text-soft) 80%, transparent);
   font-size: 0.8rem;
   cursor: pointer;
 }
 .calendar-view-toggle:hover {
-  color: #fff;
+  color: var(--text-strong);
 }
 .calendar-month-grid {
   display: flex;
@@ -1198,10 +1197,10 @@ a.github-widget-message:hover { text-decoration: underline; }
 .calendar-weekdays {
   text-align: center;
   font-size: 0.75rem;
-  color: #a7a4bd;
+  color: var(--text-muted);
 }
-.calendar-weekdays .is-sunday { color: #ff8a8a; }
-.calendar-weekdays .is-saturday { color: #9fb2ff; }
+.calendar-weekdays .is-sunday { color: light-dark(#dc1818, #ff8a8a); }
+.calendar-weekdays .is-saturday { color: light-dark(#4364ea, #9fb2ff); }
 .calendar-week {
   row-gap: 2px;
   min-height: 0;
@@ -1218,7 +1217,7 @@ a.github-widget-message:hover { text-decoration: underline; }
 }
 .calendar-month.is-agenda .calendar-month-grid {
   padding-bottom: 0.4rem;
-  border-bottom: 1px solid #c8d4ee26;
+  border-bottom: 1px solid rgb(var(--ink) / 0.149);
 }
 /* The clicked day grows out of its cell into a card with the day's events. */
 .calendar-month-zoom {
@@ -1227,9 +1226,9 @@ a.github-widget-message:hover { text-decoration: underline; }
   box-sizing: border-box;
   padding: 0.55rem 0.7rem 0.65rem;
   overflow-y: auto;
-  border: 1px solid #dbe8ff40;
+  border: 1px solid rgb(var(--ink) / 0.251);
   border-radius: 1rem;
-  background: #0a0f1ccc;
+  background: rgb(var(--shade) / 0.8);
   /* One small card, so the blur costs little; the widget frames themselves stay unblurred. */
   backdrop-filter: blur(14px) saturate(1.2);
   box-shadow: 0 10px 30px #00000066;
@@ -1266,7 +1265,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   padding: 0 0.4rem;
   border: 0;
   background: transparent;
-  color: #c8d4ee;
+  color: var(--text-soft);
   font-size: 1.1rem;
   line-height: 1.4;
   cursor: pointer;
@@ -1274,7 +1273,7 @@ a.github-widget-message:hover { text-decoration: underline; }
 .calendar-month-zoom p {
   margin: 0;
   font-size: 0.85rem;
-  color: #a7b4cc;
+  color: var(--text-muted);
 }
 @media (prefers-reduced-motion: reduce) {
   .calendar-month-zoom { animation: none; }
@@ -1302,8 +1301,8 @@ a.github-widget-message:hover { text-decoration: underline; }
   line-height: 1.2;
   text-align: center;
 }
-.calendar-day-num.is-sunday { color: #ff8a8a; }
-.calendar-day-num.is-saturday { color: #9fb2ff; }
+.calendar-day-num.is-sunday { color: light-dark(#dc1818, #ff8a8a); }
+.calendar-day-num.is-saturday { color: light-dark(#4364ea, #9fb2ff); }
 .calendar-month.is-agenda .calendar-day-num {
   padding-top: 0.35rem;
   font-size: 0.95rem;
@@ -1319,7 +1318,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   opacity: 0.45;
 }
 .calendar-month-day.is-today {
-  border-color: #8f8bd0;
+  border-color: light-dark(#6863c0, #8f8bd0);
 }
 .calendar-month.is-agenda .calendar-month-day.is-today {
   border: 2px solid var(--calendar-deadline);
@@ -1332,11 +1331,11 @@ a.github-widget-message:hover { text-decoration: underline; }
   color: var(--calendar-deadline);
 }
 .calendar-month-day[aria-pressed='true'] {
-  background: #ffffff0f;
-  border-color: #b9b5d6;
+  background: rgb(var(--ink) / 0.059);
+  border-color: var(--text-muted);
 }
 .calendar-month-day:focus-visible {
-  outline: 2px solid #b9b5d6;
+  outline: 2px solid var(--text-muted);
   outline-offset: 1px;
 }
 .calendar-month-day.is-drop-target {
@@ -1414,7 +1413,7 @@ a.github-widget-message:hover { text-decoration: underline; }
 }
 .calendar-month-more {
   font-size: 0.65rem;
-  color: #b9b5d6;
+  color: var(--text-muted);
   text-align: center;
 }
 /* Two-week view: the list by day under the strip. Content height, shrinking to scroll when the card is short, so the legend follows the list. */
@@ -1430,12 +1429,12 @@ a.github-widget-message:hover { text-decoration: underline; }
   margin: 0.2rem 0 0.35rem;
   font-size: 0.85rem;
   font-weight: 400;
-  color: #a7b4cc;
+  color: var(--text-muted);
 }
 .calendar-agenda-name {
   margin-right: 0.3rem;
   font-size: 0.95rem;
-  color: #fff;
+  color: var(--text-strong);
 }
 .calendar-month .calendar-agenda-list {
   display: flex;
@@ -1470,7 +1469,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   background: var(--event-color);
 }
 .calendar-agenda-row:hover {
-  background: #ffffff0d;
+  background: rgb(var(--ink) / 0.051);
 }
 .calendar-agenda-row.is-past {
   opacity: 0.6;
@@ -1478,7 +1477,7 @@ a.github-widget-message:hover { text-decoration: underline; }
 .calendar-agenda-time {
   grid-row: 1 / 3;
   font-size: 0.85rem;
-  color: #a7b4cc;
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 .calendar-agenda-title {
@@ -1487,14 +1486,14 @@ a.github-widget-message:hover { text-decoration: underline; }
 .calendar-agenda-sub {
   grid-column: 2;
   font-size: 0.8rem;
-  color: #a7b4cc;
+  color: var(--text-muted);
   overflow-wrap: anywhere;
 }
 .calendar-agenda-past {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #a7b4cc;
+  color: var(--text-muted);
   font-size: 0.82rem;
   cursor: pointer;
 }
@@ -1519,7 +1518,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   padding: 0;
   list-style: none;
   font-size: 0.8rem;
-  color: #c8d4ee;
+  color: var(--text-soft);
 }
 .calendar-legend li::before {
   content: '';
@@ -1545,9 +1544,9 @@ a.github-widget-message:hover { text-decoration: underline; }
   min-width: 0;
   margin: 0;
   padding: 2px;
-  border: 1px solid #dbe8ff26;
+  border: 1px solid rgb(var(--ink) / 0.149);
   border-radius: 999px;
-  background: #ffffff0a;
+  background: rgb(var(--ink) / 0.039);
 }
 .meal-dorms .meal-dorm,
 .meal-days .meal-day {
@@ -1558,7 +1557,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: #c8d4ee;
+  color: var(--text-soft);
   font: inherit;
   font-size: 0.85rem;
   cursor: pointer;
@@ -1572,7 +1571,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   top: 25%;
   bottom: 25%;
   width: 1px;
-  background: #dbe8ff33;
+  background: rgb(var(--ink) / 0.2);
 }
 /* The line next to a selected segment would cut into its highlight. */
 .meal-dorms .meal-dorm[aria-pressed='true']::before,
@@ -1583,8 +1582,8 @@ a.github-widget-message:hover { text-decoration: underline; }
 }
 .meal-dorms .meal-dorm:hover:not([aria-pressed='true']),
 .meal-days .meal-day:hover:not([aria-pressed='true']) {
-  background: #ffffff12;
-  color: #fff;
+  background: rgb(var(--ink) / 0.071);
+  color: var(--text-strong);
 }
 .meal-days .meal-day {
   display: flex;
@@ -1597,14 +1596,14 @@ a.github-widget-message:hover { text-decoration: underline; }
   opacity: 0.75;
 }
 .meal-days .meal-day.is-today {
-  color: var(--widget-accent, #f6c177);
+  color: var(--widget-accent, var(--warn));
 }
 .meal-dorms .meal-dorm[aria-pressed='true'],
 .meal-days .meal-day[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--widget-accent, #f6c177) 30%, transparent);
-  color: #fff;
+  background: color-mix(in srgb, var(--widget-accent, var(--warn)) 30%, transparent);
+  color: var(--text-strong);
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--widget-accent, #f6c177) 60%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--widget-accent, var(--warn)) 60%, transparent);
 }
 .meal-week {
   margin: 0;
@@ -1632,7 +1631,7 @@ a.github-widget-message:hover { text-decoration: underline; }
     border-top: 3px solid transparent;
   }
   .meal-sections .meal-section.is-current {
-    border-top-color: var(--widget-accent, #f6c177);
+    border-top-color: var(--widget-accent, var(--warn));
   }
   .meal-sections .meal-items {
     font-size: 0.82rem;
@@ -1644,8 +1643,8 @@ a.github-widget-message:hover { text-decoration: underline; }
   border-radius: 4px;
 }
 .meal-section.is-current {
-  border-left-color: var(--widget-accent, #f6c177);
-  background: color-mix(in srgb, var(--widget-accent, #f6c177) 12%, transparent);
+  border-left-color: var(--widget-accent, var(--warn));
+  background: color-mix(in srgb, var(--widget-accent, var(--warn)) 12%, transparent);
 }
 .meal-section h3 {
   margin: 0 0 0.15rem;
@@ -1674,7 +1673,7 @@ a.github-widget-message:hover { text-decoration: underline; }
 
 .todos-widget-count {
   margin: 0 0 0.35rem;
-  color: #a7a4bd;
+  color: var(--text-muted);
   font-size: 0.85rem;
 }
 
@@ -1695,7 +1694,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   border-radius: 0.6rem;
 }
 
-.todos-widget-row:hover { background: #ffffff08; }
+.todos-widget-row:hover { background: rgb(var(--ink) / 0.031); }
 
 .todos-widget-item {
   flex: 1;
@@ -1715,13 +1714,13 @@ a.github-widget-message:hover { text-decoration: underline; }
 .todos-widget-title {
   min-width: 0;
   overflow: hidden;
-  color: #c8c4e0;
+  color: var(--text-soft);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .todos-widget-row.done .todos-widget-title {
-  color: #c8c4e080;
+  color: color-mix(in srgb, var(--text-soft) 50%, transparent);
   text-decoration: line-through;
 }
 
@@ -1730,7 +1729,7 @@ a.github-widget-message:hover { text-decoration: underline; }
   padding: 0.1rem 0.45rem;
   border: none;
   background: none;
-  color: #c8d4ee;
+  color: var(--text-soft);
   font-size: 1.1rem;
   line-height: 1;
   opacity: 0.5;
@@ -1753,38 +1752,38 @@ a.github-widget-message:hover { text-decoration: underline; }
   align-items: baseline;
   gap: .4rem;
   padding: .4rem 0;
-  border-bottom: 1px solid #dbe8ff14;
+  border-bottom: 1px solid rgb(var(--ink) / 0.078);
 }
-.hackathons-widget-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e6ecf5; }
+.hackathons-widget-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .hackathons-widget-title:hover { color: var(--widget-accent); }
 .hackathons-widget-deadline { font-size: .72rem; color: var(--widget-accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.hackathons-widget-badge { padding: 1px 5px; border-radius: 999px; background: #ffffff0d; color: #a7b4cc; font-size: .65rem; white-space: nowrap; }
-.hackathons-widget-note { margin: 0; color: #a7b4cc; font-size: .75rem; }
+.hackathons-widget-badge { padding: 1px 5px; border-radius: 999px; background: rgb(var(--ink) / 0.051); color: var(--text-muted); font-size: .65rem; white-space: nowrap; }
+.hackathons-widget-note { margin: 0; color: var(--text-muted); font-size: .75rem; }
 /* The harness's waiting-for-the-owner summary leads the card; source failures sit below the list. */
 .hackathons-widget-attention {
   flex: 0 0 auto;
   padding: .45rem .6rem .2rem;
-  border: 1px solid #f6c17740;
+  border: 1px solid color-mix(in srgb, var(--warn) 25%, transparent);
   border-radius: 12px;
-  background: #f6c1770f;
+  background: color-mix(in srgb, var(--warn) 6%, transparent);
 }
 .hackathons-widget-attention-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: .2rem .6rem;
-  color: #e6ecf5;
+  color: var(--text);
   font-size: .82rem;
   text-decoration: none;
 }
-.hackathons-widget-attention-head strong { color: #f6c177; }
-.hackathons-widget-attention-head span:last-child { margin-inline-start: auto; color: #a7b4cc; }
-.hackathons-widget-attention-head:hover span:last-child { color: #f6c177; }
-.hackathons-widget-attention-head:focus-visible { outline: 2px solid #9fb4dc; outline-offset: 2px; border-radius: 6px; }
+.hackathons-widget-attention-head strong { color: var(--warn); }
+.hackathons-widget-attention-head span:last-child { margin-inline-start: auto; color: var(--text-muted); }
+.hackathons-widget-attention-head:hover span:last-child { color: var(--warn); }
+.hackathons-widget-attention-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .hackathons-widget-attention-list { list-style: none; margin: 0; padding: 0; }
 .hackathons-widget-attention-list .hackathons-widget-row:last-child { border-bottom: 0; }
-.hackathons-widget-badge[data-harness-state='awaiting_approval'] { background: #f6c17726; color: #f6c177; }
-.hackathons-widget-failed { margin-top: auto; font-size: .7rem; color: #8592aa; }
+.hackathons-widget-badge[data-harness-state='awaiting_approval'] { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
+.hackathons-widget-failed { margin-top: auto; font-size: .7rem; color: var(--text-muted); }
 .hackathons-widget-open {
   display: inline-flex;
   flex: 0 0 auto;
@@ -1794,13 +1793,13 @@ a.github-widget-message:hover { text-decoration: underline; }
   width: 2rem;
   height: 2rem;
   padding: 0;
-  border: 1px solid #dbe8ff26;
+  border: 1px solid rgb(var(--ink) / 0.149);
   border-radius: 999px;
-  background: #ffffff0d;
-  color: #c8d4ee;
+  background: rgb(var(--ink) / 0.051);
+  color: var(--text-soft);
 }
-.hackathons-widget-open:hover { background: #ffffff1c; border-color: #dbe8ff40; color: #fff; }
-.hackathons-widget-open:focus-visible { outline: 2px solid #9fb4dc; outline-offset: 2px; }
+.hackathons-widget-open:hover { background: rgb(var(--ink) / 0.11); border-color: rgb(var(--ink) / 0.251); color: var(--text-strong); }
+.hackathons-widget-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Newest mail across every listed mailbox; the full inbox opens through the header control. */
 .mail-widget { display: flex; flex-direction: column; gap: .5rem; height: 100%; min-height: 0; }
@@ -1817,16 +1816,16 @@ a.github-widget-message:hover { text-decoration: underline; }
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: #c8d4ee;
+  color: var(--text-soft);
 }
-.mail-widget-step:hover { background: #ffffff14; color: #fff; }
+.mail-widget-step:hover { background: rgb(var(--ink) / 0.078); color: var(--text-strong); }
 .mail-widget-step:focus-visible { outline: 2px solid var(--widget-accent); outline-offset: 1px; }
 .mail-widget-refresh { margin-inline-start: auto; }
 .mail-widget-folder {
   min-width: 0;
   overflow: hidden;
   padding: 0 .2rem;
-  color: #f2f5fb;
+  color: var(--text-strong);
   font-size: .95rem;
   font-weight: 700;
   text-overflow: ellipsis;
@@ -1848,7 +1847,7 @@ a.github-widget-message:hover { text-decoration: underline; }
 }
 .mail-widget-list { flex: 1 1 0; min-height: 0; overflow: hidden; list-style: none; margin: 0; padding: 0; }
 .mail-widget-list.is-expanded { overflow-y: auto; }
-.mail-widget-list li + li { border-top: 1px solid #dbe8ff1a; }
+.mail-widget-list li + li { border-top: 1px solid rgb(var(--ink) / 0.102); }
 .mail-widget-row {
   display: grid;
   grid-template-columns: .55rem minmax(0, 1fr) auto;
@@ -1857,17 +1856,17 @@ a.github-widget-message:hover { text-decoration: underline; }
   column-gap: .5rem;
   row-gap: .1rem;
   padding: .55rem .1rem;
-  color: #c3ccdc;
+  color: var(--text-soft);
   text-decoration: none;
 }
 .mail-widget-dot { grid-area: dot; align-self: center; width: .55rem; height: .55rem; border-radius: 50%; }
 .mail-widget-from, .mail-widget-subject, .mail-widget-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mail-widget-from { grid-area: from; font-size: 1rem; font-weight: 500; }
-.mail-widget-time { grid-area: time; color: #a7b4cc; font-size: .75rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mail-widget-time { grid-area: time; color: var(--text-muted); font-size: .75rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mail-widget-subject { grid-area: subject; font-size: .82rem; }
-.mail-widget-preview { grid-area: preview; color: #a7b4cc; font-size: .78rem; }
-.mail-widget-row-unread .mail-widget-from { color: #fff; font-weight: 700; }
-.mail-widget-row-unread .mail-widget-subject { color: #eef2f9; font-weight: 700; }
+.mail-widget-preview { grid-area: preview; color: var(--text-muted); font-size: .78rem; }
+.mail-widget-row-unread .mail-widget-from { color: var(--text-strong); font-weight: 700; }
+.mail-widget-row-unread .mail-widget-subject { color: var(--text); font-weight: 700; }
 a.mail-widget-row:hover .mail-widget-subject { color: var(--widget-accent); }
 a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outline-offset: 2px; }
 .mail-widget-open {
@@ -1879,13 +1878,13 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
   width: 2rem;
   height: 2rem;
   padding: 0;
-  border: 1px solid #dbe8ff26;
+  border: 1px solid rgb(var(--ink) / 0.149);
   border-radius: 999px;
-  background: #ffffff0d;
-  color: #c8d4ee;
+  background: rgb(var(--ink) / 0.051);
+  color: var(--text-soft);
 }
-.mail-widget-open:hover { background: #ffffff1c; border-color: #dbe8ff40; color: #fff; }
-.mail-widget-open:focus-visible { outline: 2px solid #9fb4dc; outline-offset: 2px; }
+.mail-widget-open:hover { background: rgb(var(--ink) / 0.11); border-color: rgb(var(--ink) / 0.251); color: var(--text-strong); }
+.mail-widget-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Server status: the verdict pill and percentage bars shared by the widget and #/server. */
 .status-level {
@@ -1894,11 +1893,11 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
   border-radius: 999px;
   font-size: .8rem;
   font-weight: 600;
-  color: #10131a;
-  background: #8fe3b0;
+  color: var(--on-status);
+  background: var(--ok);
 }
-.status-level[data-level='warn'] { background: #f6c177; }
-.status-level[data-level='problem'] { background: #ff7b7b; }
+.status-level[data-level='warn'] { background: var(--warn); }
+.status-level[data-level='problem'] { background: var(--danger); }
 .status-meter {
   display: grid;
   grid-template-columns: 4.5em minmax(3rem, 1fr) 3em;
@@ -1907,20 +1906,20 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
   font-size: .85rem;
   font-variant-numeric: tabular-nums;
 }
-.status-meter-label { color: #a7b4cc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.status-meter-bar { position: relative; height: 8px; border-radius: 999px; background: #ffffff14; overflow: hidden; }
-.status-meter-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: #8fe3b0; }
-.status-meter[data-level='warn'] .status-meter-bar > span { background: #f6c177; }
-.status-meter[data-level='problem'] .status-meter-bar > span { background: #ff7b7b; }
-.status-meter-value { text-align: end; color: #e6ecf5; }
-.status-meter-detail { grid-column: 2 / -1; margin-top: -.2rem; color: #a7b4cc; font-size: .72rem; }
+.status-meter-label { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status-meter-bar { position: relative; height: 8px; border-radius: 999px; background: rgb(var(--ink) / 0.078); overflow: hidden; }
+.status-meter-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--ok); }
+.status-meter[data-level='warn'] .status-meter-bar > span { background: var(--warn); }
+.status-meter[data-level='problem'] .status-meter-bar > span { background: var(--danger); }
+.status-meter-value { text-align: end; color: var(--text); }
+.status-meter-detail { grid-column: 2 / -1; margin-top: -.2rem; color: var(--text-muted); font-size: .72rem; }
 
 .server-status-widget { display: flex; flex-direction: column; gap: .55rem; height: 100%; min-height: 0; }
 .server-status-widget p { margin: 0; }
 .server-status-widget-verdict { display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .server-status-widget-reason { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
-.server-status-widget-down { color: #ff9a9a; font-size: .8rem; }
-.server-status-widget p.server-status-widget-source { margin-top: auto; color: #a7b4cc; font-size: .72rem; }
+.server-status-widget-down { color: light-dark(#dc1818, #ff9a9a); font-size: .8rem; }
+.server-status-widget p.server-status-widget-source { margin-top: auto; color: var(--text-muted); font-size: .72rem; }
 .server-status-widget-open {
   display: inline-flex;
   flex: 0 0 auto;
@@ -1930,13 +1929,13 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
   width: 2rem;
   height: 2rem;
   padding: 0;
-  border: 1px solid #dbe8ff26;
+  border: 1px solid rgb(var(--ink) / 0.149);
   border-radius: 999px;
-  background: #ffffff0d;
-  color: #c8d4ee;
+  background: rgb(var(--ink) / 0.051);
+  color: var(--text-soft);
 }
-.server-status-widget-open:hover { background: #ffffff1c; border-color: #dbe8ff40; color: #fff; }
-.server-status-widget-open:focus-visible { outline: 2px solid #9fb4dc; outline-offset: 2px; }
+.server-status-widget-open:hover { background: rgb(var(--ink) / 0.11); border-color: rgb(var(--ink) / 0.251); color: var(--text-strong); }
+.server-status-widget-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---- group widget (GroupWidget.tsx) ---- */
 /* The tab row stays put; only the open tab's panel scrolls, laid out like a widget body. */
@@ -1968,14 +1967,14 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
-  color: #a7b4cc;
+  color: var(--text-muted);
   font: inherit;
   font-size: .82rem;
   white-space: nowrap;
   cursor: pointer;
 }
-.group-widget-tab:hover { background: #ffffff12; color: #e6ecf5; }
-.group-widget-tab[aria-selected='true'] { background: #ffffff1c; border-color: #dbe8ff40; color: #e6ecf5; }
+.group-widget-tab:hover { background: rgb(var(--ink) / 0.071); color: var(--text); }
+.group-widget-tab[aria-selected='true'] { background: rgb(var(--ink) / 0.11); border-color: rgb(var(--ink) / 0.251); color: var(--text); }
 .group-widget-edit {
   display: inline-flex;
   flex: none;
@@ -1987,9 +1986,9 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
-  color: #a7b4cc;
+  color: var(--text-muted);
 }
-.group-widget-edit:hover { background: #ffffff12; color: #e6ecf5; }
+.group-widget-edit:hover { background: rgb(var(--ink) / 0.071); color: var(--text); }
 .group-widget-panel {
   display: flex;
   flex: 1 1 0;
@@ -2026,7 +2025,7 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
 /* An item the search palette jumped to flashes once (lib/jump.ts revealElement); a colour fade, no motion. */
 .is-jumped { animation: jumped-flash 1.4s ease-out; }
 @keyframes jumped-flash {
-  0%, 30% { background-color: #9cc7ff40; box-shadow: 0 0 0 2px #9cc7ff80; }
+  0%, 30% { background-color: light-dark(#186bd840, #9cc7ff40); box-shadow: 0 0 0 2px light-dark(#186bd880, #9cc7ff80); }
 }
 
 /* "Show more" under a shortened widget list (ShowMore.tsx). */
@@ -2042,8 +2041,8 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
   font-size: .8rem;
   cursor: pointer;
 }
-.widget-show-more:hover { background: #ffffff12; color: #e6ecf5; }
-.widget-show-more:focus-visible { outline: 2px solid #9fb4dc; outline-offset: 2px; }
+.widget-show-more:hover { background: rgb(var(--ink) / 0.071); color: var(--text); }
+.widget-show-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---- custom API ---- */
 
@@ -2057,7 +2056,7 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
 
 .custom-api-widget-title {
   margin: 0;
-  color: #c8d4ee;
+  color: var(--text-soft);
   font-size: 0.8rem;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2079,7 +2078,7 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
   gap: 0.15rem 0.75rem;
   align-items: baseline;
   padding: 0.3rem 0;
-  border-bottom: 1px solid #dbe8ff14;
+  border-bottom: 1px solid rgb(var(--ink) / 0.078);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2094,13 +2093,13 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
 .custom-api-widget-meta {
   min-width: 0;
   overflow-wrap: anywhere;
-  color: #a7b4cc;
+  color: var(--text-muted);
   font-size: 0.8rem;
 }
 
 .custom-api-widget-label {
   margin-right: 0.35rem;
-  color: #8592ad;
+  color: var(--text-muted);
   font-size: 0.75rem;
 }
 
@@ -2117,11 +2116,11 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
   gap: 0.5rem;
   align-items: baseline;
   padding: 0.3rem 0;
-  border-bottom: 1px solid #dbe8ff14;
+  border-bottom: 1px solid rgb(var(--ink) / 0.078);
 }
 
 .custom-api-widget-fields dt {
-  color: #a7b4cc;
+  color: var(--text-muted);
   font-size: 0.8rem;
   overflow-wrap: anywhere;
 }
@@ -2145,7 +2144,7 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
 
 .custom-api-widget-age {
   margin: 0;
-  color: #8592ad;
+  color: var(--text-muted);
   font-size: 0.7rem;
 }
 
@@ -2163,7 +2162,7 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
   flex-direction: column;
   gap: 0.25rem;
   font-size: 0.8rem;
-  color: #c8d4ee;
+  color: var(--text-soft);
 }
 
 .custom-api-widget-form input,
@@ -2182,7 +2181,7 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
   gap: 0.35rem;
   margin: 0;
   padding: 0.35rem 0.5rem 0.5rem;
-  border: 1px solid #dbe8ff26;
+  border: 1px solid rgb(var(--ink) / 0.149);
   border-radius: 6px;
   font-size: 0.8rem;
 }
