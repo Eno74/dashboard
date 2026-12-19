@@ -7,7 +7,7 @@ import {
 } from './session.ts';
 
 const account = { id: 1, email: 'a@example.com' };
-const links = [{ title: 'eclass', url: 'https://eclass.seoultech.ac.kr/', home: true, icon: '' }];
+const links = [{ title: 'eclass', url: 'https://eclass.seoultech.ac.kr/', home: true, icon: '', monitor: true }];
 const layout = { version: 1 as const, widgets: [], layouts: {} };
 let stopWatching: (() => void) | undefined;
 

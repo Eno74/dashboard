@@ -57,6 +57,9 @@ func applySchema(db *sql.DB, schema string) error {
 	if err = addLinkIconColumn(tx); err != nil {
 		return err
 	}
+	if err = addLinkMonitorColumn(tx); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(schema); err != nil {
 		return err
 	}
@@ -169,6 +172,20 @@ func addLinkIconColumn(tx *sql.Tx) error {
 		return err
 	}
 	_, err := tx.Exec(`ALTER TABLE links ADD COLUMN icon BLOB`)
+	return err
+}
+
+// addLinkMonitorColumn appends links.monitor. Links saved before it are checked for the status dot.
+// Undo: ALTER TABLE links DROP COLUMN monitor.
+func addLinkMonitorColumn(tx *sql.Tx) error {
+	var exists, has bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'links')`).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('links') WHERE name = 'monitor')`).Scan(&has); err != nil || has {
+		return err
+	}
+	_, err := tx.Exec(`ALTER TABLE links ADD COLUMN monitor INTEGER NOT NULL DEFAULT 1 CHECK (monitor IN (0, 1))`)
 	return err
 }
 

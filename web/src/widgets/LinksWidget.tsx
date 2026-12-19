@@ -11,16 +11,17 @@ import { putLinks } from '../lib/api.ts';
 import { caches } from '../lib/cache.ts';
 import { isWebUrl, moveItem, validateLinks } from '../lib/links.ts';
 import type { Link } from '../lib/model.ts';
-import { requestRefresh } from '../lib/refresh.ts';
+import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { usePointerDrag } from '../lib/usePointerDrag.ts';
 import { CacheStatus } from './CacheStatus.tsx';
 import { LinkIcon } from './LinkIcon.tsx';
 import { LinkIconField } from './LinkIconField.tsx';
+import { linkDot } from './linkStatus.ts';
 import { firstImage, iconFromFile } from './linkIconImage.ts';
 import { errorMessage, SaveMessage, type SaveState, Toast } from './SaveStatus.tsx';
 
-const EMPTY_LINK: Link = { title: '', url: '', home: true, icon: '' };
+const EMPTY_LINK: Link = { title: '', url: '', home: true, icon: '', monitor: true };
 
 /** Which form is open: an existing row by index, or the new-link form. */
 type Editing = { kind: 'row'; index: number } | { kind: 'new' } | null;
@@ -32,6 +33,7 @@ type Editing = { kind: 'row'; index: number } | { kind: 'new' } | null;
  */
 export function LinksWidget() {
   const cached = useCached(caches.links);
+  const statuses = useCached(caches.linkStatus);
   const [pending, setPending] = useState<Link[] | null>(null);
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
   const [editing, setEditing] = useState<Editing>(null);
@@ -44,7 +46,16 @@ export function LinksWidget() {
     void requestRefresh('links');
   }, []);
 
+  // The server checks every few minutes; the page reads its results about once a minute while this is shown.
+  useEffect(() => {
+    const stop = trackRefreshTarget('linkStatus', {});
+    void requestRefresh('linkStatus');
+    return stop;
+  }, []);
+
   const links = pending ?? cached.data ?? [];
+  const statusByUrl = new Map((statuses.data ?? []).map((status) => [status.url, status]));
+  const now = Date.now();
   // Rows keep their DOM order while dragging (moving the captured handle would
   // drop pointer capture); the drop position is shown as a line instead.
   function rowClass(index: number): string {
@@ -84,7 +95,7 @@ export function LinksWidget() {
     // A link cached before the flag existed has no home; it is on the start screen.
     // Its icon stays undefined, so saving keeps whatever icon the server has for it.
     const link = next?.kind === 'row' ? links[next.index] : undefined;
-    setForm(link ? { ...link, home: link.home !== false } : EMPTY_LINK);
+    setForm(link ? { ...link, home: link.home !== false, monitor: link.monitor !== false } : EMPTY_LINK);
   }
 
   /** Turns a pasted, dropped or chosen image into the form's icon. */
@@ -185,6 +196,15 @@ export function LinksWidget() {
         />
         메인화면 바로가기
       </label>
+      <label className="links-widget-home">
+        <input
+          type="checkbox"
+          checked={form.monitor}
+          disabled={saving}
+          onChange={(event) => setForm({ ...form, monitor: event.target.checked })}
+        />
+        서버가 주기적으로 접속 확인
+      </label>
       <LinkIconField
         url={form.url.trim()}
         title={form.title}
@@ -225,6 +245,7 @@ export function LinksWidget() {
               </li>
             );
           }
+          const dot = linkDot(link.monitor !== false, statusByUrl.get(link.url), now);
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: the list is replaced as a whole and has no id
             <li key={`${index}:${link.url}`} className={rowClass(index)}>
@@ -238,6 +259,7 @@ export function LinksWidget() {
                   {link.title}
                 </span>
               )}
+              <span className="links-widget-status" data-state={dot.kind} role="img" aria-label={dot.label} title={dot.label} />
               <button
                 type="button"
                 className="links-widget-handle"

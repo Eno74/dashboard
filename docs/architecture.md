@@ -67,6 +67,7 @@ flowchart LR
 | `internal/store` | SQLite 열기(`store.Open`), embed한 `schema.sql` 적용과 예전 스키마 이전 |
 | `internal/shared` | 모든 기능이 쓰는 작은 도우미: `WriteJSON`, `InternalError`, `EnvOr`(상위 주소 재정의), `Seoul`, `DateLayout`, `NowMillis` |
 | `internal/stockslink` | 별도 주식 서비스로 가는 링크(`GET /api/stocks-link`)와 소유자용 요약 전달(`GET /api/stocks-summary`, `Register`). `Load`가 `DASHBOARD_STOCKS_URL`(비우면 `https://stocks.eno74.party`)을 읽는다('주식 서비스') |
+| `internal/linkstatus` | 링크 상태 점(`GET /api/links/status`, `Register`, `Run`, 링크 저장 뒤 `CheckSoon`): 모든 계정의 `monitor = 1` 링크 주소를 겹치지 않게 모아 주소마다 5분에 한 번, 10초 제한으로 `HEAD`(400 이상이면 `GET` 한 번, 본문은 읽지 않음)를 보낸다. 리디렉션은 따르지 않고 응답으로 친다. 동시에 4개 호스트, 같은 호스트는 차례로 묻는다. 서버가 묻으므로 tailnet·내부 주소도 확인된다. 결과(상태 코드·응답 시간)는 메모리에만 두고 로그에 남기지 않는다 |
 | `internal/economy` | ECOS 주요 통계(`GET /api/economy/indicators`) |
 | `internal/hackathons` | 공모전 목록(`GET /api/hackathons`), 계정별 표시(`/api/contest-marks`), 공모전 하네스('공모전 하네스' 절: `harness_export.go` 자료 검사, `harness.go` ssh 받기·저장·`/api/contest-harness`·`RunHarness`·새로고침 받기 `PullHarnessSoon`, `harness_alerts.go` 바뀐 것 알림·`/contest` 답 `HarnessAnswer`, `harness_panel.go` 공모전 봇 패널의 보기 `HarnessPanel`, `harness_host.go` 자료에 실린 VM 상태 검사·저장·`VMReading`, `harness_finals.go` 최종 PDF 검사·스레드 첨부·내려받기). 출처 파일(`hackathons_<출처>.go`)과 `testdata/`도 함께 옮겼고 파일 이름은 그대로다 |
 | `internal/serverstatus` | 서버 컴퓨터(ser8) 상태(`/api/server-status*`, `Register`, '서버 상태' 절): `serverstatus.go`(설정·라우트·수집 주기·소유자 확인), `collect.go`(`/proc`·`/sys`·statfs 읽기), `units.go`(감시 서비스와 상태 변화 기록), `judge.go`(판정 `Judge`·기준값), `history.go`(1분 샘플), `processes.go`(메모리 상위 프로세스), `alerts.go`(알림 판단 `SendAlerts`와 `/status` 답 `Summary`), `vm.go`(공모전 VM의 보기와 판정, `WatchVM`). `main.go`가 `go Run()`으로 수집을 시작한다 |
@@ -93,6 +94,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | PATCH | `/api/todos/{id}` | `{title?, done?}` | 200 `Todo` |
 | DELETE | `/api/todos/{id}` | 없음 | 204 |
 | GET | `/api/links` | 없음 | 200 `Link[]` |
+| GET | `/api/links/status` | 없음 | 200 `LinkStatus[]`: 계정의 `monitor`인 링크 주소 중 서버가 확인한 것의 최근 결과(순서 없음, 아직 확인하지 않은 주소는 빠짐). 다른 계정의 주소는 없다 |
 | PUT | `/api/links` | `Link[]` | 204, 배열 순서대로 전체 교체. `icon`이 허용 형식·크기(데이터 모델 `Link`)가 아니면 400. 본문은 4MiB까지 |
 | GET | `/api/memo/sections` | 없음 | 200 `MemoSection[]`, `position` 순 |
 | POST | `/api/memo/sections` | `{name}` | 201 `MemoSection`, 빈 본문으로 맨 뒤에 추가 |

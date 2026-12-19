@@ -4,7 +4,7 @@
 -- IDs sent to clients (todos, memo_sections) use AUTOINCREMENT so a deleted ID is
 -- never reused while the other PC may still hold it in its cache.
 -- Columns added later (user_id, then subject_code and section of timetable_entries,
--- then home and icon of links) are appended last in that order so that migrated
+-- then home, icon and monitor of links) are appended last in that order so that migrated
 -- databases (ALTER TABLE ADD COLUMN) and fresh ones have the same column order.
 -- user_id NULL marks rows created before accounts; they remain unowned.
 
@@ -40,6 +40,8 @@ CREATE INDEX IF NOT EXISTS todos_user ON todos (user_id);
 -- column); 0 keeps it in the dashboard links widget only.
 -- icon: bytes of a custom raster icon (PNG, JPEG, GIF, WebP, ICO or BMP, at most 64 KiB);
 -- NULL uses the site's own favicon. It is deleted with its row.
+-- monitor: 1 lets the server check the URL for the status dot (default, also for links saved
+-- before the column); 0 never asks the site.
 CREATE TABLE IF NOT EXISTS links (
   id       INTEGER PRIMARY KEY,
   user_id  INTEGER REFERENCES users (id) ON DELETE CASCADE,
@@ -48,6 +50,7 @@ CREATE TABLE IF NOT EXISTS links (
   url      TEXT    NOT NULL,
   home     INTEGER NOT NULL DEFAULT 1 CHECK (home IN (0, 1)),
   icon     BLOB,
+  monitor  INTEGER NOT NULL DEFAULT 1 CHECK (monitor IN (0, 1)),
   UNIQUE (user_id, position)
 ) STRICT;
 

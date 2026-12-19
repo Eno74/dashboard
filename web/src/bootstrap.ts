@@ -21,6 +21,7 @@ import {
   refreshEconomy,
   refreshHackathons,
   refreshLinks,
+  refreshLinkStatus,
   refreshMail,
   refreshMealsFor,
   refreshMemo,
@@ -40,6 +41,8 @@ const WEATHER_PERIOD_MS = WEATHER_REFRESH_MINUTES * 60_000;
 const STOCKS_SUMMARY_PERIOD_MS = 55_000;
 /** The server reads its own machine once a minute. */
 const SERVER_STATUS_PERIOD_MS = 55_000;
+/** The server checks each link every 5 minutes; a shown links widget reads the results about once a minute. */
+const LINK_STATUS_PERIOD_MS = 55_000;
 /** The server pulls the contest harness every 5 minutes; a shown widget or contests page reads it about once a minute. */
 const CONTEST_HARNESS_PERIOD_MS = 55_000;
 /** Mail summaries; also covered by every server refresh, which restarts this period. */
@@ -60,6 +63,7 @@ export function startApp(): () => void {
   const unwatchSession = watchSession();
   registerRefreshers({
     links: () => canRefresh() ? refreshLinks() : Promise.resolve(false),
+    linkStatus: () => canRefresh() ? refreshLinkStatus() : Promise.resolve(false),
     memo: () => canRefresh() ? refreshMemo() : Promise.resolve(false),
     timetable: (options) => canRefresh() ? refreshTimetableFor(options) : Promise.resolve(false),
     timetableSettings: () => canRefresh() ? refreshTimetableSettings() : Promise.resolve(false),
@@ -83,6 +87,7 @@ export function startApp(): () => void {
   let mailAt = 0;
   let serverStatusAt = 0;
   let contestHarnessAt = 0;
+  let linkStatusAt = 0;
   let checkedAt = Date.now();
   let refreshedFor: string | null = null;
   const unsubscribeSession = subscribeSession(() => {
@@ -141,6 +146,10 @@ export function startApp(): () => void {
     if (canRefresh() && isRefreshTargetActive('serverStatus') && now - serverStatusAt >= SERVER_STATUS_PERIOD_MS) {
       serverStatusAt = now;
       void refreshServerStatus();
+    }
+    if (canRefresh() && isRefreshTargetActive('linkStatus') && now - linkStatusAt >= LINK_STATUS_PERIOD_MS) {
+      linkStatusAt = now;
+      void refreshLinkStatus();
     }
     if (canRefresh() && isRefreshTargetActive('contestHarness') && now - contestHarnessAt >= CONTEST_HARNESS_PERIOD_MS) {
       contestHarnessAt = now;

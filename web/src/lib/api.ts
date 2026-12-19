@@ -13,6 +13,7 @@ import type {
   DormMenuDay,
   EconomyIndicator,
   Link,
+  LinkStatus,
   MemoSection,
   TimetableEntry,
   TimetableSettings,
@@ -111,7 +112,8 @@ function isLink(value: unknown): value is Link {
     typeof value.title === 'string' &&
     typeof value.url === 'string' &&
     typeof value.home === 'boolean' &&
-    typeof value.icon === 'string'
+    typeof value.icon === 'string' &&
+    typeof value.monitor === 'boolean'
   );
 }
 
@@ -119,7 +121,27 @@ function isLink(value: unknown): value is Link {
 export async function getLinks(): Promise<Link[]> {
   const body = await readJson(await request('/api/links', { headers: JSON_HEADERS }));
   if (!Array.isArray(body) || !body.every(isLink)) throw new Error(BAD_SHAPE);
-  return body.map(({ title, url, home, icon }) => ({ title, url, home, icon }));
+  return body.map(({ title, url, home, icon, monitor }) => ({ title, url, home, icon, monitor }));
+}
+
+const LINK_STATUS_ERRORS: readonly string[] = ['', 'timeout', 'dns', 'refused', 'tls', 'network'];
+
+function isLinkStatus(value: unknown): value is LinkStatus {
+  return isRecord(value) && typeof value.url === 'string' && typeof value.up === 'boolean' &&
+    isNum(value.code) && typeof value.error === 'string' && LINK_STATUS_ERRORS.includes(value.error) &&
+    isNum(value.ms) && isNum(value.checkedAt);
+}
+
+/** Also guards the cached copy. */
+export function isLinkStatusList(value: unknown): value is LinkStatus[] {
+  return Array.isArray(value) && value.every(isLinkStatus);
+}
+
+/** GET /api/links/status: the latest check of each of the account's monitored links checked so far. */
+export async function getLinkStatus(): Promise<LinkStatus[]> {
+  const body = await readJson(await request('/api/links/status', { headers: JSON_HEADERS }));
+  if (!isLinkStatusList(body)) throw new Error(BAD_SHAPE);
+  return body.map(({ url, up, code, error, ms, checkedAt }) => ({ url, up, code, error, ms, checkedAt }));
 }
 
 /** PUT /api/links replaces the whole list in array order. Resolves only on a 204 success. */

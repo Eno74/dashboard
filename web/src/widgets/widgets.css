@@ -49,6 +49,27 @@
   text-overflow: ellipsis;
 }
 
+/* Status dot: the hit area is larger than the dot so the hover text is easy to reach. */
+.links-widget-status {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1rem;
+  height: 1rem;
+  cursor: help;
+}
+
+.links-widget-status::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: #8a8fa3;
+}
+
+.links-widget-status[data-state='up']::before { background: #5fd08a; box-shadow: 0 0 0.35rem #5fd08a80; }
+.links-widget-status[data-state='down']::before { background: #ef6b6b; box-shadow: 0 0 0.35rem #ef6b6b80; }
+
 .links-widget-handle {
   flex: none;
   padding: 0.1rem 0.5rem;

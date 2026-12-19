@@ -5,7 +5,7 @@ import type { Dorm } from './model.ts';
 // widgets call requestRefresh, which reports the outcome only.
 
 export const REFRESH_TARGETS = [
-  'links', 'memo', 'timetable', 'timetableSettings', 'calendar', 'meals', 'todos',
+  'links', 'linkStatus', 'memo', 'timetable', 'timetableSettings', 'calendar', 'meals', 'todos',
   'crypto', 'economy', 'hackathons', 'contestMarks', 'contestHarness', 'mail', 'stocksLink', 'stocksSummary', 'serverStatus',
 ] as const;
 

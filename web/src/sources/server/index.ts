@@ -6,6 +6,7 @@ import {
   getCryptoTickers,
   getEconomyIndicators,
   getLinks,
+  getLinkStatus,
   getMeals,
   getMemoSections,
   getTimetable,
@@ -29,6 +30,11 @@ import { activeAccount } from '../../lib/session.ts';
 
 export function refreshLinks(): Promise<boolean> {
   return refreshCache(caches.links, getLinks);
+}
+
+/** The server checks each monitored link every 5 minutes; the links widget reads the results. */
+export function refreshLinkStatus(): Promise<boolean> {
+  return refreshCache(caches.linkStatus, getLinkStatus);
 }
 
 export function refreshMemo(): Promise<boolean> {
@@ -154,6 +160,7 @@ export async function refreshServer(): Promise<void> {
   let hackathons = isRefreshTargetActive('hackathons');
   let mail = isRefreshTargetActive('mail');
   let serverStatus = isRefreshTargetActive('serverStatus');
+  let linkStatus = isRefreshTargetActive('linkStatus');
   for (const widget of layout?.widgets ?? []) {
     if (widget.type === 'meals') dorms.add(isDorm(widget.config.dorm) ? widget.config.dorm : 'kb');
     if (widget.type === 'stocks') stocks = true;
@@ -161,6 +168,7 @@ export async function refreshServer(): Promise<void> {
     if (widget.type === 'hackathons') hackathons = true;
     if (widget.type === 'mail') mail = true;
     if (widget.type === 'server-status') serverStatus = true;
+    if (widget.type === 'links') linkStatus = true;
   }
   for (const options of activeRefreshOptions('timetable')) {
     if (typeof options.semester === 'string' && isSemester(options.semester)) semesters.add(options.semester);
@@ -184,6 +192,7 @@ export async function refreshServer(): Promise<void> {
     ...(hackathons ? [refreshHackathons(), refreshContestMarks(), refreshContestHarness()] : []),
     ...(mail ? [refreshMail()] : []),
     ...(serverStatus ? [refreshServerStatus()] : []),
+    ...(linkStatus ? [refreshLinkStatus()] : []),
     ...(isRefreshTargetActive('crypto') ? [refreshCrypto()] : []),
   ]);
 }

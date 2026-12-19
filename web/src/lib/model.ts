@@ -24,6 +24,29 @@ export interface Link {
    * the server's icon for its URL.
    */
   icon?: string;
+  /**
+   * The server checks the URL for the links widget's status dot. Missing only in lists cached
+   * before the flag: saved without it, the server turns checking on.
+   */
+  monitor: boolean;
+}
+
+/** Why a checked link gave no answer. */
+export type LinkStatusError = 'timeout' | 'dns' | 'refused' | 'tls' | 'network';
+
+/** The server's latest check of one monitored link URL (GET /api/links/status). */
+export interface LinkStatus {
+  url: string;
+  /** Answered below 400, or 401, 403 or 429 (alive behind a login or a rate limit). */
+  up: boolean;
+  /** HTTP status; 0 when there was no answer. */
+  code: number;
+  /** Set when `code` is 0. */
+  error: LinkStatusError | '';
+  /** Milliseconds to the response headers (or to the failure). */
+  ms: number;
+  /** Epoch milliseconds. */
+  checkedAt: number;
 }
 
 export interface MemoSection {
