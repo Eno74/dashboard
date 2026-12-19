@@ -36,18 +36,26 @@ export function TodoWidget({ instance, onConfigChange }: WidgetProps) {
   // Open items first, then done ones; the server order is kept within each group.
   const sorted = [...open, ...todos.filter((todo) => todo.done)];
   const expanded = showsAll(instance.config, 'todos');
-  const shown = expanded ? sorted : sorted.slice(0, TODO_ROWS);
+  // A jumped-to item past the shortened list is shown below it until the widget unmounts.
+  const [peek, setPeek] = useState<number | null>(null);
+  const shown = expanded ? sorted : sorted.filter((todo, index) => index < TODO_ROWS || todo.id === peek);
 
   // A search-palette jump scrolls the item into view and flashes it.
   const listRef = useRef<HTMLUListElement>(null);
   const jump = useJump('todo');
   const jumpFound = jump !== null && todos.some((todo) => todo.id === jump.id);
+  const jumpHidden = jump !== null && !shown.some((todo) => todo.id === jump.id);
   useEffect(() => {
     if (jump === null || !jumpFound) return;
+    // Rendered first, then revealed on the next run.
+    if (jumpHidden) {
+      setPeek(jump.id);
+      return;
+    }
     finishJump(jump);
     const row = listRef.current?.querySelector(`[data-todo-id="${jump.id}"]`);
     if (row) revealElement(row);
-  }, [jump, jumpFound]);
+  }, [jump, jumpFound, jumpHidden]);
 
   /**
    * Shows optimistic at once, then runs write, which resolves the list the

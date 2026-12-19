@@ -6,6 +6,9 @@ import { useSyncExternalStore } from 'react';
 
 export type JumpKind = 'todo' | 'memo';
 
+/** The widget type that shows each kind of jump; a folded one or a group holding it opens for the jump. */
+export const JUMP_WIDGET_TYPES: Readonly<Record<JumpKind, string>> = { todo: 'todos', memo: 'memo' };
+
 export interface JumpTarget {
   kind: JumpKind;
   id: number;

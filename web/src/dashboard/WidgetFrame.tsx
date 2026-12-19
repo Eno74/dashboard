@@ -1,8 +1,10 @@
-import { type CSSProperties, type MouseEvent, useState } from 'react';
+import { type CSSProperties, type MouseEvent, useEffect, useState } from 'react';
+import { JUMP_WIDGET_TYPES, usePendingJump } from '../lib/jump.ts';
 import { isCollapsed, setCollapsed } from '../lib/layout.ts';
 import type { WidgetInstance } from '../lib/model.ts';
 import { Card } from '../widgets/Card.tsx';
-import { findWidget } from '../widgets/registry.ts';
+import { GROUP_TYPE, groupConfigOf } from '../widgets/group.ts';
+import { findWidget, RETIRED_WIDGET_TYPES } from '../widgets/registry.ts';
 import { WidgetBoundary } from '../widgets/WidgetBoundary.tsx';
 
 interface Props {
@@ -28,6 +30,18 @@ export function WidgetFrame({ widget, editing, size, onRemove, onConfigChange }:
   const [headerActionsTarget, setHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
   const collapsed = isCollapsed(widget);
   const toggle = () => onConfigChange(setCollapsed(widget.config, !collapsed));
+  // A search-palette jump to an item this folded widget holds opens it, so the item can be shown.
+  // A group opens only when no widget of that type stands on its own (GroupWidget's rule).
+  const jump = usePendingJump();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new jump opens the widget
+  useEffect(() => {
+    if (jump === null || !collapsed) return;
+    const type = JUMP_WIDGET_TYPES[jump.kind];
+    const holds = widget.type === type || (widget.type === GROUP_TYPE &&
+      groupConfigOf(widget.config, RETIRED_WIDGET_TYPES).tabs.some((tab) => tab.type === type) &&
+      document.querySelector(`.widget-frame[data-type="${type}"]`) === null);
+    if (holds) onConfigChange(setCollapsed(widget.config, false));
+  }, [jump]);
   // While editing, the head drags the widget instead.
   const onHeadClick = (event: MouseEvent<HTMLElement>) => {
     if (editing || !(event.target instanceof Element)) return;
