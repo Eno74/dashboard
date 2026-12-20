@@ -226,6 +226,29 @@ describe('reads that get no answer', () => {
     expect(sent).toBe(16);
   });
 
+  it('repeats a read whose connection drops in the middle of the body instead of calling it unparsable', async () => {
+    // Firefox's NS_ERROR_NET_UNCLEAN_SHUTDOWN: the headers arrive, then the body stream fails.
+    let sent = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      sent++;
+      if (sent > 1) return Response.json([{ id: 1, title: 'a', done: false, createdAt: '2026-12-20T00:00:00Z' }]);
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('[{"id":1,"ti'));
+          controller.error(new TypeError('NetworkError when attempting to fetch resource.'));
+        },
+      });
+      return new Response(body, { headers: { 'Content-Type': 'application/json' } });
+    }));
+    expect(await getTodos()).toHaveLength(1);
+    expect(sent).toBe(2);
+  });
+
+  it('still calls a complete body that is not JSON unparsable', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>', { headers: { 'Content-Type': 'text/html' } })));
+    await expect(getTodos()).rejects.toThrow('서버 응답을 해석할 수 없습니다.');
+  });
+
   it('never repeats a write', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL): Promise<Response> => {
       throw new TypeError('Failed to fetch');
