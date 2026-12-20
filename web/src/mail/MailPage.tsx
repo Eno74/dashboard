@@ -509,7 +509,7 @@ function MailPasswordForm({ mail }: { mail: MailAccount }) {
     <form className="mail-page-form mail-page-password" onSubmit={(event) => void submit(event)}>
       <label>
         앱 비밀번호 다시 입력
-        <input type="password" autoComplete="off" value={password} required
+        <input className="field" type="password" autoComplete="off" value={password} required
           onChange={(event) => setPassword(event.target.value)} />
       </label>
       <div className="actions">
@@ -594,7 +594,7 @@ function MailAddForm({ accountId, accounts, onClose }: { accountId: number; acco
       {provider === 'imap' && (
         <label>
           IMAP 서버
-          <input type="text" value={host} placeholder="imap.example.com" autoComplete="off" spellCheck={false} required
+          <input className="field" type="text" value={host} placeholder="imap.example.com" autoComplete="off" spellCheck={false} required
             onChange={(event) => setHost(event.target.value)} />
         </label>
       )}
@@ -602,13 +602,13 @@ function MailAddForm({ accountId, accounts, onClose }: { accountId: number; acco
         <>
           <label>
             아이디
-            <input type="text" value={username} autoComplete="off" spellCheck={false} required
+            <input className="field" type="text" value={username} autoComplete="off" spellCheck={false} required
               onChange={(event) => setUsername(event.target.value)} />
           </label>
           {provider === 'naver' && <p className="mail-page-sub">아이디만 넣어도, 전체 메일 주소를 넣어도 됩니다. 목록에는 메일 주소로 보입니다.</p>}
           <label>
             앱 비밀번호
-            <input type="password" value={password} autoComplete="off" required
+            <input className="field" type="password" value={password} autoComplete="off" required
               onChange={(event) => setPassword(event.target.value)} />
           </label>
           {provider === 'naver' && (

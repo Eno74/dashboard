@@ -153,14 +153,8 @@
   text-align: left;
   box-shadow: 0 15px 50px #0005;
 }
-.weather-form input {
-  min-width: 0;
-  padding: .5rem .75rem;
-  border: 1px solid rgb(var(--ink) / 0.188);
-  border-radius: .5rem;
-  background: rgb(var(--ink) / 0.031);
-  color: var(--text);
-}
+/* The fields are the shared .field (styles/layout.css). */
+.weather-form input { min-width: 0; }
 .weather button { border-radius: .65rem; padding: .5rem .8rem; background: rgb(var(--ink) / 0.051); border-color: rgb(var(--ink) / 0.188); }
 .weather-form button { color: var(--text); }
 .weather-form label {

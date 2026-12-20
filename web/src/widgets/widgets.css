@@ -846,17 +846,12 @@ a.github-widget-message:hover { text-decoration: underline; }
 }
 
 .eclass-links-row input {
-  box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  border: 1px solid rgb(var(--ink) / 0.149);
-  border-radius: 0.6rem;
-  color: var(--text);
 }
 
 .timetable-block-link:focus-visible,
-.eclass-links button:focus-visible,
-.eclass-links input:focus-visible {
+.eclass-links button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -945,12 +940,8 @@ a.github-widget-message:hover { text-decoration: underline; }
 
 .timetable-edit-row input,
 .timetable-edit-row select {
-  box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  border: 1px solid rgb(var(--ink) / 0.149);
-  border-radius: 0.6rem;
-  color: var(--text);
 }
 
 .timetable-edit-row button {
@@ -1017,8 +1008,6 @@ a.github-widget-message:hover { text-decoration: underline; }
 .timetable-grid-scroll:focus-visible,
 .timetable-edit-toggle:focus-visible,
 .timetable-file-input:focus-visible + .timetable-file-label,
-.timetable-edit-row input:focus-visible,
-.timetable-edit-row select:focus-visible,
 .timetable-edit-row button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -1110,12 +1099,6 @@ a.github-widget-message:hover { text-decoration: underline; }
 .calendar-editor input[type='date'],
 .calendar-editor input[type='time'] {
   min-width: 0;
-  padding: 0.25rem 0.4rem;
-  border: 1px solid rgb(var(--ink) / 0.2);
-  border-radius: 0.4rem;
-  background: rgb(var(--ink) / 0.051);
-  color: inherit;
-  font: inherit;
 }
 .calendar-editor-title {
   font-weight: 600;
@@ -2141,12 +2124,9 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
 .custom-api-widget-form input,
 .custom-api-widget-form textarea,
 .custom-api-widget-pick select {
-  box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
 }
-
-.custom-api-widget-form textarea { resize: vertical; }
 
 .custom-api-widget-headers {
   display: flex;
@@ -2154,8 +2134,8 @@ a.mail-widget-row:focus-visible { outline: 2px solid var(--widget-accent); outli
   gap: 0.35rem;
   margin: 0;
   padding: 0.35rem 0.5rem 0.5rem;
-  border: 1px solid rgb(var(--ink) / 0.149);
-  border-radius: 6px;
+  border: 1px solid var(--card-border);
+  border-radius: calc(var(--field-radius) + 4px);
   font-size: 0.8rem;
 }
 

@@ -68,6 +68,15 @@
   --popup-radius: var(--card-radius);
   --popup-shadow: var(--card-shadow), 0 18px 48px light-dark(#0f172a26, #00000099);
   --popup-backdrop: rgb(var(--shade) / 0.55);
+
+  /* Fields in popups and cards: the card's border on a faint ink fill, a radius nested inside the card's,
+     and the height every .pill beside them takes, so a row of fields and buttons lines up. */
+  --control-height: 2.25rem;
+  --field-radius: 12px;
+  --field-fill: rgb(var(--ink) / 0.04);
+  --field-fill-hover: rgb(var(--ink) / 0.06);
+  --field-fill-focus: rgb(var(--ink) / 0.07);
+  --field-ring: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 @media (max-width: 640px) {
@@ -324,6 +333,72 @@
   .modal > .popup, .modal::backdrop { animation: none; }
 }
 
+/* ---- Fields (text, number, search, date, textarea, select) ----
+   One field for every popup and card body (widgets and page sections), and for a .field outside them.
+   Widget and page rules set only placement (width, flex) and, for a larger field such as the search
+   palette's, size. */
+:is(.popup, .card-body) :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden']), textarea, select:not(.pill)),
+.field {
+  box-sizing: border-box;
+  min-height: var(--control-height);
+  margin: 0;
+  padding: .4rem .75rem;
+  border: 1px solid var(--card-border);
+  border-radius: var(--field-radius);
+  background-color: var(--field-fill);
+  color: var(--text);
+  font: inherit;
+  font-size: .9rem;
+  line-height: 1.3;
+  transition: border-color .15s, background-color .15s, box-shadow .15s;
+}
+:is(.popup, .card-body) :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden']), textarea, select:not(.pill)):hover:not(:disabled, :focus-visible),
+.field:hover:not(:disabled, :focus-visible) {
+  border-color: var(--card-border-hover);
+  background-color: var(--field-fill-hover);
+}
+/* The transparent outline keeps a visible focus in forced-colours mode, where the ring is dropped. */
+:is(.popup, .card-body) :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden']), textarea, select:not(.pill)):focus-visible,
+.field:focus-visible {
+  outline: 2px solid transparent;
+  border-color: var(--accent);
+  background-color: var(--field-fill-focus);
+  box-shadow: 0 0 0 3px var(--field-ring);
+}
+:is(.popup, .card-body) :where(input, textarea)::placeholder,
+.field::placeholder {
+  color: var(--card-muted);
+  opacity: 1;
+}
+:is(.popup, .card-body) :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden']), textarea, select:not(.pill)):disabled,
+.field:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+:is(.popup, .card-body) :where(textarea) {
+  min-height: calc(2 * var(--control-height));
+  padding-block: .5rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+/* A select keeps the field's look with the .pill-select chevron in place of the native arrow. */
+:is(.popup, .card-body) :where(select:not(.pill)) {
+  appearance: none;
+  padding-inline-end: 2rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--card-muted) 50%),
+    linear-gradient(135deg, var(--card-muted) 50%, transparent 50%);
+  background-position: right 1rem center, right .7rem center;
+  background-size: .3rem .3rem;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+/* Phones zoom into a focused field whose text is smaller than 16px. */
+@media (hover: none) and (pointer: coarse) {
+  :is(.popup, .card-body) :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden']), textarea, select:not(.pill)),
+  .field { font-size: 1rem; }
+}
+
 /* States: loading and empty use .card-note, failures .cache-error (style.css). */
 .card-note { margin: 0; color: var(--card-muted); font-size: .85rem; }
 
@@ -443,6 +518,8 @@
 @supports (corner-shape: squircle) {
   .card { corner-shape: squircle; border-radius: 38px; }
   .card-tile { border-radius: 20px; }
+  :is(.popup, .card-body) :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden']), textarea, select:not(.pill)),
+  .field { corner-shape: squircle; border-radius: 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -78,18 +78,7 @@
 .mail-page-reader-original { font-size: .78rem; }
 .mail-page-form { display: flex; flex-direction: column; gap: .6rem; max-width: 32rem; }
 .mail-page-form label { display: flex; flex-direction: column; gap: .3rem; color: var(--text-muted); font-size: .8rem; }
-.mail-page-form input[type='text'], .mail-page-form input[type='password'] {
-  box-sizing: border-box;
-  min-width: 0;
-  border: 1px solid rgb(var(--ink) / 0.149);
-  border-radius: 12px;
-  background: rgb(var(--ink) / 0.051);
-  color: var(--text);
-  padding: .45rem .7rem;
-  font: inherit;
-  font-size: .9rem;
-}
-.mail-page-form input:focus-visible { outline: 2px solid var(--widget-accent); outline-offset: 1px; }
+.mail-page-form .field { min-width: 0; }
 .mail-page-providers { display: flex; flex-wrap: wrap; gap: .4rem 1rem; min-width: 0; margin: 0; padding: 0; border: 0; }
 .mail-page-providers legend { padding: 0; margin-bottom: .3rem; color: var(--card-title-color); font-size: .75rem; letter-spacing: .08em; }
 .mail-page-form .mail-page-provider-option { flex-direction: row; align-items: center; gap: .35rem; color: var(--text); font-size: .875rem; cursor: pointer; }

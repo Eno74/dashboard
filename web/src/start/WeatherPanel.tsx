@@ -73,15 +73,15 @@ export function LocationForm({ initial }: { initial: GeoLocation | null }) {
     <form className="weather-form" onSubmit={onSubmit}>
       <label>
         표시 이름
-        <input type="text" value={name} maxLength={MAX_NAME_LENGTH} onChange={(e) => setName(e.target.value)} />
+        <input className="field" type="text" value={name} maxLength={MAX_NAME_LENGTH} onChange={(e) => setName(e.target.value)} />
       </label>
       <label>
         위도
-        <input type="text" inputMode="decimal" value={latitude} onChange={(e) => setLatitude(e.target.value)} />
+        <input className="field" type="text" inputMode="decimal" value={latitude} onChange={(e) => setLatitude(e.target.value)} />
       </label>
       <label>
         경도
-        <input type="text" inputMode="decimal" value={longitude} onChange={(e) => setLongitude(e.target.value)} />
+        <input className="field" type="text" inputMode="decimal" value={longitude} onChange={(e) => setLongitude(e.target.value)} />
       </label>
       <div className="weather-form-actions">
         <button type="submit">저장</button>

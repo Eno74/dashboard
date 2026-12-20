@@ -1,5 +1,5 @@
 /* Search palette and shortcut help: modal <dialog>s over every view on the shared popup shell
-   (styles/layout.css .modal, .popup); fields come from the card field rule (dashboard/dashboard.css). */
+   (styles/layout.css .modal, .popup); the search field is the shared popup field, drawn larger. */
 
 .palette { width: min(36rem, calc(100vw - 1.5rem)); }
 /* The list scrolls inside the panel; the panel keeps tighter padding so more results fit. */
@@ -7,12 +7,11 @@
 
 .palette-input {
   flex: none;
-  padding: .7rem 1rem;
+  min-height: 2.75rem;
+  padding-inline: 1rem;
   color: var(--text-strong);
-  outline: none;
+  font-size: 1rem;
 }
-.palette .palette-input:focus { border-color: var(--card-border-hover); background: rgb(var(--ink) / 0.082); }
-.palette-input::placeholder { color: var(--card-muted); }
 
 .palette-list {
   margin: 0;
