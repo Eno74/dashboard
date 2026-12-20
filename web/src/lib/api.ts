@@ -50,16 +50,29 @@ function send(path: string, init: RequestInit): Promise<Response> {
   return fetch(path, { ...init, signal: init.signal ?? AbortSignal.timeout(TIMEOUT_MS), credentials: 'same-origin' });
 }
 
+/**
+ * Sends once. A successful read's body is read here too: Firefox can drop the
+ * connection after the headers (NS_ERROR_NET_UNCLEAN_SHUTDOWN), most often in the
+ * middle of a large body such as the contest list or an inbox. That is no answer,
+ * repeated like a failed send, not a body that cannot be parsed.
+ */
+async function attempt(path: string, init: RequestInit, read: boolean): Promise<Response> {
+  const response = await send(path, init);
+  if (!read || !response.ok || response.body === null) return response;
+  const body = await response.arrayBuffer();
+  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+}
+
 let retryTail: Promise<unknown> = Promise.resolve();
 
 /**
- * Sends repeats one at a time across the page. Firefox can fail a whole burst of
+ * Runs repeats one at a time across the page. Firefox can fail a whole burst of
  * parallel requests at once (Local Network Access checks on a tailnet address,
  * a dropped HTTP/2 connection); repeating them all together again fails the same
  * way and turns one refresh into a storm of new connections.
  */
-function sendAlone(path: string, init: RequestInit): Promise<Response> {
-  const sent = retryTail.then(() => send(path, init));
+function alone(run: () => Promise<Response>): Promise<Response> {
+  const sent = retryTail.then(run);
   retryTail = sent.catch(() => undefined);
   return sent;
 }
@@ -71,20 +84,20 @@ function wait(ms: number): Promise<void> {
 }
 
 export async function request(path: string, init: RequestInit): Promise<Response> {
+  const read = init.method === undefined || init.method === 'GET';
   let response: Response | undefined;
   try {
     try {
-      response = await send(path, init);
+      response = await attempt(path, init, read);
     } catch (err) {
       // A read is safe to repeat; a timeout or a cancelled request is not
       // retried and a write is never repeated.
-      const read = init.method === undefined || init.method === 'GET';
       if (!read || (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError'))) throw err;
       let last = err;
       for (const delay of RETRY_DELAYS_MS) {
         await wait(delay);
         try {
-          response = await sendAlone(path, init);
+          response = await alone(() => attempt(path, init, read));
           break;
         } catch (retryErr) {
           last = retryErr;
@@ -104,9 +117,16 @@ export async function request(path: string, init: RequestInit): Promise<Response
   return response;
 }
 
+/** A read's body is already in memory (see attempt); a write's body may still fail to arrive. */
 export async function readJson(response: Response): Promise<unknown> {
+  let text: string;
   try {
-    return await response.json();
+    text = await response.text();
+  } catch (err) {
+    throw new Error(unreachableMessage(err instanceof Error ? err.name : 'unknown'));
+  }
+  try {
+    return JSON.parse(text);
   } catch {
     throw new Error('서버 응답을 해석할 수 없습니다.');
   }
