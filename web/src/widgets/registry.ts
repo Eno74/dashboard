@@ -38,7 +38,7 @@ export interface WidgetDefinition {
 export const widgetDefinitions: readonly WidgetDefinition[] = [
   { type: 'links', title: '링크', component: LinksWidget, minSize: { w: 2, h: 3 } },
   { type: 'memo', title: '메모', component: MemoWidget, minSize: { w: 3, h: 4 } },
-  { type: 'timetable', title: '시간표', component: TimetableWidget, minSize: { w: 4, h: 6 } },
+  { type: 'timetable', title: '시간표', component: TimetableWidget, minSize: { w: 3, h: 5 } },
   { type: 'calendar', title: '일정', component: CalendarWidget, minSize: { w: 3, h: 4 } },
   { type: 'calendar-month', title: '달력', component: CalendarMonthWidget, minSize: { w: 4, h: 6 } },
   { type: 'meals', title: '식단', component: MealWidget, minSize: { w: 3, h: 4 } },

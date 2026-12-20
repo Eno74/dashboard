@@ -288,7 +288,8 @@
 
 .timetable-widget {
   --tt-rail: clamp(1.4rem, 6cqi, 2.6rem);
-  --tt-lane: 0px;
+  /* Narrowest lane before the grid scrolls sideways: keeps two or three syllables a line in a minimum-width widget. */
+  --tt-lane: 2.25rem;
   --tt-hour: clamp(2.1rem, 8cqi, 2.6rem);
   min-width: 0;
   max-width: 100%;
@@ -1569,29 +1570,6 @@ a.github-widget-message:hover { text-decoration: underline; }
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
-}
-/* Short widget: breakfast, lunch and dinner side by side so all three fit at once;
-   tall widget: one column. The body's own height decides (size container). */
-.widget-body:has(> .meal-widget) {
-  container: meal-body / size;
-}
-@container meal-body (max-height: 26rem) {
-  .meal-sections {
-    flex-direction: row;
-    align-items: stretch;
-  }
-  .meal-sections .meal-section {
-    flex: 1 1 0;
-    min-width: 0;
-    border-left: 0;
-    border-top: 3px solid transparent;
-  }
-  .meal-sections .meal-section.is-current {
-    border-top-color: var(--widget-accent, var(--warn));
-  }
-  .meal-sections .meal-items {
-    font-size: 0.82rem;
-  }
 }
 .meal-section {
   padding: 0.3rem 0.5rem;
