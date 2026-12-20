@@ -31,7 +31,8 @@
 .dashboard-bar:has(.status-bar) { flex-wrap: wrap; row-gap: var(--space-2); }
 
 /* Top status bar: clock, weather and the server's load in one calm row, as tall as the tool buttons
-   beside it. Positioned above the grid so the weather popover is not covered by widgets. */
+   beside it. Positioned above the grid so the weather popover is not covered by widgets.
+   Its surface is the widget card's (styles/layout.css card tokens), so it follows the account theme. */
 .status-bar {
   position: relative;
   z-index: 15;
@@ -43,15 +44,26 @@
   height: 2.5rem;
   padding: 0 var(--space-1);
   border-radius: 1.25rem;
-  border: 1px solid rgb(var(--ink) / 0.149);
-  background: rgb(var(--panel) / 0.6);
-  backdrop-filter: blur(8px);
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  box-shadow: var(--card-shadow);
+  transition: border-color .25s ease;
   color: var(--text);
   font-size: .8125rem;
   line-height: 1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+/* The card's top-edge highlight, fading out before the rounded ends. */
+.status-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0 1.25rem auto;
+  height: 1px;
+  background: var(--card-highlight);
+  pointer-events: none;
+}
+.status-bar:hover { border-color: var(--card-border-hover); }
 .status-bar strong { font-weight: 600; color: var(--text-strong); }
 .status-bar-date, .status-bar-place, .status-bar-host, .status-bar-muted { color: var(--text-muted); }
 .status-bar-icon { flex: none; color: var(--text-soft); }
