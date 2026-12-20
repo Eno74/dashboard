@@ -140,19 +140,12 @@
 .status-bar-popover .weather-current { display: grid; gap: var(--space-2); }
 .status-bar-popover .weather-form { gap: var(--space-3); margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .status-bar-popover .weather-form label { display: grid; gap: var(--space-1); color: var(--text-soft); font-size: .8rem; }
-/* Border, fill and radius come from the popup field rule. */
-.status-bar-popover input {
-  box-sizing: border-box;
-  width: 100%;
-  padding: .45rem .75rem;
-  color: var(--text);
-  font: inherit;
-}
-.status-bar-popover input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* Fields come from the shared field rule (styles/layout.css). */
 .status-bar-popover .weather-form-actions { display: flex; gap: var(--space-2); }
 /* Buttons look like the app's .pill. */
 .status-bar-popover button {
   justify-self: start;
+  min-height: var(--control-height);
   padding: .35rem .9rem;
   border: 1px solid rgb(var(--ink) / 0.149);
   border-radius: 999px;
@@ -289,18 +282,8 @@
   align-items: center;
   gap: var(--space-1);
 }
-.dashboard-page-name {
-  box-sizing: border-box;
-  width: 9rem;
-  height: 2rem;
-  padding: 0 .8rem;
-  border-radius: 999px;
-  border: 1px solid rgb(var(--ink) / 0.149);
-  background: rgb(var(--ink) / 0.051);
-  color: var(--text);
-  font: inherit;
-  font-size: .85rem;
-}
+/* The look is the shared .field (styles/layout.css). */
+.dashboard-page-name { width: 9rem; }
 
 /* Page picker in an editing widget's head: a .pill-select that keeps the head height. */
 .widget-move { margin-block: -.375rem; max-width: 6.5rem; }
@@ -398,14 +381,6 @@
   margin-top: 0.75rem;
 }
 
-/* Fields in widgets and popups. */
-:is(.widget-body, .popup) input:not([type='checkbox']):not([type='radio']),
-:is(.widget-body, .popup) textarea {
-  border-radius: .6rem;
-  background: rgb(var(--ink) / 0.051);
-  border: 1px solid rgb(var(--ink) / 0.149);
-}
-
 /* A finished resize lands on the snapped size at once instead of animating
    from the pointer size; positions still animate when widgets are pushed. */
 .react-grid-item {
@@ -465,6 +440,8 @@
   background-color: rgb(var(--ink) / 0.11);
   border-color: rgb(var(--ink) / 0.251);
 }
+/* Where pills sit beside fields they take the field height (styles/layout.css), so the row lines up. */
+:is(.popup, .card-body, .dashboard-pages) .pill { min-height: var(--control-height); }
 .pill-primary {
   background-color: color-mix(in srgb, rgb(var(--panel)) 55%, var(--bg));
   border-color: rgb(var(--ink) / 0.122);
@@ -513,11 +490,6 @@
   .react-grid-item.react-grid-placeholder {
     corner-shape: squircle;
     border-radius: 38px;
-  }
-  :is(.widget-body, .popup) input:not([type='checkbox']):not([type='radio']),
-  :is(.widget-body, .popup) textarea {
-    corner-shape: squircle;
-    border-radius: 16px;
   }
 }
 

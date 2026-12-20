@@ -135,7 +135,7 @@ function PageNameField({ page, focus, onRename }: { page: DashboardPage; focus: 
   return (
     <input
       ref={field}
-      className="dashboard-page-name"
+      className="field dashboard-page-name"
       aria-label="페이지 이름"
       value={draft}
       maxLength={PAGE_NAME_MAX}

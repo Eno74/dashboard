@@ -35,16 +35,7 @@
 }
 .hackathons-filter-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .hackathons-search { display: flex; align-items: center; gap: .5rem; margin-left: auto; font-size: .8rem; color: var(--text-muted); }
-.hackathons-search input {
-  box-sizing: border-box;
-  min-width: 0;
-  border: 1px solid rgb(var(--ink) / 0.149);
-  border-radius: 12px;
-  background: rgb(var(--ink) / 0.051);
-  color: var(--text);
-  padding: .45rem .7rem;
-  font: inherit;
-}
+.hackathons-search input { min-width: 0; }
 .hackathons-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
 .hackathons-status-row .pill { margin-left: auto; }
 .hackathons-notice { color: light-dark(#936710, #ffd27a); font-size: .85rem; }
