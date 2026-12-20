@@ -10,26 +10,26 @@ import (
 	"strings"
 )
 
-// peerUID is the uid owning the other end of conn when that end is an open TCP socket on this
-// machine: the row of /proc/net/tcp whose local address is conn's remote address and whose remote
-// address is conn's local one. While conn is open no other connection can have that pair, so the
-// row is the peer's. A peer on another machine has no row.
+// peerUID finds the other end of conn among the TCP sockets of this machine: the row of
+// /proc/net/tcp whose local address is conn's remote address and whose remote address is conn's
+// local one. While conn is open no other connection can have that pair, so the row is the peer's.
+// A peer on another machine has no row.
 //
-// The row must be an established socket that a process still holds (inode not 0): the kernel
-// reports uid 0 for a socket its process has already closed, so without that check any account
-// could send a request, close at once and pass for root.
-func peerUID(conn net.Conn) (uint32, bool) {
+// The uid counts only for peerOpen: an established socket that a process still holds (inode not
+// 0). The kernel reports uid 0 for a socket its process has already closed, so without that check
+// any account could send a request, close at once and pass for root.
+func peerUID(conn net.Conn) (uint32, peerState) {
 	remote, ok := procAddr(conn.RemoteAddr())
 	if !ok {
-		return 0, false
+		return 0, peerElsewhere
 	}
 	local, ok := procAddr(conn.LocalAddr())
 	if !ok {
-		return 0, false
+		return 0, peerElsewhere
 	}
 	f, err := os.Open("/proc/net/tcp")
 	if err != nil {
-		return 0, false
+		return 0, peerElsewhere
 	}
 	defer f.Close()
 	// sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode ...
@@ -39,10 +39,16 @@ func peerUID(conn net.Conn) (uint32, bool) {
 		if len(fields) < 10 || fields[1] != remote || fields[2] != local {
 			continue
 		}
+		if fields[3] != tcpEstablished || fields[9] == "0" {
+			return 0, peerClosed
+		}
 		uid, err := strconv.ParseUint(fields[7], 10, 32)
-		return uint32(uid), err == nil && fields[3] == tcpEstablished && fields[9] != "0"
+		if err != nil {
+			return 0, peerElsewhere
+		}
+		return uint32(uid), peerOpen
 	}
-	return 0, false
+	return 0, peerElsewhere
 }
 
 // tcpEstablished is the st column of a connected socket (TCP_ESTABLISHED).
