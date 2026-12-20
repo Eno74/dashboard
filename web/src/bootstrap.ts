@@ -58,6 +58,12 @@ const MAIL_PERIOD_MS = 295_000;
 const CRYPTO_PERIOD_MS = 10_000;
 /** How often the timer checks whether a source is due. */
 const CHECK_MS = 60_000;
+/**
+ * Least time between two full refreshes after outages. Without it, a connection
+ * that keeps failing part of each refresh ends an "outage" on every answer and
+ * starts the next full refresh at once, a loop of thousands of requests a minute.
+ */
+const RECOVERY_REFRESH_GAP_MS = 60_000;
 
 /**
  * Registers the refreshers and starts the periodic refresh. Sources are
@@ -116,7 +122,16 @@ export function startApp(): () => void {
   });
   void checkSession();
 
-  // Back from an outage: every source fetches again, so no widget waits up to a full period.
+  // Back from an outage: every source fetches again, so no widget waits up to a full period;
+  // at most once per RECOVERY_REFRESH_GAP_MS, later ones wait for the end of the gap.
+  let recoveryTimer: number | null = null;
+  const refreshAfterOutage = () => {
+    recoveryTimer = null;
+    if (getServerReach().downSince !== null || !canRefresh()) return;
+    serverAt = Date.now();
+    mailAt = serverAt;
+    void refreshServer();
+  };
   let down = getServerReach().downSince !== null;
   const unsubscribeReach = subscribeServerReach(() => {
     const wasDown = down;
@@ -125,10 +140,8 @@ export function startApp(): () => void {
     // A session that could not be checked during the outage refreshes through its own change above.
     if (getSession().kind !== 'allowed') {
       void checkSession();
-    } else if (canRefresh()) {
-      serverAt = Date.now();
-      mailAt = serverAt;
-      void refreshServer();
+    } else if (canRefresh() && recoveryTimer === null) {
+      recoveryTimer = window.setTimeout(refreshAfterOutage, Math.max(0, serverAt + RECOVERY_REFRESH_GAP_MS - Date.now()));
     }
   });
 
@@ -197,6 +210,7 @@ export function startApp(): () => void {
   return () => {
     window.clearInterval(timer);
     window.clearInterval(cryptoTimer);
+    if (recoveryTimer !== null) window.clearTimeout(recoveryTimer);
     document.removeEventListener('visibilitychange', refreshDue);
     unwatch();
     unsubscribeReach();

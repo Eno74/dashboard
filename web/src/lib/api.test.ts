@@ -204,3 +204,35 @@ describe('todos', () => {
     await expect(createTodo({ title: '' })).rejects.toMatchObject({ status: 404 });
   });
 });
+
+describe('reads that get no answer', () => {
+  it('repeats a failed burst one request at a time, so a browser that drops parallel requests recovers', async () => {
+    // Like Firefox failing every request it sends alongside another one: alone, a request goes through.
+    let inFlight = 0;
+    let sent = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      sent++;
+      inFlight++;
+      await Promise.resolve();
+      const crowded = inFlight > 1;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight--;
+      if (crowded) throw new TypeError('NetworkError when attempting to fetch resource.');
+      return Response.json([]);
+    }));
+    const burst = await Promise.allSettled(Array.from({ length: 8 }, () => getTodos()));
+    expect(burst.every((result) => result.status === 'fulfilled')).toBe(true);
+    // Eight first tries and one repeat each, not a new burst per round.
+    expect(sent).toBe(16);
+  });
+
+  it('never repeats a write', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL): Promise<Response> => {
+      throw new TypeError('Failed to fetch');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(deleteTodo(1)).rejects.toThrow('서버에 연결할 수 없습니다. (TypeError)');
+    // The other call is the reach probe of /api/auth/me.
+    expect(fetchMock.mock.calls.filter(([input]) => String(input) === '/api/todos/1')).toHaveLength(1);
+  });
+});

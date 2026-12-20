@@ -42,28 +42,56 @@ export class ServerError extends Error {
   }
 }
 
-const RETRY_DELAY_MS = 300;
+/** Waits before each repeat of a read that got no answer. */
+export const RETRY_DELAYS_MS = [300, 1500] as const;
 
 /** A caller's own `init.signal` replaces the default timeout (mail bodies with images take longer). */
 function send(path: string, init: RequestInit): Promise<Response> {
   return fetch(path, { ...init, signal: init.signal ?? AbortSignal.timeout(TIMEOUT_MS), credentials: 'same-origin' });
 }
 
+let retryTail: Promise<unknown> = Promise.resolve();
+
+/**
+ * Sends repeats one at a time across the page. Firefox can fail a whole burst of
+ * parallel requests at once (Local Network Access checks on a tailnet address,
+ * a dropped HTTP/2 connection); repeating them all together again fails the same
+ * way and turns one refresh into a storm of new connections.
+ */
+function sendAlone(path: string, init: RequestInit): Promise<Response> {
+  const sent = retryTail.then(() => send(path, init));
+  retryTail = sent.catch(() => undefined);
+  return sent;
+}
+
+function wait(ms: number): Promise<void> {
+  const delay = Promise.withResolvers<void>();
+  setTimeout(delay.resolve, ms);
+  return delay.promise;
+}
+
 export async function request(path: string, init: RequestInit): Promise<Response> {
-  let response: Response;
+  let response: Response | undefined;
   try {
     try {
       response = await send(path, init);
     } catch (err) {
-      // Firefox sometimes drops the first reads right after the start screen
-      // hands over to the dashboard. A read is safe to repeat once; a timeout
-      // is not retried and a write is never repeated.
+      // A read is safe to repeat; a timeout or a cancelled request is not
+      // retried and a write is never repeated.
       const read = init.method === undefined || init.method === 'GET';
-      if (!read || (err instanceof Error && err.name === 'TimeoutError')) throw err;
-      const delay = Promise.withResolvers<void>();
-      setTimeout(delay.resolve, RETRY_DELAY_MS);
-      await delay.promise;
-      response = await send(path, init);
+      if (!read || (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError'))) throw err;
+      let last = err;
+      for (const delay of RETRY_DELAYS_MS) {
+        await wait(delay);
+        try {
+          response = await sendAlone(path, init);
+          break;
+        } catch (retryErr) {
+          last = retryErr;
+          if (retryErr instanceof Error && (retryErr.name === 'TimeoutError' || retryErr.name === 'AbortError')) break;
+        }
+      }
+      if (response === undefined) throw last;
     }
   } catch (err) {
     // The kind tells apart a timeout (TimeoutError), a cancelled request (AbortError) and a network failure (TypeError).

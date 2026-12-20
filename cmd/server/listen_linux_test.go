@@ -63,8 +63,8 @@ func TestPeerUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if uid, ok := peerUID(server); !ok || uid != uint32(os.Getuid()) {
-		t.Fatalf("peer uid = %d %v, want %d", uid, ok, os.Getuid())
+	if uid, state := peerUID(server); state != peerOpen || uid != uint32(os.Getuid()) {
+		t.Fatalf("peer uid = %d %v, want %d", uid, state, os.Getuid())
 	}
 	// A peer that closed its socket has no owner to trust: the kernel lists the half-closed
 	// socket under uid 0 until the server closes its end.
@@ -73,8 +73,8 @@ func TestPeerUID(t *testing.T) {
 	if _, err := server.Read(buf); err != io.EOF {
 		t.Fatalf("read after the peer closed: %v", err)
 	}
-	if uid, ok := peerUID(server); ok {
-		t.Fatalf("closed peer has owner %d", uid)
+	if uid, state := peerUID(server); state != peerClosed {
+		t.Fatalf("closed peer: uid %d state %v, want peerClosed", uid, state)
 	}
 	server.Close()
 }
