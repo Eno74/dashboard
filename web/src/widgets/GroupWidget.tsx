@@ -83,7 +83,7 @@ export function GroupWidget({ instance, onConfigChange, headerActionsTarget }: W
         )}
         <div className="actions">
           <select
-            className="group-widget-add"
+            className="pill pill-select group-widget-add"
             aria-label="탭으로 넣을 위젯"
             value=""
             onChange={(event) => {

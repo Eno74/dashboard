@@ -106,30 +106,15 @@
   top: calc(100% + .5rem);
   left: 0;
   z-index: 20;
-  box-sizing: border-box;
+  /* The surface is the shared .popup (styles/layout.css); a grid instead of its column. */
   display: grid;
-  gap: var(--card-gap);
   width: min(19rem, calc(100vw - 2rem));
-  padding: var(--card-pad-y) var(--card-pad-x);
-  border-radius: var(--card-radius);
-  border: 1px solid var(--card-border);
-  background: linear-gradient(var(--card-bg), var(--card-bg)), var(--bg);
-  box-shadow: var(--card-shadow), 0 18px 44px light-dark(#0000001f, #00000066);
-  color: var(--text);
   font-size: .85rem;
   line-height: 1.4;
   white-space: normal;
   font-variant-numeric: normal;
   transform-origin: top left;
   animation: status-bar-popover-in .16s ease-out;
-}
-.status-bar-popover::before {
-  content: '';
-  position: absolute;
-  inset: 0 28px auto;
-  height: 1px;
-  background: var(--card-highlight);
-  pointer-events: none;
 }
 @keyframes status-bar-popover-in {
   from { opacity: 0; transform: translateY(-.35rem) scale(.985); }
@@ -143,13 +128,11 @@
 .status-bar-popover .weather-current { display: grid; gap: var(--space-2); }
 .status-bar-popover .weather-form { gap: var(--space-3); margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .status-bar-popover .weather-form label { display: grid; gap: var(--space-1); color: var(--text-soft); font-size: .8rem; }
+/* Border, fill and radius come from the popup field rule. */
 .status-bar-popover input {
   box-sizing: border-box;
   width: 100%;
   padding: .45rem .75rem;
-  border: 1px solid rgb(var(--ink) / 0.188);
-  border-radius: .75rem;
-  background: rgb(var(--ink) / 0.051);
   color: var(--text);
   font: inherit;
 }
@@ -269,8 +252,6 @@
   border-left: 1px solid rgb(var(--ink) / 0.149);
   padding-right: .6rem;
 }
-.dashboard-add-pill select option,
-select.widget-move option { color: #111c32; background: #fff; }
 
 .dashboard-search {
   display: flex;
@@ -302,28 +283,15 @@ select.widget-move option { color: #111c32; background: #fff; }
   height: 2rem;
   padding: 0 .8rem;
   border-radius: 999px;
-  border: 1px solid rgb(var(--ink) / 0.251);
-  background: rgb(var(--panel) / 0.902);
+  border: 1px solid rgb(var(--ink) / 0.149);
+  background: rgb(var(--ink) / 0.051);
   color: var(--text);
   font: inherit;
   font-size: .85rem;
 }
 
-/* Page picker in an editing widget's head; looks like a quiet pill. */
-.widget-move {
-  appearance: none;
-  margin-block: -.375rem;
-  max-width: 6.5rem;
-  border: 1px solid rgb(var(--ink) / 0.149);
-  border-radius: 999px;
-  background: rgb(var(--ink) / 0.051) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a7b4cc' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right .55rem center / .7rem;
-  color: var(--text);
-  padding: .35rem 1.6rem .35rem .9rem;
-  font: inherit;
-  font-size: .85rem;
-  cursor: pointer;
-}
-.widget-move:hover { background-color: rgb(var(--ink) / 0.11); }
+/* Page picker in an editing widget's head: a .pill-select that keeps the head height. */
+.widget-move { margin-block: -.375rem; max-width: 6.5rem; }
 
 .widget {
   overflow: hidden;
@@ -371,23 +339,8 @@ select.widget-move option { color: #111c32; background: #fff; }
 
 /* Outside editing, a click on the head folds the widget to it (WidgetFrame). */
 .widget-frame:not(.is-editing) > .card-head { cursor: pointer; }
-.widget-collapse {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  /* Like the delete pill, it does not make the head taller than the title. */
-  margin-block: -.375rem;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--card-muted);
-  cursor: pointer;
-}
-.widget-collapse:hover { background: rgb(var(--ink) / 0.078); color: var(--text); }
-.widget-collapse:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* An .icon-button (styles/layout.css); like the delete pill, it does not make the head taller than the title. */
+.widget-collapse { margin-block: -.375rem; }
 .widget-collapse svg { transition: transform .18s ease; }
 .widget-frame.is-collapsed .widget-collapse svg { transform: rotate(-90deg); }
 /* A folded widget is one grid row: the head alone, centred in it. */
@@ -433,8 +386,9 @@ select.widget-move option { color: #111c32; background: #fff; }
   margin-top: 0.75rem;
 }
 
-.widget-body input:not([type='checkbox']):not([type='radio']),
-.widget-body textarea {
+/* Fields in widgets and popups. */
+:is(.widget-body, .popup) input:not([type='checkbox']):not([type='radio']),
+:is(.widget-body, .popup) textarea {
   border-radius: .6rem;
   background: rgb(var(--ink) / 0.051);
   border: 1px solid rgb(var(--ink) / 0.149);
@@ -488,7 +442,7 @@ select.widget-move option { color: #111c32; background: #fff; }
 .pill {
   border: 1px solid rgb(var(--ink) / 0.149);
   border-radius: 999px;
-  background: rgb(var(--ink) / 0.051);
+  background-color: rgb(var(--ink) / 0.051);
   color: var(--text);
   padding: .35rem .9rem;
   font: inherit;
@@ -496,37 +450,50 @@ select.widget-move option { color: #111c32; background: #fff; }
   transition: background .15s, border-color .15s;
 }
 .pill:hover:not(:disabled) {
-  background: rgb(var(--ink) / 0.11);
+  background-color: rgb(var(--ink) / 0.11);
   border-color: rgb(var(--ink) / 0.251);
 }
 .pill-primary {
-  background: color-mix(in srgb, rgb(var(--panel)) 55%, var(--bg));
+  background-color: color-mix(in srgb, rgb(var(--panel)) 55%, var(--bg));
   border-color: rgb(var(--ink) / 0.122);
   font-weight: 600;
   box-shadow: inset 0 1px 0 #ffffff1f;
 }
 .pill-primary:hover:not(:disabled) {
-  background: rgb(var(--panel));
+  background-color: rgb(var(--panel));
   border-color: rgb(var(--ink) / 0.2);
 }
 .pill-quiet {
-  background: transparent;
+  background-color: transparent;
   border-color: transparent;
   color: var(--text-muted);
 }
 .pill-quiet:hover:not(:disabled) {
-  background: rgb(var(--ink) / 0.071);
+  background-color: rgb(var(--ink) / 0.071);
   border-color: transparent;
   color: var(--text);
 }
 .pill-danger {
   border-color: light-dark(#dc183440, #ff9aa840);
-  background: light-dark(#dc183414, #ff9aa814);
+  background-color: light-dark(#dc183414, #ff9aa814);
   color: light-dark(#dc1833, #ffc4cc);
   padding: .3rem .85rem;
   font-size: .78rem;
 }
-.pill-danger:hover:not(:disabled) { background: light-dark(#dc18342e, #ff9aa82e); border-color: light-dark(#dc183480, #ff9aa880); }
+.pill-danger:hover:not(:disabled) { background-color: light-dark(#dc18342e, #ff9aa82e); border-color: light-dark(#dc183480, #ff9aa880); }
+/* A <select> drawn as a .pill with a chevron in the theme's muted colour. */
+.pill-select {
+  appearance: none;
+  max-width: 100%;
+  padding-inline-end: 1.8rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--card-muted) 50%),
+    linear-gradient(135deg, var(--card-muted) 50%, transparent 50%);
+  background-position: right .95rem center, right .65rem center;
+  background-size: .3rem .3rem;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
 /* Negative margins keep the edit-only delete pill from shifting the title. */
 .widget-frame .card-actions > .pill-danger { margin-block: -.375rem; }
 
@@ -535,8 +502,8 @@ select.widget-move option { color: #111c32; background: #fff; }
     corner-shape: squircle;
     border-radius: 38px;
   }
-  .widget-body input:not([type='checkbox']):not([type='radio']),
-  .widget-body textarea {
+  :is(.widget-body, .popup) input:not([type='checkbox']):not([type='radio']),
+  :is(.widget-body, .popup) textarea {
     corner-shape: squircle;
     border-radius: 16px;
   }

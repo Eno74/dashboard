@@ -33,6 +33,13 @@ textarea {
   padding: 0.25rem 0.5rem;
 }
 
+/* The open list of a <select> follows the theme instead of the select's translucent fill. */
+option,
+optgroup {
+  background-color: var(--bg);
+  color: var(--text);
+}
+
 button {
   cursor: pointer;
 }

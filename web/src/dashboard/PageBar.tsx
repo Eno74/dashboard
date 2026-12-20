@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import type { DashboardPage } from '../lib/model.ts';
 import { PAGE_NAME_MAX, pageName } from '../lib/pages.ts';
+import { useConfirm } from '../widgets/Popup.tsx';
 
 /** Id of the grid container the tabs control. */
 export const PAGE_PANEL_ID = 'dashboard-page-panel';
@@ -36,6 +37,7 @@ export function PageBar({ pages, active, editing, onSelect, onAdd, onRename, onM
   const tabs = useRef(new Map<string, HTMLButtonElement>());
   // The name field of a page just added takes the focus, so it can be named at once.
   const [named, setNamed] = useState<string | null>(null);
+  const [confirm, confirmDialog] = useConfirm();
   const index = Math.max(0, pages.findIndex((page) => page.id === active));
   const page = pages[index];
   if (page === undefined || (pages.length < 2 && !editing)) return null;
@@ -49,10 +51,10 @@ export function PageBar({ pages, active, editing, onSelect, onAdd, onRename, onM
     tabs.current.get(next.id)?.focus();
   };
 
-  const remove = () => {
+  const remove = async () => {
     const count = page.widgets.length;
-    const question = count === 0 ? `'${page.name}' 페이지를 지울까요?` : `'${page.name}' 페이지와 위젯 ${count}개를 지울까요?`;
-    if (window.confirm(question)) onRemove(page.id);
+    const message = count === 0 ? `'${page.name}' 페이지를 지울까요?` : `'${page.name}' 페이지와 위젯 ${count}개를 지울까요?`;
+    if (await confirm({ title: '페이지 삭제', message, confirmLabel: '삭제', danger: true })) onRemove(page.id);
   };
 
   return (
@@ -102,7 +104,7 @@ export function PageBar({ pages, active, editing, onSelect, onAdd, onRename, onM
           >
             →
           </button>
-          <button type="button" className="pill pill-danger" disabled={pages.length < 2} onClick={remove}>
+          <button type="button" className="pill pill-danger" disabled={pages.length < 2} onClick={() => void remove()}>
             페이지 삭제
           </button>
           <button type="button" className="pill" onClick={() => setNamed(onAdd(`페이지 ${pages.length + 1}`))}>
@@ -110,6 +112,7 @@ export function PageBar({ pages, active, editing, onSelect, onAdd, onRename, onM
           </button>
         </div>
       )}
+      {confirmDialog}
     </nav>
   );
 }

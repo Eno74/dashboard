@@ -191,7 +191,7 @@ export function CustomApiWidget({ instance, onConfigChange, headerActionsTarget 
               if (Number.isInteger(id) && id > 0) onConfigChange({ ...instance.config, apiId: id });
             }}
           >
-            <select aria-label="저장된 API" value={picked || String(others[0]?.id)} onChange={(e) => setPicked(e.target.value)}>
+            <select className="pill pill-select" aria-label="저장된 API" value={picked || String(others[0]?.id)} onChange={(e) => setPicked(e.target.value)}>
               {others.map((source) => (
                 <option key={source.id} value={source.id}>
                   {source.title}

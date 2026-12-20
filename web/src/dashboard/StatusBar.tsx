@@ -121,7 +121,7 @@ function WeatherItem() {
         )}
         <span className="status-bar-place">{shown.name}</span>
       </summary>
-      <div className="status-bar-popover">
+      <div className="popup status-bar-popover">
         <p className="status-bar-popover-title">
           날씨 위치 <span>{shown.name}{weatherLocation === null && ' (기본)'}</span>
         </p>

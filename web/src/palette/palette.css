@@ -1,59 +1,21 @@
-/* Search palette and shortcut help: modal <dialog>s over every view, in the search box's glass. */
+/* Search palette and shortcut help: modal <dialog>s over every view on the shared popup shell
+   (styles/layout.css .modal, .popup); fields come from the card field rule (dashboard/dashboard.css). */
 
-.palette-modal {
-  /* No padding: a press on the dialog itself is a press on the backdrop around the panel. */
-  padding: 0;
-  margin: 12vh auto auto;
-  width: min(36rem, calc(100vw - 1.5rem));
-  max-height: 76vh;
-  border: 0;
-  background: transparent;
-  color: var(--text-strong);
-  overflow: visible;
-}
-.palette-modal::backdrop {
-  background: rgb(var(--shade) / 0.549);
-  animation: palette-fade .14s ease-out;
-}
-.palette-panel {
-  display: flex;
-  flex-direction: column;
-  max-height: 76vh;
-  box-sizing: border-box;
-  padding: .55rem;
-  border-radius: 1.6rem;
-  background: linear-gradient(rgb(var(--ink) / 0.11), rgb(var(--ink) / 0.055)), rgb(var(--shade) / 0.851);
-  border: 1px solid rgb(var(--ink) / 0.188);
-  backdrop-filter: blur(22px) saturate(1.15);
-  box-shadow: 0 24px 60px #00000066, inset 0 1px 0 #ffffff14;
-  transform-origin: top center;
-  animation: palette-in .16s ease-out;
-}
-@keyframes palette-in {
-  from { opacity: 0; transform: translateY(-.4rem) scale(.985); }
-}
-@keyframes palette-fade {
-  from { opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .palette-panel, .palette-modal::backdrop { animation: none; }
-}
+.palette { width: min(36rem, calc(100vw - 1.5rem)); }
+/* The list scrolls inside the panel; the panel keeps tighter padding so more results fit. */
+.palette .popup { gap: var(--space-2); padding: var(--space-3); }
 
 .palette-input {
   flex: none;
-  border: 1px solid rgb(var(--ink) / 0.188);
-  border-radius: 1.2rem;
-  background: rgb(var(--ink) / 0.063);
-  padding: .8rem 1.1rem;
+  padding: .7rem 1rem;
   color: var(--text-strong);
-  font: inherit;
   outline: none;
 }
-.palette-input:focus { border-color: rgb(var(--ink) / 0.522); background: rgb(var(--ink) / 0.102); }
-.palette-input::placeholder { color: color-mix(in srgb, var(--text-soft) 73%, transparent); }
+.palette .palette-input:focus { border-color: var(--card-border-hover); background: rgb(var(--ink) / 0.082); }
+.palette-input::placeholder { color: var(--card-muted); }
 
 .palette-list {
-  margin: .45rem 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
   overflow-y: auto;
@@ -65,17 +27,18 @@
   display: flex;
   align-items: center;
   gap: .75rem;
-  padding: .5rem .8rem;
-  border-radius: 1rem;
+  padding: .5rem .75rem;
+  border-radius: 14px;
   cursor: pointer;
 }
-.palette-option[aria-selected='true'] { background: rgb(var(--ink) / 0.122); }
+.palette-option[aria-selected='true'] { background: rgb(var(--ink) / 0.11); }
 .palette-kind {
   flex: none;
   min-width: 3.2rem;
-  padding: .1rem .45rem;
-  border-radius: .6rem;
-  background: rgb(var(--ink) / 0.071);
+  padding: 1px 8px;
+  border: 1px solid rgb(var(--ink) / 0.149);
+  border-radius: 999px;
+  background: rgb(var(--ink) / 0.051);
   color: var(--text-soft);
   font-size: .75rem;
   text-align: center;
@@ -95,19 +58,19 @@
   white-space: nowrap;
 }
 .palette-title { font-weight: 600; }
-.palette-detail { color: var(--text-muted); font-size: .8rem; }
+.palette-detail { color: var(--card-muted); font-size: .8rem; }
 
-.palette-empty { margin: .9rem .8rem; color: var(--text-muted); }
+.palette-empty { margin: .5rem .75rem; color: var(--card-muted); font-size: .85rem; }
 .palette-hint {
   flex: none;
   display: flex;
   flex-wrap: wrap;
   gap: .3rem 1rem;
-  margin: .5rem .6rem .15rem;
-  color: var(--text-muted);
+  margin: 0 .75rem;
+  color: var(--card-muted);
   font-size: .75rem;
 }
-.palette-modal kbd {
+.modal kbd {
   display: inline-block;
   min-width: 1.1em;
   margin-right: .25rem;
@@ -125,32 +88,14 @@
   .palette .palette-hint { display: none; }
 }
 
-.palette-help { width: min(24rem, calc(100vw - 1.5rem)); }
-.palette-help .palette-panel { padding: .9rem 1.1rem; }
-.palette-help-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.palette-help-head h2 { margin: 0; font-size: 1rem; }
-.palette-help-close {
-  border: 0;
-  border-radius: 1rem;
-  background: transparent;
-  padding: .2rem .6rem;
-  color: var(--text);
-  font-size: 1.2rem;
-  cursor: pointer;
-}
-.palette-help-close:hover, .palette-help-close:focus-visible { background: rgb(var(--ink) / 0.082); }
 .palette-help-table {
-  margin-top: .6rem;
   border-collapse: collapse;
   width: 100%;
 }
 .palette-help-table th, .palette-help-table td {
-  padding: .35rem 0;
+  padding: .45rem 0;
   text-align: left;
   vertical-align: middle;
 }
+.palette-help-table tr + tr > * { border-top: 1px solid rgb(var(--ink) / 0.102); }
 .palette-help-table th { font-weight: 400; white-space: nowrap; padding-right: 1rem; }

@@ -69,7 +69,7 @@ export function WidgetFrame({ widget, editing, size, onRemove, moveTargets = [],
           {!collapsed && <div className="widget-header-actions" ref={setHeaderActionsTarget} />}
           {editing && onMove !== undefined && moveTargets.length > 0 && (
             <select
-              className="widget-move"
+              className="pill pill-select widget-move"
               aria-label={`${title} 다른 페이지로 옮기기`}
               title="다른 페이지로 옮기기"
               value=""
@@ -88,7 +88,7 @@ export function WidgetFrame({ widget, editing, size, onRemove, moveTargets = [],
           )}
           <button
             type="button"
-            className="widget-collapse"
+            className="icon-button widget-collapse"
             aria-expanded={!collapsed}
             aria-label={collapsed ? `${title} 펼치기` : `${title} 접기`}
             title={collapsed ? '펼치기' : '접기'}

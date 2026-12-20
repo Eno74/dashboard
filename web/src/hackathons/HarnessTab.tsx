@@ -5,6 +5,7 @@ import { requestRefresh } from '../lib/refresh.ts';
 import { useCached } from '../lib/useCached.ts';
 import { formatTime } from '../widgets/CacheStatus.tsx';
 import { Card, CardState } from '../widgets/Card.tsx';
+import { useConfirm } from '../widgets/Popup.tsx';
 import { errorMessage } from '../widgets/SaveStatus.tsx';
 import { finalFileUrl, putAutoStart, putContestApproval, sendContestCommand } from './api.ts';
 import { webUrl } from './briefText.ts';
@@ -107,6 +108,7 @@ function useContestCommand() {
 function CommandButtons({ id, controls }: { id: string; controls: ContestControl[] }) {
   const [selected, setSelected] = useState<ContestControl | null>(null);
   const [text, setText] = useState('');
+  const [confirm, confirmDialog] = useConfirm();
   const { busy, result, run } = useContestCommand();
   async function send(control: ContestControl, note: string) {
     if (await run(id, control, note)) {
@@ -119,7 +121,12 @@ function CommandButtons({ id, controls }: { id: string; controls: ContestControl
       key={control.action + (control.concept ?? '')} onClick={() => {
         if (['answer', 'approve_plan', 'approve_submit', 'skip'].includes(control.action)) {
           setSelected(control); setText('');
-        } else if (control.action !== 'resume_all' || window.confirm('새 작업 동결을 해제할까요?')) void send(control, '');
+        } else if (control.action !== 'resume_all') {
+          void send(control, '');
+        } else {
+          void confirm({ title: control.label, message: '새 작업 동결을 해제할까요?', confirmLabel: '해제' })
+            .then((confirmed) => { if (confirmed) void send(control, ''); });
+        }
       }}>{control.label}</button>)}
     {selected && <form onSubmit={(e) => { e.preventDefault(); void send(selected, text); }}>
       <label>{selected.label} 메시지<textarea required maxLength={4000} value={text}
@@ -128,6 +135,7 @@ function CommandButtons({ id, controls }: { id: string; controls: ContestControl
       <button type="button" className="pill" disabled={busy} onClick={() => setSelected(null)}>취소</button>
     </form>}
     <p role="status">{busy ? '처리 중…' : result}</p>
+    {confirmDialog}
   </div>;
 }
 
@@ -184,6 +192,7 @@ function GatePassRow({ entry, now, autoStart, reload }: {
   const [saving, setSaving] = useState(false);
   const [skipped, setSkipped] = useState(false);
   const [error, setError] = useState('');
+  const [confirm, confirmDialog] = useConfirm();
   const command = useContestCommand();
   const title = entry.title || entry.id;
   const href = webUrl(entry.url);
@@ -195,7 +204,8 @@ function GatePassRow({ entry, now, autoStart, reload }: {
     if (next === choice) return;
     setError('');
     if (next === 'skip') {
-      if (!window.confirm(`'${title}'을(를) 건너뛸까요? 하네스에 건너뛰기를 보내며 되돌릴 수 없습니다.`)) return;
+      const message = `'${title}'을(를) 건너뛸까요? 하네스에 건너뛰기를 보내며 되돌릴 수 없습니다.`;
+      if (!(await confirm({ title: '건너뛰기', message, confirmLabel: '건너뛰기', danger: true }))) return;
       if (await command.run(entry.id, { action: 'skip', label: '건너뛰기' }, SKIP_NOTE)) setSkipped(true);
       return;
     }
@@ -210,8 +220,9 @@ function GatePassRow({ entry, now, autoStart, reload }: {
     }
   }
 
-  function launch() {
-    if (entry.tight && !window.confirm(`마감이 빠듯합니다 (${dday}, L${entry.level ?? '-'}). 그래도 시작할까요?`)) return;
+  async function launch() {
+    const message = `마감이 빠듯합니다 (${dday}, L${entry.level ?? '-'}). 그래도 시작할까요?`;
+    if (entry.tight && !(await confirm({ title: '시작', message, confirmLabel: '시작' }))) return;
     void command.run(entry.id, { action: 'launch', label: '시작' }, '');
   }
 
@@ -253,12 +264,13 @@ function GatePassRow({ entry, now, autoStart, reload }: {
                 ? `자동 시작 보냄 · ${formatTime(autoStart.launchedAt)}`
                 : entry.tight ? '마감 빠듯이라 자동 시작에서 뺍니다' : '자동 시작 대기'}
             </span>
-            : <button type="button" className="pill pill-primary" disabled={busy} onClick={launch}>시작</button>)}
+            : <button type="button" className="pill pill-primary" disabled={busy} onClick={() => void launch()}>시작</button>)}
         </div>
       )}
       {(command.busy || command.result || error) && (
         <p role="status" className={error ? 'cache-error' : 'hackathons-sub'}>{command.busy ? '처리 중…' : error || command.result}</p>
       )}
+      {confirmDialog}
     </li>
   );
 }
