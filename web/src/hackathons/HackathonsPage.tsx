@@ -320,7 +320,7 @@ function HackathonsBoard() {
                 ))}
               </fieldset>
               <label className="hackathons-sort">정렬
-                <select value={sort} onChange={(event) => {
+                <select className="pill pill-select" value={sort} onChange={(event) => {
                   const picked = SORT_NAMES.find(([key]) => key === event.target.value);
                   if (picked) setSort(picked[0]);
                 }}>

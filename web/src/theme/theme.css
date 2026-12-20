@@ -13,7 +13,7 @@
   justify-items: start;
   padding: var(--space-2);
   border: 1px solid rgb(var(--ink) / 0.149);
-  border-radius: 1rem;
+  border-radius: 20px;
   background: rgb(var(--ink) / 0.031);
   color: var(--text);
   text-align: start;
@@ -28,7 +28,7 @@
   width: 100%;
   height: 3rem;
   padding: var(--space-1) var(--space-2);
-  border-radius: .7rem;
+  border-radius: 14px;
   border: 1px solid rgb(var(--ink) / 0.149);
   background: var(--preset-bg);
   color: var(--preset-text);

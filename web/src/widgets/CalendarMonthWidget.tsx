@@ -34,6 +34,7 @@ import {
   weekStart,
 } from './calendarMonth.ts';
 import { CardState } from './Card.tsx';
+import { PopupHead } from './Popup.tsx';
 import { errorMessage, SaveMessage, type SaveState, Toast } from './SaveStatus.tsx';
 import type { WidgetProps } from './types.ts';
 
@@ -447,7 +448,7 @@ export function CalendarMonthWidget({ instance, onConfigChange, headerActionsTar
         {weeks.map((first, index) => renderWeek(first, layouts[index] ?? { bars: [], hidden: [] }))}
         {zoom !== null && (
           <div
-            className={`calendar-month-zoom${zoom.closing ? ' is-closing' : ''}`}
+            className={`popup popup-compact calendar-month-zoom${zoom.closing ? ' is-closing' : ''}`}
             role="dialog"
             aria-label={dayHeading(zoom.key)}
             onAnimationEnd={(event) => {
@@ -461,12 +462,7 @@ export function CalendarMonthWidget({ instance, onConfigChange, headerActionsTar
               transformOrigin: `${zoom.originX}px ${zoom.originY}px`,
             }}
           >
-            <div className="calendar-month-zoom-head">
-              <h3>{dayHeading(zoom.key)}</h3>
-              <button type="button" aria-label="닫기" onClick={closeZoom}>
-                ×
-              </button>
-            </div>
+            <PopupHead title={dayHeading(zoom.key)} level="h3" onClose={closeZoom} />
             <CalendarDayEvents
               key={zoom.key}
               dayKey={zoom.key}

@@ -1,4 +1,5 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Modal, PopupHead } from '../widgets/Popup.tsx';
 import { caches, getTimetableCache } from '../lib/cache.ts';
 import { requestJump } from '../lib/jump.ts';
 import { requestRefresh } from '../lib/refresh.ts';
@@ -65,39 +66,6 @@ export function CommandPalette() {
   return null;
 }
 
-/**
- * A modal <dialog> shown while mounted: the browser keeps focus inside it, closes it on Escape
- * and, closed before it leaves the page, returns focus to where it was.
- */
-function Modal({ className, label, onClose, children }: {
-  className: string;
-  label: string;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
-  return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: the backdrop press mirrors Escape, which the dialog handles itself
-    <dialog
-      ref={ref}
-      className={`palette-modal ${className}`}
-      aria-label={label}
-      // The close event is queued: one from a close() the cleanup made before showing it again
-      // (StrictMode's second mount) arrives while the dialog is open again.
-      onClose={(event) => { if (!event.currentTarget.open) onClose(); }}
-      // The dialog has no padding: a press on itself is a press on the backdrop around the panel.
-      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
-    >
-      {children}
-    </dialog>
-  );
-}
-
 function PaletteDialog({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -153,7 +121,7 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal className="palette" label="빠른 검색" onClose={onClose}>
-      <div className="palette-panel">
+      <div className="popup">
         <input
           className="palette-input"
           type="text"
@@ -212,12 +180,9 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
   const titleId = useId();
   return (
     <Modal className="palette-help" label="단축키" onClose={onClose}>
-      <div className="palette-panel">
-        <div className="palette-help-head">
-          <h2 id={titleId}>단축키</h2>
-          {/* biome-ignore lint/a11y/noAutofocus: the dialog's only control; Enter or Esc closes it */}
-          <button type="button" className="palette-help-close" aria-label="닫기" autoFocus onClick={onClose}>×</button>
-        </div>
+      <div className="popup">
+        {/* The close button is the dialog's only control and takes the focus; Enter or Esc closes it. */}
+        <PopupHead title="단축키" titleId={titleId} onClose={onClose} autoFocusClose />
         <table className="palette-help-table" aria-labelledby={titleId}>
           <tbody>
             {SHORTCUTS.map((shortcut) => (
@@ -230,7 +195,7 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
             ))}
           </tbody>
         </table>
-        <p className="palette-hint">입력 칸에 글을 쓰는 중에는 단축키가 동작하지 않습니다.</p>
+        <p className="popup-note">입력 칸에 글을 쓰는 중에는 단축키가 동작하지 않습니다.</p>
       </div>
     </Modal>
   );

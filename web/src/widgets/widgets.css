@@ -1223,15 +1223,8 @@ a.github-widget-message:hover { text-decoration: underline; }
 .calendar-month-zoom {
   position: absolute;
   z-index: 5;
-  box-sizing: border-box;
-  padding: 0.55rem 0.7rem 0.65rem;
+  /* The surface is the shared .popup .popup-compact (styles/layout.css); this file loads after it. */
   overflow-y: auto;
-  border: 1px solid rgb(var(--ink) / 0.251);
-  border-radius: 1rem;
-  background: rgb(var(--shade) / 0.8);
-  /* One small card, so the blur costs little; the widget frames themselves stay unblurred. */
-  backdrop-filter: blur(14px) saturate(1.2);
-  box-shadow: 0 10px 30px #00000066;
   animation: calendar-month-zoom-in 220ms cubic-bezier(.16, 1, .3, 1) both;
   /* Moving to another day slides and resizes the same card. */
   transition:
@@ -1249,26 +1242,6 @@ a.github-widget-message:hover { text-decoration: underline; }
 }
 @keyframes calendar-month-zoom-out {
   to { transform: scale(.35); opacity: 0; }
-}
-.calendar-month-zoom-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.3rem;
-}
-.calendar-month-zoom-head h3 {
-  margin: 0;
-  font-size: 0.9rem;
-}
-.calendar-month-zoom-head button {
-  padding: 0 0.4rem;
-  border: 0;
-  background: transparent;
-  color: var(--text-soft);
-  font-size: 1.1rem;
-  line-height: 1.4;
-  cursor: pointer;
 }
 .calendar-month-zoom p {
   margin: 0;

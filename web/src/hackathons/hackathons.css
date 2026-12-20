@@ -72,7 +72,6 @@
 .hackathons-card-actions .pill { margin-inline-start: auto; }
 .hackathons-view { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; }
 .hackathons-sort { display: flex; align-items: center; gap: .4rem; color: var(--text-muted); font-size: .8rem; }
-.hackathons-sort select { padding: 4px 8px; border: 1px solid rgb(var(--ink) / 0.149); border-radius: 8px; background: rgb(var(--shade) / 0.502); color: var(--text); font: inherit; }
 .hackathons-brief-facts { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: 0; }
 .hackathons-brief-facts dt { color: var(--text-muted); font-size: .8rem; }
 .hackathons-brief-facts dd { margin: 0; white-space: pre-line; }
