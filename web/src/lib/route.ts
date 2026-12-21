@@ -95,6 +95,14 @@ export function useShownHash(): string {
   return useSyncExternalStore(subscribe, () => shown ?? location.hash);
 }
 
+/**
+ * Puts a sub-page in the address without a history entry, so back still leaves the view.
+ * The shown hash keeps the address the view was opened with: the view already shows the new sub-page.
+ */
+export function replaceHash(hash: string): void {
+  if (location.hash !== hash) history.replaceState(history.state, '', hash);
+}
+
 /** Pushes a history entry for a sub-page, except for the page already shown (no duplicate back step). */
 export function pushHash(hash: string): void {
   if (location.hash !== hash) location.hash = hash;
@@ -135,6 +143,29 @@ export function hackathonsTabOf(hash: string): HackathonsTab {
 
 export function hackathonsHash(tab: HackathonsTab): string {
   return tab === 'apply' ? HACKATHONS_HASH : `${HACKATHONS_HASH}/${tab}`;
+}
+
+/** One message on the mail page: its mailbox (`MailAccount.id`) and its provider message id. */
+export interface MailLink {
+  accountId: string;
+  messageId: string;
+}
+
+/** '#/mail/<accountId>/<messageId>' opens that message on the mail page; null is the page's default. */
+export function mailHash(link: MailLink | null): string {
+  return link === null ? MAIL_HASH : `${MAIL_HASH}/${encodeURIComponent(link.accountId)}/${encodeURIComponent(link.messageId)}`;
+}
+
+/** The message a mail page hash names; null for '#/mail' and malformed addresses. */
+export function mailLinkOf(hash: string): MailLink | null {
+  if (pageHash(hash) !== MAIL_HASH) return null;
+  const parts = hash.slice(MAIL_HASH.length + 1).split('/');
+  if (parts.length !== 2 || parts[0] === '' || parts[1] === '') return null;
+  try {
+    return { accountId: decodeURIComponent(parts[0] as string), messageId: decodeURIComponent(parts[1] as string) };
+  } catch {
+    return null;
+  }
 }
 
 export type ServerTab = 'ser8' | 'oracle';
