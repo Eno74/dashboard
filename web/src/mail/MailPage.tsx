@@ -24,6 +24,7 @@ import { fillMailFrame, mailFrameShell } from './mailHtml.ts';
 import type { MailAccount, MailBody, MailBox, MailMessage, MailProvider } from './model.ts';
 import { BREAKPOINTS } from '../lib/layout.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
+import { type MailLink, mailHash, mailLinkOf, replaceHash, useShownHash } from '../lib/route.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useStore } from '../lib/useCached.ts';
 import { CacheStatus, formatTime, RefreshButton } from '../widgets/CacheStatus.tsx';
@@ -56,8 +57,19 @@ const CONNECT_MESSAGES = {
 type MailEntry = { account: MailAccount; message: MailMessage };
 
 function entryKey({ account, message }: MailEntry): string {
-  return `${account.id}:${message.id}`;
+  return linkKey({ accountId: account.id, messageId: message.id });
 }
+
+function linkKey({ accountId, messageId }: MailLink): string {
+  return `${accountId}:${messageId}`;
+}
+
+/** Stands in for a linked message the inbox list no longer holds; only its body can be fetched. */
+function unlistedMessage(id: string): MailMessage {
+  return { id, from: '', fromAddress: '', subject: '', preview: '', date: null, unread: false, url: '' };
+}
+
+const LINK_MISSING = '링크한 메일을 찾지 못해 받은편지함을 보여 줍니다.';
 
 export function MailPage() {
   const { session, account } = useActiveAccount();
@@ -82,15 +94,37 @@ function MailAccounts({ accountId }: { accountId: number }) {
   const readerBack = useRef<HTMLButtonElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const [bodies] = useState(() => new Map<string, MailBody>());
+  // '#/mail/<account>/<message>' (the mail widget's rows) opens that message; read again whenever the shown hash changes.
+  const shownHash = useShownHash();
+  const [readHash, setReadHash] = useState<string | null>(null);
+  const [linked, setLinked] = useState<MailLink | null>(null);
+  const hashChanged = shownHash !== readHash;
+  if (hashChanged) {
+    setReadHash(shownHash);
+    const link = mailLinkOf(shownHash);
+    if (link !== null) {
+      setLinked(link);
+      setMessageKey(linkKey(link));
+      setFolder((current) => (current === link.accountId ? current : 'all'));
+      setReading(true);
+      setAdding(false);
+    }
+  }
+  const linkedAccount = linked === null ? undefined : accounts.find((mail) => mail.id === linked.accountId);
   const selectedAccount = accounts.find((mail) => mail.id === folder);
   const selectedCache = selectedAccount && caches.get(selectedAccount.id);
   const boxes = useMemo(() => new Map(accounts.map((mail) => [mail.id, caches.get(mail.id)?.data ?? null])), [accounts, caches]);
   const entries = useMemo(() => sortedRecentMail(selectedAccount ? [selectedAccount] : accounts, boxes, Infinity),
     [accounts, boxes, selectedAccount]);
-  const selected = entries.find((entry) => entryKey(entry) === messageKey) ?? entries[0];
+  const listed = entries.find((entry) => entryKey(entry) === messageKey);
+  // An older linked message is no longer in the list: open it by its body alone.
+  const unlisted = !listed && linked !== null && linkedAccount !== undefined && messageKey === linkKey(linked)
+    ? { account: linkedAccount, message: unlistedMessage(linked.messageId) } : undefined;
+  const selected = listed ?? unlisted ?? entries[0];
   const selectedId = selected && entryKey(selected);
-  // Keep the first automatic selection stable when a newer message arrives.
-  if ((selectedId ?? null) !== messageKey) setMessageKey(selectedId ?? null);
+  // Keep the first automatic selection stable when a newer message arrives. Not while a new link is applied:
+  // this render still has the old selection and would overwrite the linked one.
+  if (!hashChanged && (selectedId ?? null) !== messageKey) setMessageKey(selectedId ?? null);
   const failed = accounts.filter((mail) => caches.get(mail.id)?.error != null);
   const counts = accounts.flatMap((mail) => boxes.get(mail.id)?.unread ?? []);
   const total = counts.length > 0 ? counts.reduce((sum, count) => sum + count, 0) : null;
@@ -101,7 +135,39 @@ function MailAccounts({ accountId }: { accountId: number }) {
     setMessageKey(null);
     setReading(false);
     setAdding(false);
+    replaceHash(mailHash(null));
   }
+
+  /** Selects a message and keeps the address on it, without a history entry, so back still leaves the page. */
+  function pick(entry: MailEntry) {
+    setMessageKey(entryKey(entry));
+    setAdding(false);
+    replaceHash(mailHash({ accountId: entry.account.id, messageId: entry.message.id }));
+  }
+
+  /** The linked message cannot be opened: the page's default state with a short notice. */
+  function dropLink(reason: string) {
+    setLinked(null);
+    setMessageKey(null);
+    setReading(false);
+    setNotice(reason);
+    replaceHash(mailHash(null));
+  }
+
+  // A link to a mailbox this browser does not list (removed, or another device's) opens the default state.
+  useEffect(() => {
+    if (linked !== null && !accounts.some((mail) => mail.id === linked.accountId)) dropLink(LINK_MISSING);
+  });
+
+  // Bring a linked message in the list into view; the list card is its own scroll container.
+  useEffect(() => {
+    if (linked === null) return;
+    const item = list.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(linkKey(linked))}"]`);
+    const box = item?.closest<HTMLElement>('.mail-page-messages');
+    if (!item || !box || box.clientHeight === 0) return;
+    const at = item.getBoundingClientRect();
+    box.scrollTop += at.top - box.getBoundingClientRect().top - (box.clientHeight - at.height) / 2;
+  }, [linked]);
 
   function showReader() {
     setReading(true);
@@ -125,10 +191,8 @@ function MailAccounts({ accountId }: { accountId: number }) {
     event.preventDefault();
     const next = entries[entries.findIndex((entry) => entryKey(entry) === key) + step];
     if (!next) return;
-    const id = entryKey(next);
-    setMessageKey(id);
-    setAdding(false);
-    list.current?.querySelector<HTMLButtonElement>(`[data-key="${CSS.escape(id)}"]`)?.focus();
+    pick(next);
+    list.current?.querySelector<HTMLButtonElement>(`[data-key="${CSS.escape(entryKey(next))}"]`)?.focus();
   }
 
   useEffect(() => {
@@ -244,7 +308,7 @@ function MailAccounts({ accountId }: { accountId: number }) {
                         return (
                           <button key={key} type="button" className="mail-page-item" role="tab" data-key={key} data-unread={message.unread}
                             aria-selected={selectedId === key} aria-controls="mail-page-content" tabIndex={selectedId === key ? 0 : -1}
-                            onClick={() => { setMessageKey(key); setAdding(false); showReader(); }} onKeyDown={(event) => move(event, key)}>
+                            onClick={() => { pick(entry); showReader(); }} onKeyDown={(event) => move(event, key)}>
                             <span className="mail-page-item-head">
                               <span className="mail-page-from mail-page-ellipsis">{message.from}</span>
                               {!selectedAccount && <small className="mail-page-origin mail-page-ellipsis">{account.label}</small>}
@@ -267,7 +331,8 @@ function MailAccounts({ accountId }: { accountId: number }) {
             <section className="card mail-page-reader" role="tabpanel" id="mail-page-content" aria-label="메일 내용">
               <button ref={readerBack} type="button" className="pill pill-quiet mail-page-reader-back" onClick={closeReader}>← 목록</button>
               {adding ? <><h2>계정 추가</h2><MailAddForm accountId={accountId} accounts={accounts} onClose={closeReader} /></>
-                : selected ? <MailReader key={selectedId} entry={selected} bodies={bodies} />
+                : selected ? <MailReader key={selectedId} entry={selected} bodies={bodies}
+                  onMissing={selected === unlisted ? () => dropLink(LINK_MISSING) : undefined} />
                   : <p className="mail-page-sub">메일을 선택하세요.</p>}
             </section>
           ),
@@ -277,7 +342,14 @@ function MailAccounts({ accountId }: { accountId: number }) {
   );
 }
 
-function MailReader({ entry, bodies }: { entry: MailEntry; bodies: Map<string, MailBody> }) {
+interface MailReaderProps {
+  entry: MailEntry;
+  bodies: Map<string, MailBody>;
+  /** Set for a linked message outside the list: called instead of showing the error when its body cannot be fetched. */
+  onMissing?: (() => void) | undefined;
+}
+
+function MailReader({ entry, bodies, onMissing }: MailReaderProps) {
   const { account, message } = entry;
   const [attempt, setAttempt] = useState(0);
   const article = useRef<HTMLElement>(null);
@@ -289,9 +361,11 @@ function MailReader({ entry, bodies }: { entry: MailEntry; bodies: Map<string, M
   }, []);
   return (
     <article ref={article} className="mail-page-reader-body">
-      <h2>{message.subject || '(제목 없음)'}</h2>
-      <p><strong>{message.from}</strong> {message.fromAddress && message.fromAddress !== message.from &&
-        <span className="mail-page-sub">&lt;{message.fromAddress}&gt;</span>}</p>
+      {onMissing ? <h2>목록에 없는 이전 메일</h2> : <>
+        <h2>{message.subject || '(제목 없음)'}</h2>
+        <p><strong>{message.from}</strong> {message.fromAddress && message.fromAddress !== message.from &&
+          <span className="mail-page-sub">&lt;{message.fromAddress}&gt;</span>}</p>
+      </>}
       <p className="mail-page-reader-meta">
         <span>{account.label}</span>
         {at && !Number.isNaN(at.getTime()) && <time dateTime={message.date ?? undefined}>
@@ -299,9 +373,9 @@ function MailReader({ entry, bodies }: { entry: MailEntry; bodies: Map<string, M
         </time>}
       </p>
       {url && <a className="pill pill-primary" href={url} target="_blank" rel="noopener noreferrer">
-        {message.url ? '웹메일에서 열기' : '웹메일 열기'}
+        {MAIL_PROVIDER_NAMES[account.provider]}{message.url ? '에서 열기' : ' 열기'}
       </a>}
-      <MailBodyView key={attempt} entry={entry} bodies={bodies} onRetry={() => setAttempt((n) => n + 1)} />
+      <MailBodyView key={attempt} entry={entry} bodies={bodies} onRetry={() => setAttempt((n) => n + 1)} onMissing={onMissing} />
     </article>
   );
 }
@@ -309,7 +383,9 @@ function MailReader({ entry, bodies }: { entry: MailEntry; bodies: Map<string, M
 type BodyState = { body: MailBody } | { error: string } | null;
 
 /** Fetches the opened message's body once it stays selected; the preview stands in until it arrives. */
-function MailBodyView({ entry, bodies, onRetry }: { entry: MailEntry; bodies: Map<string, MailBody>; onRetry: () => void }) {
+function MailBodyView({ entry, bodies, onRetry, onMissing }: {
+  entry: MailEntry; bodies: Map<string, MailBody>; onRetry: () => void; onMissing: MailReaderProps['onMissing'];
+}) {
   const { account, message } = entry;
   const key = entryKey(entry);
   const [state, setState] = useState<BodyState>(() => {
@@ -317,6 +393,11 @@ function MailBodyView({ entry, bodies, onRetry }: { entry: MailEntry; bodies: Ma
     return body ? { body } : null;
   });
   const loaded = state !== null && 'body' in state;
+  const failure = state !== null && 'error' in state ? state.error : null;
+
+  useEffect(() => {
+    if (failure !== null) onMissing?.();
+  }, [failure, onMissing]);
 
   useEffect(() => {
     if (loaded) return;

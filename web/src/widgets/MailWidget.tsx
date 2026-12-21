@@ -5,7 +5,7 @@ import { mailAccountsStoreFor, MAIL_PROVIDER_NAMES, sortedRecentMail } from '../
 import type { MailAccount, MailBox } from '../mail/model.ts';
 import { diveIntoWidget } from '../space/portalTransition.ts';
 import { requestRefresh, trackRefreshTarget } from '../lib/refresh.ts';
-import { MAIL_HASH } from '../lib/route.ts';
+import { MAIL_HASH, mailHash } from '../lib/route.ts';
 import { useActiveAccount } from '../lib/session.ts';
 import { useStore } from '../lib/useCached.ts';
 import { coveredByOutage, useServerReach } from '../lib/serverReach.ts';
@@ -63,13 +63,14 @@ export function MailWidget({ instance, onConfigChange, headerActionsTarget }: Wi
   const diving = useRef<AbortController | null>(null);
   useEffect(() => () => diving.current?.abort(), []);
 
-  function open(event: MouseEvent<HTMLElement>, fromButton = false) {
+  /** Dives into the mail page; `hash` names one message to open there ('#/mail/<account>/<message>'). */
+  function open(event: MouseEvent<HTMLElement>, fromButton = false, hash = MAIL_HASH) {
     if (!fromButton && event.target instanceof Element && event.target.closest(INTERACTIVE)) return;
     const frame = event.currentTarget.closest<HTMLElement>('.widget-frame');
     if (!frame || diving.current) return;
     const controller = new AbortController();
     diving.current = controller;
-    void diveIntoWidget(frame, MAIL_HASH, controller.signal).finally(() => {
+    void diveIntoWidget(frame, hash, controller.signal).finally(() => {
       if (diving.current === controller) diving.current = null;
     });
   }
@@ -90,7 +91,7 @@ export function MailWidget({ instance, onConfigChange, headerActionsTarget }: Wi
       {account === null
         ? <CardState kind="empty">로그인하면 이 브라우저에 추가한 메일 계정을 볼 수 있습니다.</CardState>
         : <MailSummary accountId={account.id} folder={typeof instance.config.folder === 'string' ? instance.config.folder : 'all'}
-          onFolder={(folder) => onConfigChange({ ...instance.config, folder })} onOpen={(event) => open(event, true)}
+          onFolder={(folder) => onConfigChange({ ...instance.config, folder })} onOpen={(event, hash) => open(event, true, hash)}
           expanded={showsAll(instance.config, 'mail')}
           onExpanded={(all) => onConfigChange(setShowsAll(instance.config, 'mail', all))} />}
     </div>
@@ -102,7 +103,8 @@ interface MailSummaryProps {
   /** 'all' or a mail account id (`instance.config.folder`, kept per widget on this device). */
   folder: string;
   onFolder: (folder: string) => void;
-  onOpen: (event: MouseEvent<HTMLElement>) => void;
+  /** Opens the mail page, on one message when `hash` names it. */
+  onOpen: (event: MouseEvent<HTMLElement>, hash?: string) => void;
   /** Lists every merged message (scrolling) instead of the rows that fit. */
   expanded: boolean;
   onExpanded: (all: boolean) => void;
@@ -222,11 +224,15 @@ function MailSummary({ accountId, folder, onFolder, onOpen, expanded, onExpanded
             </>
           );
           const className = `mail-widget-row${message.unread ? ' mail-widget-row-unread' : ''}`;
+          const hash = mailHash({ accountId: mail.id, messageId: message.id });
           return (
             <li key={`${mail.id}:${message.id}`}>
-              {message.url !== ''
-                ? <a className={className} href={message.url} target="_blank" rel="noopener noreferrer" title={subject}>{content}</a>
-                : <div className={className} title={subject}>{content}</div>}
+              <a className={className} href={hash} title={subject} onClick={(event) => {
+                // A modified click keeps the browser's own handling (a new tab on the same message).
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                onOpen(event, hash);
+              }}>{content}</a>
             </li>
           );
         })}

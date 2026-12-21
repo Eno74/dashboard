@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { hackathonsHash, hackathonsTabOf, routeOf, serverHash, serverTabOf, stocksServiceHref, stocksServicePage } from './route.ts';
+import {
+  hackathonsHash, hackathonsTabOf, mailHash, mailLinkOf, routeOf, serverHash, serverTabOf, stocksServiceHref, stocksServicePage,
+} from './route.ts';
 
 type Store = { subscribe: (listener: () => void) => () => void; snapshot: () => string };
 let store: Store | null = null;
@@ -95,6 +97,17 @@ it('keeps the contest tabs on the contests view and reads each one back', () => 
   expect(hackathonsHash('apply')).toBe('#/hackathons');
   expect(hackathonsTabOf('#/hackathons/unknown')).toBe('apply');
   expect(hackathonsTabOf('#/stocks/runner')).toBe('apply');
+});
+
+it('keeps a linked message on the mail view and reads it back, ids with slashes included', () => {
+  const link = { accountId: 'b1e2c3d4-0000-4000-8000-000000000000', messageId: 'AAMk/a+b=' };
+  const hash = mailHash(link);
+  expect(routeOf(hash)).toBe('mail');
+  expect(mailLinkOf(hash)).toEqual(link);
+  expect(mailHash(null)).toBe('#/mail');
+  for (const bad of ['#/mail', '#/mail/acct', '#/mail/acct/', '#/mail//1', '#/mail/a/1/x', '#/mail/a/%E0%A4%A', '#/server/a/1']) {
+    expect(mailLinkOf(bad)).toBeNull();
+  }
 });
 
 it('keeps the server tabs on the server view, ser8 by default', () => {
