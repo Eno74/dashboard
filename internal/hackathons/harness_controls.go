@@ -92,8 +92,9 @@ type pendingThread struct {
 
 // threadEvents sends each contest's thread its changes. finalsShown reports whether an entry's
 // final files all went to the owner (nil: none did), which gates its approval button. While new
-// work is frozen a contest that passed the gate gets no thread of its own: nothing can be started
-// there, and the weekly message names it.
+// work is frozen a contest that was only judged (passed, or on hold with questions) gets no thread
+// of its own: nothing can be started there, and the owner wants the weekly message alone. Its
+// thread is not made up for when the freeze ends; only a later change of the contest opens one.
 func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSnapshot, finalsShown func(HarnessEntry) bool) {
 	baseline := prev == nil
 	if baseline {
@@ -131,7 +132,8 @@ func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSna
 			h.pendingThreads[e.ID] = pendingThread{text: closeThreadText(e.State), closing: e.State}
 			continue
 		}
-		create := e.State == "running" || len(after[e.ID]) > 0 || (e.State == "gate_pass" && !frozen) || e.State == "plan_review" || e.State == "awaiting_approval" || (e.State == "hold" && len(e.Questions) > 0)
+		create := e.State == "running" || len(after[e.ID]) > 0 || e.State == "plan_review" || e.State == "awaiting_approval" ||
+			(!frozen && (e.State == "gate_pass" || (e.State == "hold" && len(e.Questions) > 0)))
 		shown := finalsShown != nil && finalsShown(e)
 		h.pendingThreads[e.ID] = pendingThread{threadLine(e, after[e.ID]), controls(e, after[e.ID], shown), create || h.pendingThreads[e.ID].create, ""}
 	}
