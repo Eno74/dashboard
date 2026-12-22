@@ -132,16 +132,16 @@ function WeatherItem() {
   );
 }
 
-function Metric({ label, value, limit }: { label: string; value: number | null; limit: StatusLimit }) {
+function Metric({ label, value, limit, wideOnly = false }: { label: string; value: number | null; limit?: StatusLimit; wideOnly?: boolean }) {
   return (
-    <span className="status-bar-metric" data-level={value === null ? 'ok' : limitLevel(value, limit)}>
+    <span className="status-bar-metric" data-wide-only={wideOnly || undefined} data-level={value === null || limit === undefined ? 'ok' : limitLevel(value, limit)}>
       <span className="status-bar-label">{label}</span>
       <span>{value === null ? '—' : formatPercent(value)}</span>
     </span>
   );
 }
 
-/** ser8's CPU, memory and fullest disk from the server status cache; nothing for an account that may not see it. */
+/** ser8's CPU, memory, graphics card and fullest disk from the server status cache; nothing for an account that may not see it. */
 function ServerItem() {
   const cached = useCached(caches.serverStatus);
 
@@ -166,6 +166,7 @@ function ServerItem() {
         <span className="status-bar-host">ser8</span>
         <Metric label="CPU" value={data.cpu.percent} limit={data.thresholds.cpu} />
         <Metric label="메모리" value={data.memory?.percent ?? null} limit={data.thresholds.memory} />
+        {data.gpu !== null && data.gpu.percent !== null && <Metric label="그래픽" value={data.gpu.percent} wideOnly />}
         <Metric label="디스크" value={disk?.percent ?? null} limit={data.thresholds.disk} />
       </a>
     </>

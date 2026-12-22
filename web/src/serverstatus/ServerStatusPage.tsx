@@ -13,7 +13,7 @@ import { CacheStatus, ErrorState, formatTime, RefreshButton } from '../widgets/C
 import { Card, CardState } from '../widgets/Card.tsx';
 import { StatusLevelBadge, StatusMeter } from '../widgets/StatusMeter.tsx';
 import { getServerHistory, getServerProcesses, STATUS_NOT_OWNER } from './api.ts';
-import type { ServerProcess, ServerReporter, ServerSample, ServerStatus, ServerUnit, StatusLevel, StatusSection } from './model.ts';
+import type { ServerGpu, ServerProcess, ServerReporter, ServerSample, ServerStatus, ServerUnit, StatusLevel, StatusLimit, StatusSection } from './model.ts';
 import { formatBytes, formatDuration, formatRate, LEVEL_NAMES, limitLevel } from './serverStatus.ts';
 import { HistoryCard, type Polled, Reasons, usePolled } from './StatusParts.tsx';
 import { useVm, VmBoard } from './VmBoard.tsx';
@@ -123,6 +123,7 @@ function ServerStatusBoard() {
             )}
           </Card>
         ),
+        gpu: status.gpu && <Gpu gpu={status.gpu} temperature={thresholds.temperature} />,
         disks: (
           <Card title="디스크">
             {status.disks.length === 0 && <CardState kind="empty">읽은 디스크가 없습니다.</CardState>}
@@ -173,6 +174,27 @@ function ServerStatusBoard() {
         ),
       }}
     />
+  );
+}
+
+/** Only the figures that were read. Use and memory have no limits: a card that works hard or fills its memory is fine. */
+function Gpu({ gpu, temperature }: { gpu: ServerGpu; temperature: StatusLimit }) {
+  const { name, percent, celsius, memory } = gpu;
+  return (
+    <Card title="그래픽카드" meta={name !== '' && <span className="card-note">{name}</span>}>
+      {percent !== null && <StatusMeter label="사용률" value={percent} />}
+      {memory !== null && (
+        <StatusMeter label="메모리" value={memory.percent} detail={`${formatBytes(memory.used)} / ${formatBytes(memory.total)} (전용)`} />
+      )}
+      {celsius !== null && (
+        <ul className="server-status-sensors">
+          <li data-level={limitLevel(celsius, temperature)}><span>온도</span><strong>{celsius.toFixed(1)}℃</strong></li>
+        </ul>
+      )}
+      {memory !== null && memory.borrowed !== null && (
+        <p className="card-note">전용 메모리가 모자라면 시스템 메모리를 빌립니다. 지금 {formatBytes(memory.borrowed)} (메모리 칸에 포함)</p>
+      )}
+    </Card>
   );
 }
 

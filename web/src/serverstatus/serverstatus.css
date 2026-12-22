@@ -26,7 +26,8 @@
 .server-status-core-bar > span { position: absolute; inset: auto 0 0 0; background: var(--widget-accent); }
 .server-status-core-label { color: var(--text-muted); font-size: .65rem; }
 
-.server-status-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-4); }
+/* At most three in a row, so the graphics card's two charts share the second one. */
+.server-status-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(16rem, 30%), 1fr)); gap: var(--space-4); }
 .server-status-chart { margin: 0; min-width: 0; }
 .server-status-chart figcaption { display: flex; justify-content: space-between; margin-bottom: .3rem; color: var(--text-muted); font-size: .85rem; }
 .server-status-chart figcaption strong { color: var(--text); }

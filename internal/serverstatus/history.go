@@ -6,18 +6,20 @@ import (
 	"time"
 )
 
-// Sample is one minute of GET /api/server-status/history: CPU, memory and the fullest disk in
-// percent. A figure that could not be read is null.
+// Sample is one minute of GET /api/server-status/history: CPU, memory, the fullest disk,
+// the graphics card's use and its memory in percent. A figure that could not be read is null.
 type Sample struct {
-	At     int64    `json:"at"`
-	CPU    *float64 `json:"cpu"`
-	Memory *float64 `json:"memory"`
-	Disk   *float64 `json:"disk"`
+	At        int64    `json:"at"`
+	CPU       *float64 `json:"cpu"`
+	Memory    *float64 `json:"memory"`
+	Disk      *float64 `json:"disk"`
+	GPU       *float64 `json:"gpu"`
+	GPUMemory *float64 `json:"gpuMemory"`
 }
 
 // storeSample adds the reading to server_samples and drops the samples older than keepSamples.
 func (s *Server) storeSample(ctx context.Context, st *Status) error {
-	var memory, disk *float64
+	var memory, disk, gpu, gpuMemory *float64
 	if st.Memory != nil {
 		memory = &st.Memory.Percent
 	}
@@ -26,8 +28,14 @@ func (s *Server) storeSample(ctx context.Context, st *Status) error {
 			disk = &st.Disks[i].Percent
 		}
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO server_samples (at, cpu, memory, disk) VALUES (?, ?, ?, ?)`,
-		st.At, st.CPU.Percent, memory, disk); err != nil {
+	if st.GPU != nil {
+		gpu = st.GPU.Percent
+		if st.GPU.Memory != nil {
+			gpuMemory = &st.GPU.Memory.Percent
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO server_samples (at, cpu, memory, disk, gpu, gpu_memory) VALUES (?, ?, ?, ?, ?, ?)`,
+		st.At, st.CPU.Percent, memory, disk, gpu, gpuMemory); err != nil {
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, `DELETE FROM server_samples WHERE at < ?`, st.At-keepSamples.Milliseconds())
@@ -36,7 +44,7 @@ func (s *Server) storeSample(ctx context.Context, st *Status) error {
 
 // history returns the samples since from, oldest first.
 func (s *Server) history(ctx context.Context, from time.Time) ([]Sample, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT at, cpu, memory, disk FROM server_samples WHERE at >= ? ORDER BY at`, from.UnixMilli())
+	rows, err := s.db.QueryContext(ctx, `SELECT at, cpu, memory, disk, gpu, gpu_memory FROM server_samples WHERE at >= ? ORDER BY at`, from.UnixMilli())
 	if err != nil {
 		return nil, err
 	}
@@ -44,11 +52,12 @@ func (s *Server) history(ctx context.Context, from time.Time) ([]Sample, error) 
 	samples := []Sample{}
 	for rows.Next() {
 		var sample Sample
-		var cpu, memory, disk sql.NullFloat64
-		if err := rows.Scan(&sample.At, &cpu, &memory, &disk); err != nil {
+		var cpu, memory, disk, gpu, gpuMemory sql.NullFloat64
+		if err := rows.Scan(&sample.At, &cpu, &memory, &disk, &gpu, &gpuMemory); err != nil {
 			return nil, err
 		}
 		sample.CPU, sample.Memory, sample.Disk = nullable(cpu), nullable(memory), nullable(disk)
+		sample.GPU, sample.GPUMemory = nullable(gpu), nullable(gpuMemory)
 		samples = append(samples, sample)
 	}
 	return samples, rows.Err()

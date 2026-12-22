@@ -31,13 +31,14 @@ describe('server status display', () => {
 
   it('draws a line that breaks at gaps and missing figures', () => {
     const minute = 60_000;
+    const noGpu = { gpu: null, gpuMemory: null };
     const samples: ServerSample[] = [
-      { at: -minute, cpu: 10, memory: null, disk: null }, // before the window
-      { at: 0, cpu: 0, memory: null, disk: null },
-      { at: minute, cpu: 50, memory: null, disk: null },
-      { at: 2 * minute, cpu: null, memory: null, disk: null },
-      { at: 3 * minute, cpu: 100, memory: null, disk: null },
-      { at: 10 * minute, cpu: 150, memory: null, disk: null }, // after a gap; clamped to 100
+      { at: -minute, cpu: 10, memory: null, disk: null, ...noGpu }, // before the window
+      { at: 0, cpu: 0, memory: null, disk: null, ...noGpu },
+      { at: minute, cpu: 50, memory: null, disk: null, ...noGpu },
+      { at: 2 * minute, cpu: null, memory: null, disk: null, ...noGpu },
+      { at: 3 * minute, cpu: 100, memory: null, disk: null, ...noGpu },
+      { at: 10 * minute, cpu: 150, memory: null, disk: null, ...noGpu }, // after a gap; clamped to 100
     ];
     expect(chartPath(samples, 'cpu', 0, 10 * minute, 100, 50)).toBe('M0.0 50.0 L10.0 25.0 M30.0 0.0 M100.0 0.0');
     expect(chartPath(samples, 'memory', 0, 10 * minute, 100, 50)).toBe('');

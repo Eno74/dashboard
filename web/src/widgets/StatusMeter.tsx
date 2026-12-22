@@ -10,7 +10,7 @@ interface MeterProps {
   label: string;
   /** Percent; null shows a dash (not read yet, or unreadable). */
   value: number | null;
-  /** The server's thresholds for this figure; without them the bar keeps the ok colour (swap). */
+  /** The server's thresholds for this figure; without them the bar keeps the ok colour (swap, graphics card). */
   limit?: StatusLimit;
   /** Small text after the figure ('9.5 / 27 GB'). */
   detail?: string;

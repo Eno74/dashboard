@@ -4,7 +4,7 @@ import { PlannedCard } from '../widgets/Card.tsx';
 
 interface Props<P extends GridPageId> {
   page: P;
-  /** Every card the page can place; GRID_PAGES[page] decides which appear and where. */
+  /** Every card the page can place; GRID_PAGES[page] decides which appear and where. A null card leaves no gap. */
   cards: Readonly<Record<CardKey<P>, ReactNode>>;
 }
 
@@ -26,6 +26,7 @@ export function PageLayout<P extends GridPageId>({ page, cards }: Props<P>) {
     const key = slotKey(slot, index);
     if (typeof slot === 'string' || 'card' in slot) {
       const name = typeof slot === 'string' ? slot : slot.card;
+      if (lookup[name] === null) return null;
       return (
         <div key={key} className="layout-slot" data-slot={name} style={orderStyle(typeof slot === 'string' ? undefined : slot.order)}>
           {lookup[name]}

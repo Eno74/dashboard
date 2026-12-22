@@ -1,5 +1,5 @@
 // Package serverstatus watches the machine the dashboard runs on (ser8): CPU, memory, disks,
-// network, temperatures and the services listed in DASHBOARD_STATUS_UNITS. A collector reads
+// the graphics card, network, temperatures and the services listed in DASHBOARD_STATUS_UNITS. A collector reads
 // /proc, /sys, statfs, `systemctl show` and the status reports of other accounts (reports.go)
 // once a minute (no sudo, no ssh), keeps the latest reading in memory, stores a sample a minute
 // for the 24-hour charts (pruned after 7 days) and records every service going up or down. Judge
@@ -25,7 +25,7 @@ const (
 	ownerEnv = "DASHBOARD_STATUS_EMAIL"
 	unitsEnv = "DASHBOARD_STATUS_UNITS"
 
-	// interval is the collection period; each CPU and network figure is the average over it.
+	// interval is the collection period; each CPU, network and graphics card use figure is the average over it.
 	interval = time.Minute
 	// firstDelay is the gap between the start-up baseline and the first reading with CPU use.
 	firstDelay = 10 * time.Second
@@ -60,6 +60,8 @@ type Server struct {
 	prevCPU  []cpuTimes
 	prevNet  map[string]netCounters
 	prevAt   time.Time
+	gpuDir   string // the graphics card's device directory, "" without one; found again at each reading
+	gpuBusy  busySamples
 	unitLast map[string]unitRecord // by unitSpec.key; nil until loaded from the database
 }
 
@@ -67,6 +69,7 @@ type Server struct {
 type source struct {
 	proc      string // normally /proc
 	sys       string // normally /sys
+	gpuIDs    string // libdrm's names of AMD graphics cards
 	statfs    func(path string, st *syscall.Statfs_t) error
 	systemctl func(ctx context.Context, user bool, args []string) ([]byte, error)
 	lookupUID func(uid string) string
@@ -84,6 +87,7 @@ func Load(db *sql.DB) *Server {
 		src: source{
 			proc:      "/proc",
 			sys:       "/sys",
+			gpuIDs:    "/usr/share/libdrm/amdgpu.ids",
 			statfs:    syscall.Statfs,
 			systemctl: runSystemctl,
 			lookupUID: lookupUser,
@@ -107,14 +111,14 @@ func (s *Server) Register(mux *http.ServeMux, authed func(func(http.ResponseWrit
 }
 
 // Run collects a baseline at once, the first full reading firstDelay later, then one every
-// interval. It never returns.
+// interval, sampling the graphics card in between. It never returns.
 func (s *Server) Run() {
 	ctx := context.Background()
 	s.collect(ctx)
-	time.Sleep(firstDelay)
+	s.sampleFor(firstDelay)
 	for {
 		s.collect(ctx)
-		time.Sleep(interval)
+		s.sampleFor(interval)
 	}
 }
 

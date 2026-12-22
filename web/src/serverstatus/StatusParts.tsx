@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Card, CardState } from '../widgets/Card.tsx';
 import { errorMessage } from '../widgets/SaveStatus.tsx';
-import type { ServerSample, StatusLimit, StatusReason, StatusThresholds } from './model.ts';
+import type { SampleMetric, ServerSample, StatusLimit, StatusReason, StatusThresholds } from './model.ts';
 import { chartPath, GAP_MS, reasonText } from './serverStatus.ts';
 
 const REFRESH_MS = 60_000;
@@ -55,8 +55,9 @@ const CHART_H = 120;
 function Chart({ label, samples, metric, limit, from, to, gapMs }: {
   label: string;
   samples: ServerSample[];
-  metric: 'cpu' | 'memory' | 'disk';
-  limit: StatusLimit;
+  metric: SampleMetric;
+  /** Without one (the graphics card is not judged) no limit line is drawn. */
+  limit?: StatusLimit;
   from: number;
   to: number;
   gapMs: number;
@@ -71,7 +72,9 @@ function Chart({ label, samples, metric, limit, from, to, gapMs }: {
       <svg viewBox={`0 0 ${CHART_W} ${CHART_H}`} preserveAspectRatio="none" role="img"
         aria-label={`${label} 지난 24시간, 지금 ${latest === null ? '모름' : `${Math.round(latest)}%`}`}>
         <line className="server-status-chart-grid" x1="0" x2={CHART_W} y1={y(50)} y2={y(50)} />
-        <line className="server-status-chart-limit" x1="0" x2={CHART_W} y1={y(limit.warn)} y2={y(limit.warn)} />
+        {limit !== undefined && (
+          <line className="server-status-chart-limit" x1="0" x2={CHART_W} y1={y(limit.warn)} y2={y(limit.warn)} />
+        )}
         <path className="server-status-chart-line" d={chartPath(samples, metric, from, to, CHART_W, CHART_H, gapMs)} />
       </svg>
       <div className="server-status-chart-axis" aria-hidden="true">
@@ -81,7 +84,7 @@ function Chart({ label, samples, metric, limit, from, to, gapMs }: {
   );
 }
 
-/** CPU, memory and disk over the last 24 hours. note explains the samples; empty is shown before the first. */
+/** CPU, memory, disk and, where a sample has them, the graphics card over the last 24 hours. note explains the samples; empty is shown before the first. */
 export function HistoryCard({ samples, at, error, thresholds, note, empty, gapMs = GAP_MS }: {
   samples: ServerSample[] | null;
   at: number;
@@ -102,6 +105,12 @@ export function HistoryCard({ samples, at, error, thresholds, note, empty, gapMs
           <Chart label="CPU" samples={samples} metric="cpu" limit={thresholds.cpu} from={from} to={at} gapMs={gapMs} />
           <Chart label="메모리" samples={samples} metric="memory" limit={thresholds.memory} from={from} to={at} gapMs={gapMs} />
           <Chart label="디스크" samples={samples} metric="disk" limit={thresholds.disk} from={from} to={at} gapMs={gapMs} />
+          {samples.some((sample) => sample.gpu !== null) && (
+            <Chart label="그래픽카드" samples={samples} metric="gpu" from={from} to={at} gapMs={gapMs} />
+          )}
+          {samples.some((sample) => sample.gpuMemory !== null) && (
+            <Chart label="그래픽 메모리" samples={samples} metric="gpuMemory" from={from} to={at} gapMs={gapMs} />
+          )}
         </div>
       )}
     </Card>

@@ -24,6 +24,7 @@ type Status struct {
 	Uptime       *float64    `json:"uptimeSeconds"`
 	CPU          CPU         `json:"cpu"`
 	Memory       *Memory     `json:"memory"`
+	GPU          *GPU        `json:"gpu"`
 	Disks        []Disk      `json:"disks"`
 	Network      []Interface `json:"network"`
 	Temperatures []Sensor    `json:"temperatures"`
@@ -131,6 +132,9 @@ func (s *Server) readMachine(now time.Time) *Status {
 	} else {
 		missing("memory")
 	}
+
+	// No graphics card is normal, so it is not named in Unavailable.
+	st.GPU = s.readGPU()
 
 	if disks, err := s.readDisks(); err == nil {
 		st.Disks = disks

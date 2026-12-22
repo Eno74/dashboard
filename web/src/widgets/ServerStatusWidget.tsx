@@ -15,8 +15,8 @@ import type { WidgetProps } from './types.ts';
 const INTERACTIVE = 'button, a, input, select, textarea, label';
 
 /**
- * The server's machine at a glance: the verdict and its first reason, CPU, memory and the fullest
- * disk, and the watched services that are down. The header button (or a double-click) opens #/server.
+ * The server's machine at a glance: the verdict and its first reason, CPU, memory, the graphics
+ * card and the fullest disk, and the watched services that are down. The header button (or a double-click) opens #/server.
  */
 export function ServerStatusWidget({ headerActionsTarget }: WidgetProps) {
   const cached = useCached(caches.serverStatus);
@@ -75,6 +75,7 @@ export function ServerStatusWidget({ headerActionsTarget }: WidgetProps) {
           </p>
           <StatusMeter label="CPU" value={data.cpu.percent} limit={data.thresholds.cpu} />
           <StatusMeter label="메모리" value={data.memory?.percent ?? null} limit={data.thresholds.memory} />
+          {data.gpu !== null && data.gpu.percent !== null && <StatusMeter label="그래픽" value={data.gpu.percent} />}
           <StatusMeter label="디스크" value={disk?.percent ?? null} limit={data.thresholds.disk}
             detail={disk === null || disk.mount === '/' ? undefined : disk.mount} />
           {down.length > 0 && (

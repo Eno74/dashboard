@@ -174,6 +174,8 @@
   .status-bar-date, .status-bar-place, .status-bar-host, .status-bar-server > .status-bar-icon { display: none; }
   .status-bar-server { gap: .2rem; }
   .status-bar-metric { gap: .2rem; padding: .3rem .25rem; }
+  /* A fourth figure does not fit; the server status widget has it. */
+  .status-bar-metric[data-wide-only] { display: none; }
   /* The popover spans the bar instead of running off the right edge from the weather item. */
   .status-bar-weather { position: static; }
   .status-bar-popover { left: 0; right: 0; width: auto; }
