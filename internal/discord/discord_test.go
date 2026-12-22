@@ -326,6 +326,13 @@ func TestRESTCalls(t *testing.T) {
 			}
 		}
 
+		// A message that must not appear twice carries its nonce and asks Discord to hold to it.
+		calls = nil
+		if err := b.PostOnce(context.Background(), "20261227-100003", "hi"); err != nil || len(calls) != 1 || calls[0].path != post.path ||
+			!strings.Contains(calls[0].body, `"nonce":"20261227-100003"`) || !strings.Contains(calls[0].body, `"enforce_nonce":true`) {
+			t.Fatalf("%s post once = %+v %v", a.name, calls, err)
+		}
+
 		fail = true
 		err := b.Post(context.Background(), "hi")
 		if err == nil || !strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), v.token) {
