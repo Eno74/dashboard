@@ -212,7 +212,7 @@ func reasonText(r Reason) string {
 	return fmt.Sprintf("%s %.0f%s (기준 %s%s)", label, *r.Value, unit, strconv.FormatFloat(*r.Limit, 'f', -1, 64), unit)
 }
 
-// Summary is the /status answer: the verdict, CPU, memory and disks, the services that are down
+// Summary is the /status answer: the verdict, CPU, memory, graphics card and disks, the services that are down
 // and the other reasons, from the latest reading.
 func (s *Server) Summary() string {
 	s.mu.Lock()
@@ -225,7 +225,7 @@ func (s *Server) Summary() string {
 	fmt.Fprintf(&b, "%s 서버 %s · %s 기준\n", levelIcon[st.Level], levelWord[st.Level],
 		time.UnixMilli(st.At).In(shared.Seoul).Format("15:04"))
 
-	figures := make([]string, 0, 3)
+	figures := make([]string, 0, 4)
 	if st.CPU.Percent != nil {
 		figures = append(figures, fmt.Sprintf("CPU %.0f%%", *st.CPU.Percent))
 	} else {
@@ -233,6 +233,9 @@ func (s *Server) Summary() string {
 	}
 	if st.Memory != nil {
 		figures = append(figures, fmt.Sprintf("메모리 %.0f%%", st.Memory.Percent))
+	}
+	if st.GPU != nil && st.GPU.Percent != nil {
+		figures = append(figures, fmt.Sprintf("그래픽카드 %.0f%%", *st.GPU.Percent))
 	}
 	if len(st.Disks) > 0 {
 		disks := make([]string, len(st.Disks))

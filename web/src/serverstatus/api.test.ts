@@ -15,6 +15,7 @@ const status: ServerStatus = {
   uptimeSeconds: 93784,
   cpu: { percent: 1.5, cores: [0, 3], load: [0.21, 0.18, 0.15] },
   memory: { total: 29158760448, used: 10172796928, percent: 34.9, swapTotal: 8589930496, swapUsed: 2393759744 },
+  gpu: { name: 'AMD Radeon 780M', percent: 12.5, celsius: 41.3, memory: { total: 4294967296, used: 72192000, percent: 1.7, borrowed: 14151680 } },
   disks: [{ mount: '/', total: 105089261568, used: 89455063040, percent: 89.7 }],
   network: [{ name: 'eth0', rxRate: 747, txRate: null, rxTotal: 1, txTotal: 2 }],
   temperatures: [{ name: 'k10temp Tctl', celsius: 30.9 }],
@@ -34,6 +35,15 @@ describe('server status API', () => {
   });
 
   it.each([
+    ['no graphics card', null],
+    ['a card of which only the use was read', { name: '', percent: 3, celsius: null, memory: null }],
+  ])('reads a status with %s', async (_name, gpu) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...status, gpu })));
+    expect((await getServerStatus()).gpu).toEqual(gpu);
+  });
+
+  it.each([
+    ['a graphics card without memory figures', { ...status, gpu: { ...status.gpu, memory: { total: 1 } } }],
     ['an unknown level', { ...status, level: 'fine' }],
     ['a unit without a state', { ...status, units: [{ name: 'web', up: true }] }],
     ['no reporters', { ...status, reporters: undefined }],
@@ -51,9 +61,9 @@ describe('server status API', () => {
 
   it('keeps only the known fields of samples and processes', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => Response.json(String(input).endsWith('/history')
-      ? [{ at: 1, cpu: 2, memory: null, disk: 4, extra: 5 }]
+      ? [{ at: 1, cpu: 2, memory: null, disk: 4, gpu: 6, gpuMemory: null, extra: 5 }]
       : [{ user: 'root', command: 'systemd', memoryBytes: 1024, cmdline: 'never' }])));
-    expect(await getServerHistory()).toEqual([{ at: 1, cpu: 2, memory: null, disk: 4 }]);
+    expect(await getServerHistory()).toEqual([{ at: 1, cpu: 2, memory: null, disk: 4, gpu: 6, gpuMemory: null }]);
     expect(await getServerProcesses()).toEqual([{ user: 'root', command: 'systemd', memoryBytes: 1024 }]);
   });
 });

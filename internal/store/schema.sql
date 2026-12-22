@@ -196,13 +196,16 @@ CREATE TABLE IF NOT EXISTS gmail_tokens (
 ) STRICT;
 
 -- Server status (internal/serverstatus), not account data. One sample a minute of the machine the
--- server runs on: CPU, memory and the fullest disk in percent (NULL when unreadable).
+-- server runs on: CPU, memory, the fullest disk, the graphics card's use and its dedicated memory in
+-- percent (NULL when unreadable or without a card).
 -- Samples older than 7 days are deleted on each insert.
 CREATE TABLE IF NOT EXISTS server_samples (
-  at     INTEGER PRIMARY KEY,
-  cpu    REAL,
-  memory REAL,
-  disk   REAL
+  at         INTEGER PRIMARY KEY,
+  cpu        REAL,
+  memory     REAL,
+  disk       REAL,
+  gpu        REAL,
+  gpu_memory REAL
 ) STRICT;
 
 -- Each watched service's first sighting and every change between up and down.

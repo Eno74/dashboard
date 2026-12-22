@@ -161,7 +161,7 @@ func newFixture(t *testing.T, units string) *fixture {
 	t.Cleanup(func() { _ = db.Close() })
 	f := &fixture{m: newMachine(t), now: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)}
 	f.s = Load(db)
-	f.s.src = source{proc: f.m.proc, sys: f.m.sys, statfs: f.m.statfs, systemctl: f.m.systemctl, report: f.m.report,
+	f.s.src = source{proc: f.m.proc, sys: f.m.sys, gpuIDs: filepath.Join(f.m.sys, "amdgpu.ids"), statfs: f.m.statfs, systemctl: f.m.systemctl, report: f.m.report,
 		lookupUID: func(uid string) string {
 			if name, ok := map[string]string{"0": "root", "1000": "alice"}[uid]; ok {
 				return name

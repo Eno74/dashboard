@@ -3,7 +3,7 @@
 import { BAD_SHAPE, JSON_HEADERS, readJson, request, ServerError } from '../lib/api.ts';
 import { isNum, isNumOrNull, isRecord, isStrOrNull } from '../lib/guards.ts';
 import type {
-  ReasonMetric, ServerDisk, ServerMemory, ServerProcess, ServerSample, ServerStatus, StatusLevel, StatusLimit, StatusReason,
+  ReasonMetric, ServerDisk, ServerGpu, ServerMemory, ServerProcess, ServerSample, ServerStatus, StatusLevel, StatusLimit, StatusReason,
   StatusSection, StatusThresholds, VmStatus,
 } from './model.ts';
 
@@ -35,6 +35,12 @@ function isDisk(v: unknown): v is ServerDisk {
   return hasString(v, 'mount') && isRecord(v) && isNum(v.total) && isNum(v.used) && isNum(v.percent);
 }
 
+function isGpu(v: unknown): v is ServerGpu {
+  if (!isRecord(v) || typeof v.name !== 'string' || !isNumOrNull(v.percent) || !isNumOrNull(v.celsius)) return false;
+  const m = v.memory;
+  return m === null || (isRecord(m) && isNum(m.total) && isNum(m.used) && isNum(m.percent) && isNumOrNull(m.borrowed));
+}
+
 function isLoad(v: unknown): v is [number, number, number] {
   return Array.isArray(v) && v.length === 3 && v.every(isNum);
 }
@@ -43,11 +49,12 @@ function isLoad(v: unknown): v is [number, number, number] {
 export function isServerStatus(v: unknown): v is ServerStatus {
   if (!isRecord(v) || !isNum(v.at) || !LEVELS.includes(v.level as StatusLevel) || !Array.isArray(v.reasons) ||
     !v.reasons.every(isReason) || !isNumOrNull(v.uptimeSeconds)) return false;
-  const { thresholds, cpu, memory } = v;
+  const { thresholds, cpu, memory, gpu } = v;
   if (!isThresholds(thresholds)) return false;
   if (!isRecord(cpu) || !isNumOrNull(cpu.percent) || !Array.isArray(cpu.cores) || !cpu.cores.every(isNum) ||
     !(cpu.load === null || isLoad(cpu.load))) return false;
   if (memory !== null && !isMemory(memory)) return false;
+  if (gpu !== null && !isGpu(gpu)) return false;
   return Array.isArray(v.disks) && v.disks.every(isDisk) &&
     Array.isArray(v.network) && v.network.every((n) => hasString(n, 'name') && isNumOrNull(n.rxRate) && isNumOrNull(n.txRate) &&
       isNum(n.rxTotal) && isNum(n.txTotal)) &&
@@ -73,7 +80,8 @@ function isVmStatus(v: unknown): v is VmStatus {
 }
 
 function isSample(v: unknown): v is ServerSample {
-  return isRecord(v) && isNum(v.at) && isNumOrNull(v.cpu) && isNumOrNull(v.memory) && isNumOrNull(v.disk);
+  return isRecord(v) && isNum(v.at) && isNumOrNull(v.cpu) && isNumOrNull(v.memory) && isNumOrNull(v.disk) &&
+    isNumOrNull(v.gpu) && isNumOrNull(v.gpuMemory);
 }
 
 function isProcess(v: unknown): v is ServerProcess {
@@ -112,7 +120,7 @@ export async function getServerVmHistory(): Promise<ServerSample[]> {
 async function samplesFrom(path: string): Promise<ServerSample[]> {
   const body = await getJson(path);
   if (!Array.isArray(body) || !body.every(isSample)) throw new Error(BAD_SHAPE);
-  return body.map(({ at, cpu, memory, disk }) => ({ at, cpu, memory, disk }));
+  return body.map(({ at, cpu, memory, disk, gpu, gpuMemory }) => ({ at, cpu, memory, disk, gpu, gpuMemory }));
 }
 
 /** The processes with the most memory, largest first. */

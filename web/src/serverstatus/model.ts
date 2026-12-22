@@ -52,6 +52,17 @@ export interface ServerMemory {
   swapUsed: number;
 }
 
+/** The graphics card. A figure that could not be read is null. */
+export interface ServerGpu {
+  /** The model, '' when unknown. */
+  name: string;
+  /** Average use over the last minute; null just after the server started. */
+  percent: number | null;
+  celsius: number | null;
+  /** Dedicated memory. `borrowed` is the system memory used on top, already part of `ServerMemory.used`. */
+  memory: { total: number; used: number; percent: number; borrowed: number | null } | null;
+}
+
 export interface ServerDisk {
   mount: string;
   total: number;
@@ -107,6 +118,8 @@ export interface ServerStatus {
   uptimeSeconds: number | null;
   cpu: ServerCpu;
   memory: ServerMemory | null;
+  /** Null without a graphics card, or when nothing of it could be read. */
+  gpu: ServerGpu | null;
   disks: ServerDisk[];
   network: ServerInterface[];
   temperatures: ServerSensor[];
@@ -121,7 +134,12 @@ export interface ServerSample {
   cpu: number | null;
   memory: number | null;
   disk: number | null;
+  /** The graphics card's use and dedicated memory; always null on a machine without one. */
+  gpu: number | null;
+  gpuMemory: number | null;
 }
+
+export type SampleMetric = Exclude<keyof ServerSample, 'at'>;
 
 /** One of GET /api/server-status/processes: the biggest by resident memory. Never the command line. */
 export interface ServerProcess {

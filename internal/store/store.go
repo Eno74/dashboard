@@ -60,6 +60,9 @@ func applySchema(db *sql.DB, schema string) error {
 	if err = addLinkMonitorColumn(tx); err != nil {
 		return err
 	}
+	if err = addServerSampleGPUColumns(tx); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(schema); err != nil {
 		return err
 	}
@@ -187,6 +190,28 @@ func addLinkMonitorColumn(tx *sql.Tx) error {
 	}
 	_, err := tx.Exec(`ALTER TABLE links ADD COLUMN monitor INTEGER NOT NULL DEFAULT 1 CHECK (monitor IN (0, 1))`)
 	return err
+}
+
+// addServerSampleGPUColumns appends server_samples.gpu and gpu_memory; samples stored before them
+// have no graphics card figures (NULL).
+func addServerSampleGPUColumns(tx *sql.Tx) error {
+	var exists bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'server_samples')`).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	for _, column := range []string{"gpu", "gpu_memory"} {
+		var has bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('server_samples') WHERE name = ?)`, column).Scan(&has); err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		if _, err := tx.Exec("ALTER TABLE server_samples ADD COLUMN " + column + " REAL"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // addContestMarkSnapshotColumns appends contest_marks.title, url and end_at; marks stored

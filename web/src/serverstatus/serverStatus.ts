@@ -1,5 +1,5 @@
 // Display helpers the server status widget and page share.
-import type { ServerDisk, ServerSample, StatusLevel, StatusLimit, StatusReason } from './model.ts';
+import type { SampleMetric, ServerDisk, ServerSample, StatusLevel, StatusLimit, StatusReason } from './model.ts';
 
 export const LEVEL_NAMES: Readonly<Record<StatusLevel, string>> = { ok: '정상', warn: '주의', problem: '문제' };
 
@@ -89,7 +89,7 @@ export const VM_GAP_MS = 12 * 60_000;
  */
 export function chartPath(
   samples: readonly ServerSample[],
-  key: 'cpu' | 'memory' | 'disk',
+  key: SampleMetric,
   from: number,
   to: number,
   width: number,
