@@ -270,6 +270,14 @@ CREATE TABLE IF NOT EXISTS harness_finals (
   PRIMARY KEY (contest_id, sha256)
 ) STRICT;
 
+-- The harness's weekly rounds the dashboard posted to the contest channel
+-- (internal/hackathons/harness_weekly.go). round_id: the export's weekly.id; sent_at: Unix ms. A row
+-- is written only after Discord took the message, so a round without one goes out with the next pull.
+CREATE TABLE IF NOT EXISTS harness_weekly (
+  round_id TEXT    PRIMARY KEY,
+  sent_at  INTEGER NOT NULL
+) STRICT;
+
 -- The contest auto-start switch (internal/hackathons/harness_launch.go); one row, id 1, after the
 -- owner first sets it. stopped_code/stopped_at: the command result that turned it off (NULL when
 -- the owner set it). launched_id/launched_at: its latest accepted launch, which it waits on.

@@ -68,7 +68,7 @@ var harnessReplyStates = map[string]bool{"routed": true, "running": true, "plan_
 
 // HarnessSnapshot is a validated export: when the harness wrote it, how many contests each state
 // holds, the contests it lists and what needs the owner. host is the export's unchecked host value
-// (parseHarnessHost); it is not stored with the snapshot.
+// (parseHarnessHost); it and weekly are not stored with the snapshot.
 type HarnessSnapshot struct {
 	NewWorkFrozen *bool              `json:"newWorkFrozen,omitempty"`
 	GeneratedAt   string             `json:"generatedAt"`
@@ -76,6 +76,7 @@ type HarnessSnapshot struct {
 	Entries       []HarnessEntry     `json:"entries"`
 	Attention     []HarnessAttention `json:"attention"`
 	host          json.RawMessage
+	weekly        *weeklyRound // the harness's last weekly round (harness_weekly.go); nil: none in this export
 }
 
 // HarnessEntry is one contest of the harness. URL is "" or an http(s) link; Deadline and
@@ -199,6 +200,7 @@ func parseHarnessExport(out []byte) (snap *HarnessSnapshot, fail *harnessFailure
 		Counts        *map[string]int    `json:"counts"`
 		Entries       *[]json.RawMessage `json:"entries"`
 		Attention     *[]json.RawMessage `json:"attention"`
+		Weekly        json.RawMessage    `json:"weekly"`
 		Host          json.RawMessage    `json:"host"`
 	}
 	if err := strictJSON(out, &in); err != nil {
@@ -244,6 +246,13 @@ func parseHarnessExport(out []byte) (snap *HarnessSnapshot, fail *harnessFailure
 			return nil, failure("invalid:attention[%d].%s", i, field)
 		}
 		snap.Attention = append(snap.Attention, a)
+	}
+	if in.Weekly != nil {
+		round, field := parseWeekly(in.Weekly)
+		if field != "" {
+			return nil, failure("invalid:weekly.%s", field)
+		}
+		snap.weekly = round
 	}
 	return snap, nil
 }

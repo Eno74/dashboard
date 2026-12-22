@@ -91,7 +91,9 @@ type pendingThread struct {
 }
 
 // threadEvents sends each contest's thread its changes. finalsShown reports whether an entry's
-// final files all went to the owner (nil: none did), which gates its approval button.
+// final files all went to the owner (nil: none did), which gates its approval button. While new
+// work is frozen a contest that passed the gate gets no thread of its own: nothing can be started
+// there, and the weekly message names it.
 func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSnapshot, finalsShown func(HarnessEntry) bool) {
 	baseline := prev == nil
 	if baseline {
@@ -106,6 +108,7 @@ func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSna
 		old[e.ID] = e
 	}
 	before, after := groupedAttention(prev), groupedAttention(next)
+	frozen := next.NewWorkFrozen != nil && *next.NewWorkFrozen
 	entries := append([]HarnessEntry(nil), next.Entries...)
 	ids := map[string]bool{}
 	for _, e := range entries {
@@ -128,7 +131,7 @@ func (h *harnessPuller) threadEvents(ctx context.Context, prev, next *HarnessSna
 			h.pendingThreads[e.ID] = pendingThread{text: closeThreadText(e.State), closing: e.State}
 			continue
 		}
-		create := e.State == "running" || len(after[e.ID]) > 0 || e.State == "gate_pass" || e.State == "plan_review" || e.State == "awaiting_approval" || (e.State == "hold" && len(e.Questions) > 0)
+		create := e.State == "running" || len(after[e.ID]) > 0 || (e.State == "gate_pass" && !frozen) || e.State == "plan_review" || e.State == "awaiting_approval" || (e.State == "hold" && len(e.Questions) > 0)
 		shown := finalsShown != nil && finalsShown(e)
 		h.pendingThreads[e.ID] = pendingThread{threadLine(e, after[e.ID]), controls(e, after[e.ID], shown), create || h.pendingThreads[e.ID].create, ""}
 	}

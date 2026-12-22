@@ -229,6 +229,7 @@ func (s *server) startDiscord(redirectURL string) {
 			s.contestBot.EnableAutoStart(s.hackathons.AutoStartEnabled, s.hackathons.SetAutoStart)
 		}
 		s.hackathons.SendHarnessAlerts(page, s.contestBot.Post, panel.Update)
+		s.hackathons.SendWeeklyRounds(s.contestBot.PostOnce)
 		go registerCommands("discord contest commands", s.contestBot)
 	}
 }

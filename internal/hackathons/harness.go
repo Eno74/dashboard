@@ -64,6 +64,8 @@ type harnessPuller struct {
 	page  string
 	send  func(ctx context.Context, text string) error
 	panel func(ctx context.Context)
+	// weekly posts a weekly round's message (SendWeeklyRounds); nil: none.
+	weekly func(ctx context.Context, nonce, text string) error
 	// Lines a failed send left for the next message; only the pull goroutine touches it.
 	pending []string
 
@@ -282,6 +284,7 @@ func (s *Server) pullHarness(ctx context.Context) {
 		} else {
 			lines = append(lines, harnessEvents(prev, snap, now)...)
 		}
+		s.weeklyEvent(ctx, snap.weekly, now)
 		if s.CommandsEnabled() {
 			if line := s.autoStart(ctx); line != "" {
 				lines = append(lines, line)

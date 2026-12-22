@@ -176,6 +176,18 @@ func (b *Bot) Post(ctx context.Context, content string) error {
 	return b.call(ctx, http.MethodPost, "/channels/"+b.channelID+"/messages", body, nil)
 }
 
+// PostOnce is Post for a message that must not appear twice: when an earlier try with the same
+// nonce (at most 25 characters) did arrive but its answer got lost, Discord returns that message
+// instead of posting another. It remembers nonces for a few minutes only.
+func (b *Bot) PostOnce(ctx context.Context, nonce, content string) error {
+	body, err := json.Marshal(map[string]any{"content": cut(content, maxContent), "allowed_mentions": noMentions,
+		"nonce": nonce, "enforce_nonce": true})
+	if err != nil {
+		return err
+	}
+	return b.call(ctx, http.MethodPost, "/channels/"+b.channelID+"/messages", body, nil)
+}
+
 // command is one application command in the bulk overwrite request.
 type command struct {
 	Name        string          `json:"name"`
