@@ -23,6 +23,7 @@ const status: ServerStatus = {
     { name: 'tunnel', up: null, state: 'unknown', lastRunFailed: false, changedAt: null },
     { name: 'study', up: true, state: 'running (healthy)', lastRunFailed: false, changedAt: 1_796_094_495_000 }],
   reporters: [{ account: 'apps', answered: false }],
+  backup: { result: 'failed', startedAt: null, succeededAt: 1_796_094_495_000, failedAt: 1_796_180_895_000, nextAt: null },
   unavailable: ['units'],
 };
 
@@ -47,6 +48,7 @@ describe('server status API', () => {
     ['an unknown level', { ...status, level: 'fine' }],
     ['a unit without a state', { ...status, units: [{ name: 'web', up: true }] }],
     ['no reporters', { ...status, reporters: undefined }],
+    ['an unknown backup result', { ...status, backup: { ...status.backup, result: 'maybe' } }],
     ['a load of two figures', { ...status, cpu: { ...status.cpu, load: [1, 2] } }],
   ])('refuses %s', async (_name, body) => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(body)));

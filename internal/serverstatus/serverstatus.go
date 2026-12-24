@@ -180,6 +180,10 @@ func (s *Server) collect(ctx context.Context) *Status {
 	}
 	st.Units = s.trackUnits(ctx, units, now)
 	st.Reporters = reporters
+	if st.Backup, err = s.readBackup(ctx, now); err != nil {
+		log.Printf("server status backup: %v", err)
+		st.Unavailable = append(st.Unavailable, "backup")
+	}
 	st.Thresholds = s.limits
 	st.Level, st.Reasons = Judge(st, s.limits)
 

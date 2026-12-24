@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -73,7 +74,7 @@ func (a *alerter) observe(ctx context.Context, st *Status, now time.Time) {
 
 // decide lists the alerts of one reading: a watched service going down or up again, and the
 // verdict of the figures getting worse or back to ok. A service down is left out of the verdict
-// here because it has its own alert.
+// here because it has its own alert, an old backup because the contest VM alerts about it.
 func (a *alerter) decide(st *Status, now time.Time) []alert {
 	var out []alert
 	at := now.In(shared.Seoul).Format("15:04")
@@ -96,7 +97,7 @@ func (a *alerter) decide(st *Status, now time.Time) []alert {
 		out = append(out, alert{item: item, rank: rank, worse: worse, text: a.withLink(text)})
 	}
 
-	level, reasons := figureVerdict(st.Reasons)
+	level, reasons := figureVerdict(slices.DeleteFunc(slices.Clone(st.Reasons), func(r Reason) bool { return r.Metric == "backup" }))
 	rank := levelRank[level]
 	item, worse, ok := a.step("level", rank, levelConfirm, now)
 	if ok {
@@ -197,6 +198,8 @@ func reasonText(r Reason) string {
 		return r.Name + " 상태를 읽지 못함"
 	case "report":
 		return r.Name + " 계정 상태 보고 없음"
+	case "backup":
+		return fmt.Sprintf("마지막 백업 성공 %.0f시간 전 (기준 %.0f시간)", *r.Value, *r.Limit)
 	}
 	label := metricWord[r.Metric]
 	if r.Name != "" {

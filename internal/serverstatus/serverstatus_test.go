@@ -354,7 +354,8 @@ func TestUnits(t *testing.T) {
 	f.m.units["runner.service"] = map[string]string{"Id": "runner.service", "ActiveState": "failed"}
 
 	st := f.tick()
-	if len(f.m.calls) != 3 || f.m.calls[0][0] != "false" || f.m.calls[2][0] != "true" {
+	// The fourth call reads the backup's units.
+	if len(f.m.calls) != 4 || f.m.calls[0][0] != "false" || f.m.calls[2][0] != "true" {
 		t.Fatalf("systemctl calls = %q", f.m.calls)
 	}
 	web := unitNamed(t, st, "web")

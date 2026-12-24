@@ -2,9 +2,11 @@ package serverstatus
 
 import (
 	"log"
+	"math"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Level is the overall verdict the widget and the page show (and alerts will use).
@@ -43,8 +45,9 @@ type Reason struct {
 	Level Level `json:"level"`
 	// Metric is cpu, memory, disk, temperature, unit (a watched service is down), unit-run (a
 	// watched timer's last run failed), unit-unknown (a watched service could not be read), report
-	// (an account's status reporter did not answer) or, for the contest VM only, stale (no reading
-	// lately; Value and Limit are minutes, null when none ever came).
+	// (an account's status reporter did not answer), backup (the last successful backup is too old;
+	// Value and Limit are hours) or, for the contest VM only, stale (no reading lately; Value and
+	// Limit are minutes, null when none ever came).
 	Metric string `json:"metric"`
 	// Name is the mount, sensor, service or account; "" for cpu and memory.
 	Name string `json:"name"`
@@ -55,7 +58,8 @@ type Reason struct {
 
 // Judge decides the verdict of a reading: an account's status reporter not answering and a watched
 // service down are problems, a timer whose last run failed and a service that could not be read
-// warnings, and each figure is compared with its Limit. The verdict is the worst reason.
+// warnings, as is a last successful backup older than backupStale, and each figure is compared with
+// its Limit. The verdict is the worst reason.
 func Judge(st *Status, t Thresholds) (Level, []Reason) {
 	reasons := []Reason{}
 	check := func(metric, name string, value float64, limit Limit) {
@@ -75,6 +79,12 @@ func Judge(st *Status, t Thresholds) (Level, []Reason) {
 			reasons = append(reasons, Reason{Level: LevelProblem, Metric: "unit", Name: u.Name})
 		} else if u.LastRunFailed {
 			reasons = append(reasons, Reason{Level: LevelWarn, Metric: "unit-run", Name: u.Name})
+		}
+	}
+	if b := st.Backup; b != nil && b.SucceededAt != nil {
+		if age := time.Duration(st.At-*b.SucceededAt) * time.Millisecond; age > backupStale {
+			hours, limit := math.Floor(age.Hours()), backupStale.Hours()
+			reasons = append(reasons, Reason{Level: LevelWarn, Metric: "backup", Value: &hours, Limit: &limit})
 		}
 	}
 	if st.CPU.Percent != nil {

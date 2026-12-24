@@ -3,7 +3,7 @@
 import { BAD_SHAPE, JSON_HEADERS, readJson, request, ServerError } from '../lib/api.ts';
 import { isNum, isNumOrNull, isRecord, isStrOrNull } from '../lib/guards.ts';
 import type {
-  ReasonMetric, ServerDisk, ServerGpu, ServerMemory, ServerProcess, ServerSample, ServerStatus, StatusLevel, StatusLimit, StatusReason,
+  BackupResult, ReasonMetric, ServerBackup, ServerDisk, ServerGpu, ServerMemory, ServerProcess, ServerSample, ServerStatus, StatusLevel, StatusLimit, StatusReason,
   StatusSection, StatusThresholds, VmStatus,
 } from './model.ts';
 
@@ -11,8 +11,9 @@ export const STATUS_NOT_OWNER = '서버 상태는 상태 소유자 계정에만 
 export const STATUS_NOT_COLLECTED = '서버가 방금 시작해 아직 상태를 읽지 않았습니다. 잠시 뒤 다시 봅니다.';
 
 const LEVELS: readonly StatusLevel[] = ['ok', 'warn', 'problem'];
-const METRICS: readonly ReasonMetric[] = ['cpu', 'memory', 'disk', 'temperature', 'unit', 'unit-run', 'unit-unknown', 'report', 'stale'];
-const SECTIONS: readonly StatusSection[] = ['uptime', 'cpu', 'load', 'memory', 'disks', 'network', 'temperatures', 'units'];
+const METRICS: readonly ReasonMetric[] = ['cpu', 'memory', 'disk', 'temperature', 'unit', 'unit-run', 'unit-unknown', 'report', 'backup', 'stale'];
+const SECTIONS: readonly StatusSection[] = ['uptime', 'cpu', 'load', 'memory', 'disks', 'network', 'temperatures', 'units', 'backup'];
+const BACKUP_RESULTS: readonly BackupResult[] = ['success', 'failed', 'running', 'none'];
 
 function isLimit(v: unknown): v is StatusLimit {
   return isRecord(v) && isNum(v.warn) && isNum(v.problem);
@@ -41,6 +42,11 @@ function isGpu(v: unknown): v is ServerGpu {
   return m === null || (isRecord(m) && isNum(m.total) && isNum(m.used) && isNum(m.percent) && isNumOrNull(m.borrowed));
 }
 
+function isBackup(v: unknown): v is ServerBackup {
+  return isRecord(v) && BACKUP_RESULTS.includes(v.result as BackupResult) && isNumOrNull(v.startedAt) &&
+    isNumOrNull(v.succeededAt) && isNumOrNull(v.failedAt) && isNumOrNull(v.nextAt);
+}
+
 function isLoad(v: unknown): v is [number, number, number] {
   return Array.isArray(v) && v.length === 3 && v.every(isNum);
 }
@@ -49,12 +55,13 @@ function isLoad(v: unknown): v is [number, number, number] {
 export function isServerStatus(v: unknown): v is ServerStatus {
   if (!isRecord(v) || !isNum(v.at) || !LEVELS.includes(v.level as StatusLevel) || !Array.isArray(v.reasons) ||
     !v.reasons.every(isReason) || !isNumOrNull(v.uptimeSeconds)) return false;
-  const { thresholds, cpu, memory, gpu } = v;
+  const { thresholds, cpu, memory, gpu, backup } = v;
   if (!isThresholds(thresholds)) return false;
   if (!isRecord(cpu) || !isNumOrNull(cpu.percent) || !Array.isArray(cpu.cores) || !cpu.cores.every(isNum) ||
     !(cpu.load === null || isLoad(cpu.load))) return false;
   if (memory !== null && !isMemory(memory)) return false;
   if (gpu !== null && !isGpu(gpu)) return false;
+  if (backup !== null && !isBackup(backup)) return false;
   return Array.isArray(v.disks) && v.disks.every(isDisk) &&
     Array.isArray(v.network) && v.network.every((n) => hasString(n, 'name') && isNumOrNull(n.rxRate) && isNumOrNull(n.txRate) &&
       isNum(n.rxTotal) && isNum(n.txTotal)) &&

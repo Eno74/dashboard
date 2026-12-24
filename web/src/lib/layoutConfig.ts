@@ -65,7 +65,7 @@ export const PAGE_CARDS = {
   hackathonsProgress: ['status', 'entries', 'gatePass'],
   hackathonsAttention: ['status', 'items'],
   mail: ['folders', 'messages', 'reader'],
-  serverStatus: ['summary', 'cpu', 'memory', 'gpu', 'disks', 'history', 'services', 'processes', 'network', 'temperatures'],
+  serverStatus: ['summary', 'cpu', 'memory', 'gpu', 'disks', 'history', 'services', 'processes', 'backup', 'network', 'temperatures'],
   serverStatusVm: ['summary', 'cpu', 'memory', 'disk', 'container', 'history'],
   theme: ['presets', 'editor', 'preview'],
 } as const satisfies Record<string, readonly string[]>;
@@ -128,7 +128,7 @@ export const GRID_PAGES: { readonly [P in GridPageId]: GridPage<CardKey<P>> } = 
     columns: [
       { span: 12, slots: ['summary', { row: ['cpu', 'memory', 'gpu', 'disks'] }, 'history'] },
       { span: 7, slots: ['services', 'processes'] },
-      { span: 5, slots: ['network', 'temperatures'] },
+      { span: 5, slots: ['backup', 'network', 'temperatures'] },
     ],
   },
   serverStatusVm: {

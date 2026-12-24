@@ -7,10 +7,11 @@ export type StatusLevel = 'ok' | 'warn' | 'problem';
 /**
  * What a reason is about: a figure over its limit, a watched service down (`unit`), a watched
  * timer whose last run failed (`unit-run`), a service that could not be read (`unit-unknown`),
- * an account's status reporter that did not answer (`report`, `name` is the account) or, for the
- * contest VM only, no reading lately (`stale`, value and limit in minutes, null when none came).
+ * an account's status reporter that did not answer (`report`, `name` is the account), a last
+ * successful backup that is too old (`backup`, value and limit in hours) or, for the contest VM
+ * only, no reading lately (`stale`, value and limit in minutes, null when none came).
  */
-export type ReasonMetric = 'cpu' | 'memory' | 'disk' | 'temperature' | 'unit' | 'unit-run' | 'unit-unknown' | 'report' | 'stale';
+export type ReasonMetric = 'cpu' | 'memory' | 'disk' | 'temperature' | 'unit' | 'unit-run' | 'unit-unknown' | 'report' | 'backup' | 'stale';
 
 /** One cause of a verdict worse than ok. `name` is the mount, sensor, service or account ('' for CPU and memory). */
 export interface StatusReason {
@@ -106,8 +107,23 @@ export interface ServerReporter {
   answered: boolean;
 }
 
+/** How the latest backup run stands; `none` when no run is known. */
+export type BackupResult = 'success' | 'failed' | 'running' | 'none';
+
+/** The machine's own nightly backup. Times are null when unknown. */
+export interface ServerBackup {
+  result: BackupResult;
+  /** Start of the run going on now. */
+  startedAt: number | null;
+  /** Ends of the last successful and the last failed run; both outlive a reboot. */
+  succeededAt: number | null;
+  failedAt: number | null;
+  /** The timer's next run; null while a backup runs. */
+  nextAt: number | null;
+}
+
 /** Sections the server could not read. */
-export type StatusSection = 'uptime' | 'cpu' | 'load' | 'memory' | 'disks' | 'network' | 'temperatures' | 'units';
+export type StatusSection = 'uptime' | 'cpu' | 'load' | 'memory' | 'disks' | 'network' | 'temperatures' | 'units' | 'backup';
 
 /** GET /api/server-status (status owner only): the latest reading, taken once a minute. */
 export interface ServerStatus {
@@ -125,6 +141,8 @@ export interface ServerStatus {
   temperatures: ServerSensor[];
   units: ServerUnit[];
   reporters: ServerReporter[];
+  /** Null on a machine without the backup. */
+  backup: ServerBackup | null;
   unavailable: StatusSection[];
 }
 

@@ -31,8 +31,10 @@ type Status struct {
 	Units        []Unit      `json:"units"`
 	// Reporters are the other accounts whose watched services come from their status reports.
 	Reporters []Reporter `json:"reporters"`
+	// Backup is null on a machine without the backup's units.
+	Backup *Backup `json:"backup"`
 	// Unavailable names the sections that could not be read: uptime, cpu, load, memory, disks,
-	// network, temperatures, units.
+	// network, temperatures, units, backup.
 	Unavailable []string `json:"unavailable"`
 }
 
