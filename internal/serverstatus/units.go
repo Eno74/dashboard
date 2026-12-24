@@ -298,7 +298,7 @@ func (s *Server) runningNames() (map[string]bool, error) {
 func runSystemctl(ctx context.Context, user bool, args []string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	env := []string{"LC_ALL=C", "SYSTEMD_COLORS=0"}
+	env := []string{"LC_ALL=C", "SYSTEMD_COLORS=0", "TZ=UTC"}
 	if user {
 		args = append([]string{"--user"}, args...)
 		env = append(env, "XDG_RUNTIME_DIR="+filepath.Join("/run/user", strconv.Itoa(os.Getuid())))

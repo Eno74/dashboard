@@ -1,5 +1,5 @@
 // Display helpers the server status widget and page share.
-import type { SampleMetric, ServerDisk, ServerSample, StatusLevel, StatusLimit, StatusReason } from './model.ts';
+import type { BackupResult, SampleMetric, ServerBackup, ServerDisk, ServerSample, StatusLevel, StatusLimit, StatusReason } from './model.ts';
 
 export const LEVEL_NAMES: Readonly<Record<StatusLevel, string>> = { ok: '정상', warn: '주의', problem: '문제' };
 
@@ -62,6 +62,7 @@ export function reasonText(reason: StatusReason): string {
     case 'unit-run': return `${reason.name} 마지막 실행 실패`;
     case 'unit-unknown': return `${reason.name} 상태 확인 불가`;
     case 'report': return `${reason.name} 계정 상태 보고 없음`;
+    case 'backup': return `마지막 백업 성공 ${value}시간 전 (기준 ${reason.limit}시간)`;
     case 'stale': return reason.value === null || reason.limit === null ? 'VM 상태를 받은 적 없음'
       : `마지막 수신 ${minutesText(reason.value)} 전 (기준 ${minutesText(reason.limit)})`;
   }
@@ -77,6 +78,30 @@ function minutesText(minutes: number): string {
 export function agoText(at: number, now: number): string {
   const seconds = Math.max(now - at, 0) / 1000;
   return seconds < 60 ? '방금' : `${formatDuration(seconds)} 전`;
+}
+
+/** Which day and time at is, seen from now: '어제 04:20', '오늘 04:23', '내일 04:20', else '12. 20. 04:20'. */
+export function dayTimeText(at: number, now: number): string {
+  const date = new Date(at);
+  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  const today = new Date(now);
+  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - today.setHours(0, 0, 0, 0)) / 86_400_000);
+  const day = { '-1': '어제', 0: '오늘', 1: '내일' }[days] ?? `${date.getMonth() + 1}. ${date.getDate()}.`;
+  return `${day} ${time}`;
+}
+
+/** What the backup card says about the latest run and when the next one is. */
+export function backupTexts(backup: ServerBackup, now: number): { succeeded: string; result: string; next: string } {
+  const { result, startedAt, succeededAt, failedAt, nextAt } = backup;
+  const at = (time: number | null, suffix = '') => (time === null ? '' : ` · ${dayTimeText(time, now)}${suffix}`);
+  const results: Record<BackupResult, string> = {
+    success: '성공', failed: `실패${at(failedAt)}`, running: `진행 중${at(startedAt, ' 시작')}`, none: '기록 없음',
+  };
+  return {
+    succeeded: succeededAt === null ? '기록 없음' : `${dayTimeText(succeededAt, now)}, ${agoText(succeededAt, now)}`,
+    result: results[result],
+    next: nextAt !== null ? dayTimeText(nextAt, now) : result === 'running' ? '이번 백업이 끝나면 정해짐' : '예정 없음',
+  };
 }
 
 /** Samples further apart than this break the line (the server was down); the VM's come every 5 minutes. */

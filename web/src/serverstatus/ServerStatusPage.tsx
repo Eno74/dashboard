@@ -13,13 +13,13 @@ import { CacheStatus, ErrorState, formatTime, RefreshButton } from '../widgets/C
 import { Card, CardState } from '../widgets/Card.tsx';
 import { StatusLevelBadge, StatusMeter } from '../widgets/StatusMeter.tsx';
 import { getServerHistory, getServerProcesses, STATUS_NOT_OWNER } from './api.ts';
-import type { ServerGpu, ServerProcess, ServerReporter, ServerSample, ServerStatus, ServerUnit, StatusLevel, StatusLimit, StatusSection } from './model.ts';
-import { formatBytes, formatDuration, formatRate, LEVEL_NAMES, limitLevel } from './serverStatus.ts';
+import type { ServerBackup, ServerGpu, ServerProcess, ServerReporter, ServerSample, ServerStatus, ServerUnit, StatusLevel, StatusLimit, StatusSection } from './model.ts';
+import { backupTexts, formatBytes, formatDuration, formatRate, LEVEL_NAMES, limitLevel } from './serverStatus.ts';
 import { HistoryCard, type Polled, Reasons, usePolled } from './StatusParts.tsx';
 import { useVm, VmBoard } from './VmBoard.tsx';
 
 const SECTION_NAMES: Readonly<Record<StatusSection, string>> = {
-  uptime: '켜진 시간', cpu: 'CPU', load: '부하', memory: '메모리', disks: '디스크', network: '네트워크', temperatures: '온도', units: '서비스',
+  uptime: '켜진 시간', cpu: 'CPU', load: '부하', memory: '메모리', disks: '디스크', network: '네트워크', temperatures: '온도', units: '서비스', backup: '백업',
 };
 
 function tabStatus(machine: string, level: StatusLevel | undefined): PageTab<ServerTab>['status'] {
@@ -139,6 +139,7 @@ function ServerStatusBoard() {
         ),
         services: <Services units={status.units} reporters={status.reporters} />,
         processes: <Processes details={details} />,
+        backup: status.backup && <Backup backup={status.backup} stale={status.reasons.some((r) => r.metric === 'backup')} />,
         network: (
           <Card title="네트워크">
             {status.network.length === 0 ? <CardState kind="empty">트래픽이 있는 인터페이스가 없습니다.</CardState> : (
@@ -194,6 +195,20 @@ function Gpu({ gpu, temperature }: { gpu: ServerGpu; temperature: StatusLimit })
       {memory !== null && memory.borrowed !== null && (
         <p className="card-note">전용 메모리가 모자라면 시스템 메모리를 빌립니다. 지금 {formatBytes(memory.borrowed)} (메모리 칸에 포함)</p>
       )}
+    </Card>
+  );
+}
+
+/** ser8's nightly backup. stale: the server judged the last success too old. */
+function Backup({ backup, stale }: { backup: ServerBackup; stale: boolean }) {
+  const texts = backupTexts(backup, Date.now());
+  return (
+    <Card title="백업" meta={<span className="card-note">매일 공모전 VM으로</span>}>
+      <ul className="server-status-sensors">
+        <li data-level={stale ? 'warn' : 'ok'}><span>마지막 성공</span><strong>{texts.succeeded}</strong></li>
+        <li data-level={backup.result === 'failed' ? 'problem' : 'ok'}><span>결과</span><strong>{texts.result}</strong></li>
+        <li><span>다음 예정</span><strong>{texts.next}</strong></li>
+      </ul>
     </Card>
   );
 }

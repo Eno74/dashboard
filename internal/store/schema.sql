@@ -221,6 +221,14 @@ CREATE TABLE IF NOT EXISTS server_unit_changes (
 
 CREATE INDEX IF NOT EXISTS server_unit_changes_unit ON server_unit_changes (unit, id);
 
+-- When the machine's own backup last succeeded and last failed (Unix ms), kept because systemd
+-- forgets it at a reboot. One row.
+CREATE TABLE IF NOT EXISTS server_backup (
+  id           INTEGER PRIMARY KEY CHECK (id = 1),
+  succeeded_at INTEGER,
+  failed_at    INTEGER
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS harness_commands (
     request_id TEXT PRIMARY KEY,
     contest_id TEXT NOT NULL,
