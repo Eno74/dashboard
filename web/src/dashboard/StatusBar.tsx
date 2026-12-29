@@ -141,7 +141,7 @@ function Metric({ label, value, limit, wideOnly = false }: { label: string; valu
   );
 }
 
-/** ser8's CPU, memory, graphics card and fullest disk from the server status cache; nothing for an account that may not see it. */
+/** the server's CPU, memory, graphics card and fullest disk from the server status cache; nothing for an account that may not see it. */
 function ServerItem() {
   const cached = useCached(caches.serverStatus);
 

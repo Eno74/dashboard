@@ -1,6 +1,6 @@
 {
   "name": "dashboard-web",
-  "description": "ser8 서버가 같은 origin에서 제공하는 시작화면과 대시보드 홈페이지",
+  "description": "서버가 같은 origin에서 제공하는 시작화면과 대시보드 홈페이지",
   "version": "0.1.0",
   "private": true,
   "type": "module",

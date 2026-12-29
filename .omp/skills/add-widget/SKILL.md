@@ -117,4 +117,4 @@ async function commit(next: T): Promise<boolean> {
 
 - 캐시 없음 / 오래된 캐시 + 갱신 실패 / 저장 실패 / 렌더 예외 / 알 수 없는 `type` 각각의 화면.
 - 좁은 화면(4열)에서 `minSize`가 맞는지.
-- 검증은 `web-verify` skill. 화면은 개발 서버에서 직접 본다(`/api`는 실제 ser8 데이터라 저장 동작은 실제로 저장된다).
+- 검증은 `web-verify` skill. 화면은 개발 서버에서 직접 본다(`/api`는 실제 서버 데이터라 저장 동작은 실제로 저장된다).

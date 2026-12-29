@@ -10,7 +10,7 @@ import (
 
 // The contest VM (docs/architecture.md '서버 상태'): not read here but carried by the contest
 // harness export every 5 minutes (internal/hackathons), which main.go hands in through WatchVM.
-// It has a verdict of its own and does not change ser8's, its alerts or /status.
+// It has a verdict of its own and does not change the server's, its alerts or /status.
 
 const (
 	// vmStaleAfter is how old the latest reading may be while the VM counts as online (three
@@ -122,7 +122,7 @@ func vmDisk(d *shared.VMDisk) *Disk {
 
 // judgeVM turns a reading into the page's view and its verdict: no reading for vmStaleAfter is a
 // warning and for vmLostAfter (or never) a problem, the container down a problem and unreadable a
-// warning, and CPU, memory and the root disk are held to ser8's thresholds.
+// warning, and CPU, memory and the root disk are held to the server's thresholds.
 func judgeVM(r shared.VMReading, t Thresholds, now time.Time) VM {
 	v := VM{Enabled: r.Enabled, Level: LevelOK, Reasons: []Reason{}, Thresholds: t}
 	if !r.Enabled {

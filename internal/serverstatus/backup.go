@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	// backupService runs ser8's nightly backup to the contest VM; backupTimer starts it.
+	// backupService runs the server's nightly backup to the contest VM; backupTimer starts it.
 	backupService = "ser8-backup.service"
 	backupTimer   = "ser8-backup.timer"
 	// backupStale is how old the last successful backup may get before the verdict is warn: one

@@ -352,12 +352,12 @@ func TestLoadHarness(t *testing.T) {
 			t.Errorf("%s: on", name)
 		}
 	}
-	h := set("vm.test", "/home/dashboard/.ssh/contest-export", "/home/dashboard/.ssh/contest-export.known_hosts")
+	h := set("vm.test", "/home/app/.ssh/contest-export", "/home/app/.ssh/contest-export.known_hosts")
 	if h == nil || h.command != "/usr/bin/ssh" {
 		t.Fatalf("with every setting = %+v", h)
 	}
 	args := h.args()
-	for _, want := range []string{"BatchMode=yes", "StrictHostKeyChecking=yes", "UserKnownHostsFile=/home/dashboard/.ssh/contest-export.known_hosts"} {
+	for _, want := range []string{"BatchMode=yes", "StrictHostKeyChecking=yes", "UserKnownHostsFile=/home/app/.ssh/contest-export.known_hosts"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("args lack %s: %q", want, args)
 		}

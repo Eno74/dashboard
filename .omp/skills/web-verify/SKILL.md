@@ -31,9 +31,9 @@ cd web && npx biome format --write --indent-style=space --indent-width=2 --line-
 
 ## 화면 확인
 
-- 개발 서버: `npm --prefix web run dev` → `http://localhost:5173/`. `/api`는 `DASHBOARD_API_PROXY`(기본 ser8 HTTPS)로 프록시되므로 **저장 동작은 실제 서버 데이터를 바꾼다.**
+- 개발 서버: `npm --prefix web run dev` → `http://localhost:5173/`. `/api`는 `DASHBOARD_API_PROXY`(배포된 대시보드의 HTTPS 주소, 커밋하지 않는 `web/.env.local`이나 환경변수에 둔다. 없으면 `dev`·`preview`가 안내와 함께 멈춘다)로 프록시되므로 **저장 동작은 실제 서버 데이터를 바꾼다.** 서버 없이 화면만 볼 때는 `npm --prefix web run demo`를 쓴다.
 - 빌드 결과물 확인: `npm --prefix web run preview` (기본 4173).
-- Go 서버는 `go run`으로 띄우지 않는다(바인드 주소가 ser8 전용). 핸들러는 `httptest`로 확인한다.
+- Go 서버는 `go run`으로 띄우지 않는다(바인드 주소가 운영 서버 전용). 핸들러는 `httptest`로 확인한다.
 
 ## 보고
 

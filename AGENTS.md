@@ -1,10 +1,10 @@
 # dashboard
 
-일반 홈페이지와 ser8 Go 서버로 만드는 개인 대시보드. 요구사항, 데이터, 기술 스택, 로드맵은 `docs/features.md`를 기준으로 하고, 작업에 필요한 섹션만 읽는다. 설계는 `docs/data-model.md`와 `docs/architecture.md`에 있다.
+일반 홈페이지와 Go 서버로 만드는 개인 대시보드. 요구사항, 데이터, 기술 스택, 로드맵은 `docs/features.md`를 기준으로 하고, 작업에 필요한 섹션만 읽는다. 설계는 `docs/data-model.md`와 `docs/architecture.md`에 있다.
 
 ## 구조
-- `cmd/server/`: 조립을 맡는 `package main` HTTP 서버 (ser8, Linux, systemd). 리소스 1개 = 파일 1개.
-  - `main.go`: 설정·DB 열기·라우트 등록 (Go 1.22+ 패턴 `"PATCH /api/todos/{id}"`)·수집기 시작, `100.88.225.5:8090`(ser8 Tailscale IP)에서 대기
+- `cmd/server/`: 조립을 맡는 `package main` HTTP 서버 (Linux, systemd). 리소스 1개 = 파일 1개.
+  - `main.go`: 설정·DB 열기·라우트 등록 (Go 1.22+ 패턴 `"PATCH /api/todos/{id}"`)·수집기 시작, `<서버의 tailnet 주소>:8090`에서 대기
   - `listen.go`·`peer_linux.go`(`tailscale serve`의 연결만 받는다), `static.go`, `origin.go`, `backup.go`와 아직 패키지로 옮기지 않은 리소스(`todo.go` 등).
 - `internal/`: 기능별 Go 패키지. 의존 방향은 `cmd/server` → `internal/<기능>` → `store`·`shared`이고, 기능 패키지끼리는 import하지 않는다. 기능 패키지는 `Register(mux, authed)`로 자기 라우트를 등록한다(`docs/architecture.md` '서버 경계').
   - `store/`: SQLite(`modernc.org/sqlite`) 열기와 embed해 적용하는 스키마 `schema.sql`.
@@ -23,8 +23,8 @@
   - `src/lib/model.ts`: 공용 데이터 모델 타입(기능의 타입은 그 폴더의 `model.ts`), `src/lib/cache.ts`: 브라우저 캐시와 설정, `src/lib/usePointerDrag.ts`: 끌기 포인터 수명주기(재정렬·크기 조절 로직은 각 위젯에 둔다).
   - `demo/`: `npm run demo`가 Go 서버 대신 `/api`에 답하는 개발 전용 예시 데이터(지어낸 값만 넣는다). 빌드에는 들어가지 않는다.
   - `public/sw.js`: 오프라인 정적 앱 캐시. 서버 API는 캐시하지 않는다.
-- `deploy/`: 대시보드가 아닌 ser8 계정에 설치하는 것. `status-report/`는 다른 계정의 사용자 유닛·rootless Podman 컨테이너를 서버 상태에 알려 주는 그 계정의 사용자 서비스와 설치 스크립트(`docs/architecture.md` '서버 상태').
-- `.env.example`: 서버 환경변수 목록. 실제 값은 ser8에만 둔다.
+- `deploy/`: 대시보드가 아닌 서버 계정에 설치하는 것. `status-report/`는 다른 계정의 사용자 유닛·rootless Podman 컨테이너를 서버 상태에 알려 주는 그 계정의 사용자 서비스와 설치 스크립트(`docs/architecture.md` '서버 상태').
+- `.env.example`: 서버 환경변수 목록. 실제 값은 서버에만 둔다.
 
 ## 코드 규칙
 - 표준 `net/http`만 쓴다. 경로 값은 `r.PathValue`로 읽는다. DB를 쓰는 핸들러는 그 패키지의 서버 구조체(`cmd/server`의 `*server`, `hackathons.Server` 등)의 메서드로 만든다.

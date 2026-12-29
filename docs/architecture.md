@@ -6,11 +6,11 @@
 
 | 항목 | 확인한 현재 상태 / 설계와의 구분 |
 |---|---|
-| 서버 | `cmd/server/main.go`가 라우트 표와 설정·DB 열기·수집기 시작을 맡고, 기능은 `cmd/server`의 리소스 파일과 `internal/<기능>` 패키지에 있다('서버 경계'). `net/http`, 고정 바인드 `100.88.225.5:8090`이다. |
+| 서버 | `cmd/server/main.go`가 라우트 표와 설정·DB 열기·수집기 시작을 맡고, 기능은 `cmd/server`의 리소스 파일과 `internal/<기능>` 패키지에 있다('서버 경계'). `net/http`, 고정 바인드 `<서버의 tailnet 주소>:8090`이다. |
 | 영속화 | Todo, 링크, 메모와 시간표는 계정별로 embed된 `internal/store/schema.sql`을 적용한 SQLite에 저장한다. 대시보드 배치는 계정별·기기별 브라우저 저장소에 둔다. DB 경로는 `DASHBOARD_DB`, 기본값은 작업 디렉터리의 `dashboard.db`다. |
 | 웹 | 일반 홈페이지의 시작화면과 대시보드가 브라우저 캐시를 사용한다. 학교 연동은 아직 검증되지 않았다. |
 | 스택 | Vite·React·react-grid-layout·TypeScript·Vitest와 Go SQLite 드라이버를 사용한다. |
-| 운영 | `scripts/deploy.ps1`로 ser8에 배포한다('배포' 절). tailnet 안에서만 열린다: 서버는 `tailscale serve`가 보낸 연결만 받고, 계정은 그 연결에 실린 tailnet 로그인으로 정한다(6절). 로그인 화면은 없다. |
+| 운영 | `scripts/deploy.ps1`로 서버에 배포한다('배포' 절). tailnet 안에서만 열린다: 서버는 `tailscale serve`가 보낸 연결만 받고, 계정은 그 연결에 실린 tailnet 로그인으로 정한다(6절). 로그인 화면은 없다. |
 
 ## 2. 책임과 의존 방향
 
@@ -50,7 +50,7 @@ flowchart LR
 - 처음 본 시각·마감 변경(`hackathons_seen.go`): 출처를 실제로 새로 받아 왔을 때만 SQLite `contest_seen`에 기록하고(그 출처의 첫 추적이면 `first_seen = 0`), 응답의 `addedAt`·`previousEnd`(최근 14일 안에 바뀐 마감의 이전 값)를 채운다. `addedAt`은 처음 본 시각이지만, 출처가 준 게시 시각(링커리어 `createdAt`, 씽굿 `putup_sdt`)이나 없으면 접수 시작이 그보다 7일 넘게 이르면 그 시각을 쓴다(오래된 공고가 늦게 목록에 들어와도 새 공고가 되지 않게). DB 오류는 로그만 남기고 `0`·`null`로 응답을 계속한다. 상위 요청 중에는 트랜잭션을 열지 않는다.
 - 메일은 공급자마다 파일 하나(`mail_gmail.go`, `mail_microsoft.go`, `mail_imap.go`)에 격리하고 공통 응답 모양(`MailBox`, `MailBody`)과 미리보기·문자셋 정리(`mailPreview`, `charsetText`)만 `mail.go`에 둔다. 모두 받은편지함 조회 전용이며 목록 응답에는 본문 대신 앞부분 한 줄 미리보기(평문, 공백 정리, 200자)만 넣고, 메일 화면에서 연 메시지 하나만 본문 전체(`MailBody`: 첫 `text/html`, 없으면 첫 `text/plain` 부분, 4MiB까지)를 받는다. 첨부는 받지 않는다. Gmail은 로그인과 별개인 메일 전용 Google 연결(`gmail_tokens`, 계정당 5개까지, 로그인 Google 계정이 아니어도 됨)로 `INBOX` 라벨의 안 읽은 수와 최근 20개 메시지의 `format=metadata`(From·Subject와 Gmail `snippet`)를 읽고, 연 메시지는 `format=full`(첨부는 `attachmentId`로만 오고 받지 않음)로 읽는다. Microsoft는 Graph `me/mailFolders/inbox`의 `unreadItemCount`와 최근 20개(`id,subject,from,receivedDateTime,isRead,webLink,bodyPreview`)를 읽고, 연 메시지는 `me/messages/{id}?$select=body`로 읽는다. IMAP은 `EXAMINE INBOX`(읽기 전용)로 열어 `UNSEEN` 수와 마지막 20개의 `ENVELOPE`·`FLAGS`·`UID`·`BODYSTRUCTURE`를 받고, 첫 `text/plain`(없으면 `text/html`) 부분의 앞 4KiB만 `BODY.PEEK[<부분>]<0.4096>`으로 받는다. 연 메시지는 다시 로그인해 `EXAMINE` 후 그 UID의 `BODYSTRUCTURE`와 첫 `text/html`(없으면 `text/plain`) 부분을 `BODY.PEEK[<부분>]<0.6291456>`으로 받는다. 어느 쪽도 `\Seen`이 바뀌지 않는다. 전송 인코딩(base64·quoted-printable)과 문자셋을 풀고, 미리보기는 HTML을 태그·`script`·`style`을 버린 텍스트로 바꾼 뒤 줄인다. 한 공급자의 실패는 다른 공급자 요청에 영향을 주지 않는다.
 - 연 메일의 HTML 본문(`web/src/mail/mailHtml.ts`, `MailPage.tsx`의 `MailHtmlFrame`)은 `DOMParser`로 파싱해 `script`·`iframe`·`object`·`embed`·`link`·`meta`·`base`·SVG `animate`·`set` 등과 `on*`·`ping`·`srcset`·`poster` 속성을 지우고, 링크(`a`·`area`)는 `http:`·`https:`·`mailto:` 주소만 남겨 `target=_blank`·`rel="noopener noreferrer"`로 바꾼다(새 탭은 sandbox를 벗어나므로 `javascript:` 링크가 남으면 안 된다). `img src`는 `cid:`면 `MailBody.images`의 `data:` 이미지로, 래스터 `data:image/…`는 그대로, `http(s)`는 `/api/mail/image?url=`로 바꾸고 그 밖은 지운다. 틀은 `sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"`(스크립트·양식·상위 이동 없음)이고 `srcdoc`에는 CSP `default-src 'none'; img-src data: <출처>/api/mail/image; font-src data:; style-src 'unsafe-inline'`(이미지는 서버를 거쳐서만, 글꼴·외부 스타일 같은 추적 차단)와 referrer 끄기만 있는 빈 문서를 넣는다. 틀이 열리면 검사한 노드를 문자열로 되돌리지 않고 `importNode`로 그대로 옮기므로, 다시 파싱하면서 지운 요소가 되살아나는(mXSS) 일이 없다. 기본 보기는 `bgcolor`·`background` 속성과 인라인·스타일시트의 `background`·`background-color`·`background-image`를 지워 메일이 읽기 창 바탕에 놓이게 하고, 계산된 글자색의 상대 휘도가 0.25 미만이면 색상은 두고 밝게 바꾼다(이미지는 그대로). '원래 배경으로 보기'는 배경을 지우지 않고 흰 바탕 틀로 다시 연다. `allow-same-origin`은 페이지가 틀을 채우고 높이를 재기 위한 것이며 틀 안에서는 스크립트가 돌지 않는다. 틀은 내용 높이만큼 커지고 읽기 창이 스크롤한다.
-- 메일 원격 이미지(`mail_image.go`, `GET /api/mail/image`): 서버가 대신 받아 보내므로 보낸 사람에게 브라우저의 쿠키·referrer·주소가 가지 않는다(열람 사실은 ser8 주소로 드러날 수 있다). `http`·`https`의 80·443 포트만, 사용자 정보 없는 URL만 받는다. 해석한 주소가 하나라도 공인 주소가 아니면 거절하고(IMAP과 같은 `publicMailAddr`), 검사한 IP로 직접 접속하며, 리디렉트는 3번까지 매번 같은 검사를 하고 `Referer`를 지운다. 응답은 200과 래스터 이미지 형식(`image/png`·`jpeg`·`gif`·`webp`·`avif`·`bmp`, SVG 제외)만 10MiB까지 넘기고, `Content-Security-Policy: default-src 'none'; sandbox`와 `nosniff`를 붙인다. URL은 로그에 남기지 않는다.
+- 메일 원격 이미지(`mail_image.go`, `GET /api/mail/image`): 서버가 대신 받아 보내므로 보낸 사람에게 브라우저의 쿠키·referrer·주소가 가지 않는다(열람 사실은 서버 주소로 드러날 수 있다). `http`·`https`의 80·443 포트만, 사용자 정보 없는 URL만 받는다. 해석한 주소가 하나라도 공인 주소가 아니면 거절하고(IMAP과 같은 `publicMailAddr`), 검사한 IP로 직접 접속하며, 리디렉트는 3번까지 매번 같은 검사를 하고 `Referer`를 지운다. 응답은 200과 래스터 이미지 형식(`image/png`·`jpeg`·`gif`·`webp`·`avif`·`bmp`, SVG 제외)만 10MiB까지 넘기고, `Content-Security-Policy: default-src 'none'; sandbox`와 `nosniff`를 붙인다. URL은 로그에 남기지 않는다.
 - IMAP 접속 대상(`mail_imap.go`): 포트는 993(암시적 TLS, 인증서·호스트 이름 검증)만 쓴다. 호스트는 IP 리터럴이 아닌 소문자 도메인 이름만 받고, 해석한 주소가 하나라도 공인 주소가 아니면(loopback·사설·링크 로컬·CGNAT `100.64.0.0/10`·ULA·멀티캐스트·미지정) 400으로 거절한다. 검사한 IP로 직접 접속해 DNS 재바인딩을 막는다. 연결·로그인·조회 전체는 20초 안에 끝나야 한다. 비밀번호는 요청 처리 중 메모리에만 있고, 호스트·사용자 이름·비밀번호·IMAP 응답 원문은 로그에 남기지 않는다.
 
 ### 서버 경계
@@ -73,7 +73,7 @@ flowchart LR
 | `internal/economy` | ECOS 주요 통계(`GET /api/economy/indicators`) |
 | `internal/githubrepos` | 고른 GitHub 공개 저장소 요약(`GET /api/github/repos`, `Register`). 메모리에만 저장소별 캐시(최대 200개, 오래 안 쓴 것부터 버림) |
 | `internal/hackathons` | 공모전 목록(`GET /api/hackathons`), 계정별 표시(`/api/contest-marks`), 공모전 하네스('공모전 하네스' 절: `harness_export.go` 자료 검사, `harness.go` ssh 받기·저장·`/api/contest-harness`·`RunHarness`·새로고침 받기 `PullHarnessSoon`, `harness_alerts.go` 바뀐 것 알림·`/contest` 답 `HarnessAnswer`, `harness_panel.go` 공모전 봇 패널의 보기 `HarnessPanel`, `harness_host.go` 자료에 실린 VM 상태 검사·저장·`VMReading`, `harness_finals.go` 최종 PDF 검사·스레드 첨부·내려받기). 출처 파일(`hackathons_<출처>.go`)과 `testdata/`도 함께 옮겼고 파일 이름은 그대로다 |
-| `internal/serverstatus` | 서버 컴퓨터(ser8) 상태(`/api/server-status*`, `Register`, '서버 상태' 절): `serverstatus.go`(설정·라우트·수집 주기·소유자 확인), `collect.go`(`/proc`·`/sys`·statfs 읽기), `gpu.go`(그래픽카드), `units.go`(감시 서비스와 상태 변화 기록), `backup.go`(ser8 백업), `judge.go`(판정 `Judge`·기준값), `freeze.go`(멈춤의 징후: 부하·큰 프로세스·Orca 응답), `history.go`(1분 샘플), `processes.go`(메모리 상위 프로세스), `alerts.go`(알림 판단 `SendAlerts`와 `/status` 답 `Summary`), `vm.go`(공모전 VM의 보기와 판정, `WatchVM`). `main.go`가 `go Run()`으로 수집을 시작한다 |
+| `internal/serverstatus` | 서버 컴퓨터 상태(`/api/server-status*`, `Register`, '서버 상태' 절): `serverstatus.go`(설정·라우트·수집 주기·소유자 확인), `collect.go`(`/proc`·`/sys`·statfs 읽기), `gpu.go`(그래픽카드), `units.go`(감시 서비스와 상태 변화 기록), `backup.go`(서버 백업), `judge.go`(판정 `Judge`·기준값), `freeze.go`(멈춤의 징후: 부하·큰 프로세스·Orca 응답), `history.go`(1분 샘플), `processes.go`(메모리 상위 프로세스), `alerts.go`(알림 판단 `SendAlerts`와 `/status` 답 `Summary`), `vm.go`(공모전 VM의 보기와 판정, `WatchVM`). `main.go`가 `go Run()`으로 수집을 시작한다 |
 | `internal/discord` | 디스코드 봇 둘('디스코드 봇' 절): 서버 상태 봇과 공모전 봇은 이름·아이콘·토큰이 다른 별도 Discord 애플리케이션이다. `discord.go`(설정 `LoadStatus`·`LoadContest`, 자기 채널로 보내는 `Post`, 자기 명령만 덮어쓰는 guild 명령 등록 `RegisterCommands`), `gateway.go`·`websocket.go`(봇마다 여는 gateway 연결 `StartGateway`: 명령과 버튼(interaction)을 여기로 받고, 공모전 봇은 `DISCORD_CONTEST_GATEWAY=1`이면 스레드의 글도 읽는다), `interactions.go`(받은 interaction에 답하기: 답을 쓰는 함수 묶음 `Answers`, 소유자 확인, Discord 사용자별 요청 제한, interaction 콜백으로 답 보내기), `panel.go`(공모전 봇이 채널에 하나 두고 고쳐 쓰는 패널 메시지 `KeepPanel`·`Update`, 보기 버튼, 호출자가 보기를 쓰는 `Embed`), `contest_controls.go`(공모전 스레드 알림 `ThreadAlert`·닫기 `CloseThread`와 명령 버튼), `thread_messages.go`(공모전 스레드에 쓴 소유자의 글을 `answer`로 보낸다). 무엇을 말할지는 모르고 `main.go`가 넘긴 함수로 보낸다. 봇 토큰은 이 패키지 밖으로 나가지 않는다 |
 | `internal/testutil` | 기능 패키지 테스트가 같이 쓰는 요청 도우미(`Authed` 대역, `OAuth` 테스트 클라이언트, 쿠키 검사). 테스트만 import한다 |
 
@@ -81,7 +81,7 @@ flowchart LR
 
 DB를 사용하는 핸들러는 그 패키지의 서버 구조체(`cmd/server`의 `*server`, `internal/hackathons`의 `*hackathons.Server` 등)의 메서드로 만들고 DB·설정을 주입한다. 흐름은 핸들러의 입력 해석 → 리소스별 처리 → SQL 또는 외부 API다. 단순 CRUD를 위한 별도 서비스·저장소 인터페이스 계층은 만들지 않는다. 공유 로직이 실제로 필요해질 때만 분리한다.
 
-DB·상위 API가 꺼져도 다른 리소스의 요청을 불필요하게 묶어 실패시키지 않는다. 핸들러 검증은 `httptest`로 하며 ser8 전용 서버를 `go run`으로 실행하지 않는다.
+DB·상위 API가 꺼져도 다른 리소스의 요청을 불필요하게 묶어 실패시키지 않는다. 핸들러 검증은 `httptest`로 하며 운영 서버 전용인 Go 서버를 `go run`으로 실행하지 않는다.
 
 ## 4. API: 현재 구현과 설계의 구분
 
@@ -130,7 +130,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | PUT | `/api/contest-harness/approvals/{id}` | 소유자 계정·동일 출처 | `{"approved": boolean}`. `true`는 저장된 자료에서 게이트 통과인 공모전을 진행으로 고르고, `false`는 보류로 되돌린다. 204, 잘못된 입력 400, 다른 계정 또는 명령 연동 꺼짐 403, 게이트 통과가 아닌 공모전 404 |
 | PUT | `/api/contest-harness/auto-start` | 소유자 계정·동일 출처 | `{"enabled": boolean}`. 자동 시작을 켜거나 끄고 멈춘 코드를 지운다. 켜면 받기를 하나 앞당긴다. 204, 잘못된 입력 400, 다른 계정 또는 명령 연동 꺼짐 403 |
 | GET | `/api/contest-harness/finals/{id}/{sha256}` | 소유자 계정 | 저장된 자료에서 제출 승인 대기인 공모전의 `final_files`에 그 해시로 있고 받을 수 있는(15MB 이하) 최종 PDF를 그때마다 VM의 `fetch_final`로 받아 그대로 내려준다(`application/pdf`, `Content-Disposition: attachment`, `Cache-Control: no-store`, 저장하지 않음). `HEAD` 405, `Sec-Fetch-Site: same-origin`이 아니면 403, 잘못된 id·해시 400, 다른 계정 또는 명령 연동 꺼짐 403, 목록에 없거나 받을 수 없는 파일 404, VM이 내주지 않거나 해시가 다르면 502 |
-| GET | `/api/server-status` | `DASHBOARD_STATUS_EMAIL` 소유자만 | 200 `ServerStatus`: 서버가 1분마다 읽은 최신 상태(판정·이유·기준값, CPU·부하, 메모리·스왑, 그래픽카드, 디스크, 켜진 시간, 네트워크, 온도, 감시 서비스, ser8 백업, 읽지 못한 부분). 요청이 읽기를 일으키지 않는다. 소유자가 아닌 계정 403, 서버 시작 직후 첫 읽기 전 503 |
+| GET | `/api/server-status` | `DASHBOARD_STATUS_EMAIL` 소유자만 | 200 `ServerStatus`: 서버가 1분마다 읽은 최신 상태(판정·이유·기준값, CPU·부하, 메모리·스왑, 그래픽카드, 디스크, 켜진 시간, 네트워크, 온도, 감시 서비스, 서버 백업, 읽지 못한 부분). 요청이 읽기를 일으키지 않는다. 소유자가 아닌 계정 403, 서버 시작 직후 첫 읽기 전 503 |
 | GET | `/api/server-status/history` | 같음 | 200 `ServerSample[]`: 지난 24시간의 1분 샘플(CPU·메모리·가장 찬 디스크·그래픽카드 사용률과 전용 메모리 퍼센트), 오래된 것부터. 소유자가 아닌 계정 403 |
 | GET | `/api/server-status/processes` | 같음 | 200 `ServerProcess[]`: 상주 메모리(`VmRSS`)가 큰 프로세스 10개(사용자 계정 이름·`comm` 이름·바이트), 요청할 때 `/proc`에서 읽는다. 명령줄 인자는 읽지 않는다. 소유자가 아닌 계정 403 |
 | GET | `/api/server-status/vm` | 같음 | 200 `VmStatus`: 공모전 VM('서버 상태' 절의 '공모전 VM'). 공모전 하네스 받기가 남긴 마지막 VM 상태(켜진 시간, CPU·부하, 메모리·스왑, 루트 디스크, 하네스 컨테이너)와 받은 시각, 마지막 받기의 시각·실패 코드, 온라인 여부, VM만의 판정·이유. 하네스 받기가 꺼져 있으면 `enabled: false`와 빈 값. 요청할 때 DB에서 읽는다. 소유자가 아닌 계정 403 |
@@ -158,7 +158,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 
 `/`은 홈페이지를 제공하며 미구현 `/api/*`는 404다. 제거된 `/api/layout`은 410 Gone으로 응답해 구버전 탭이 이를 정상 빈 배치로 해석하지 않게 한다. 배치 읽기·쓰기 기능은 제공하지 않는다. Todo 입력은 본문 1MiB 제한을 포함해 오류 시 400, 없음 404다.
 
-화면은 주소의 해시로 고른다(`web/src/lib/route.ts`). 공모전 화면의 탭은 각자 해시를 가진다: 신청 `#/hackathons`, 진행 `#/hackathons/progress`, 확인 필요 `#/hackathons/attention`(모르는 하위 주소는 신청). 탭 막대는 `layout/PageTabs.tsx`다. 탭을 바꾸면 기록이 하나 쌓여 브라우저 뒤로가기가 앞 탭으로 가고, 첫 탭에서 한 번 더 누르면 대시보드로 나간다. 서버 상태 위젯에서 들어가는 자세히 보기는 `#/server`이고, 탭이 둘이다: ser8 `#/server/ser8`(`#/server`와 모르는 하위 주소도 ser8), oracle(공모전 VM) `#/server/oracle`. 탭 이름 옆 점이 그 컴퓨터의 판정(정상·주의·문제)이다. 옛 주식 주소(`#/stocks…`)는 주식 서비스로 넘긴다('주식 서비스'). 해시는 서버로 가지 않으므로 새로 고침·직접 링크도 `/` 하나로 열린다.
+화면은 주소의 해시로 고른다(`web/src/lib/route.ts`). 공모전 화면의 탭은 각자 해시를 가진다: 신청 `#/hackathons`, 진행 `#/hackathons/progress`, 확인 필요 `#/hackathons/attention`(모르는 하위 주소는 신청). 탭 막대는 `layout/PageTabs.tsx`다. 탭을 바꾸면 기록이 하나 쌓여 브라우저 뒤로가기가 앞 탭으로 가고, 첫 탭에서 한 번 더 누르면 대시보드로 나간다. 서버 상태 위젯에서 들어가는 자세히 보기는 `#/server`이고, 탭이 둘이다: 대시보드 서버 `#/server`(모르는 하위 주소도 이 탭), oracle(공모전 VM) `#/server/oracle`. 탭 이름 옆 점이 그 컴퓨터의 판정(정상·주의·문제)이다. 옛 주식 주소(`#/stocks…`)는 주식 서비스로 넘긴다('주식 서비스'). 해시는 서버로 가지 않으므로 새로 고침·직접 링크도 `/` 하나로 열린다.
 
 빠른 검색(`web/src/palette/`)은 모든 화면 위에 뜨는 모달 `<dialog>`다. `CommandPalette.tsx`가 `window`의 keydown에서 `/`·Ctrl/⌘+K(검색)와 `?`(단축키 도움말)를 받고, 입력 칸(`input`·`textarea`·`select`·편집 가능 요소)에 쓰는 중이거나 한글 조합 중이면 무시한다. 항목은 이 브라우저의 캐시(`links`, `todos`, `memo`, `timetableSettings`, 현재 학기 시간표)로 바로 만들고, 열 때 그 캐시들을 한 번 갱신한다. 항목 목록과 검색은 `paletteItems.ts`(대소문자·전각 무시, 모든 단어 포함, 제목 일치 먼저, 최대 50개)다. 할 일·메모로 가기는 `lib/jump.ts`에 요청을 남기고 대시보드로 이동하며, 그 항목을 가진 위젯(`TodoWidget`, `MemoWidget`)이 항목을 화면 가운데로 스크롤하고 한 번 깜빡인 뒤 요청을 지운다. 위젯이 탭 묶음의 숨은 탭에 있으면 `GroupWidget`이 그 탭을 연다. 5초 안에 받는 위젯이 없으면 요청은 버린다.
 
@@ -169,12 +169,12 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 - 외부 응답 원문을 클라이언트나 로그에 전달하지 않는다. 로그에는 비밀값·개인정보를 제거한 진단 정보만 남긴다.
 - 인증 응답 4개는 `Cache-Control: no-store`다. 토큰 조회·저장용 공개 API, eclass 제출·발송 API는 제공하지 않는다. Calendar 쓰기는 위 세 API로 `primary` 일정만 다룬다.
 
-## 5. ser8·외부 연동 장애
+## 5. 서버·외부 연동 장애
 
 | 상황 | 표시·처리 |
 |---|---|
 | 페이지를 처음 열었고 캐시도 없음 | 시계·검색·모션은 동작한다. 자료 위젯은 미수집/설정 필요 상태, 링크는 빈 목록, 배치는 로컬 기본값을 표시한다. 가짜 학교·일정 데이터를 채우지 않는다. |
-| ser8 또는 Tailscale 접속 실패 | 서버 자료는 마지막 캐시와 성공 시각·연결 오류를 표시한다. 날씨·학교 직접 조회는 별도로 실행한다. 저장 버튼의 실패와 미저장 입력을 명시한다. |
+| 서버 또는 Tailscale 접속 실패 | 서버 자료는 마지막 캐시와 성공 시각·연결 오류를 표시한다. 날씨·학교 직접 조회는 별도로 실행한다. 저장 버튼의 실패와 미저장 입력을 명시한다. |
 | Open-Meteo 실패 | 같은 위치의 이전 캐시·시각·오류를 표시한다. 위치를 변경했다면 이전 캐시를 초기화하고 새 위치의 미수집/오류 상태를 표시한다. |
 | eclass 로그인 만료·파싱 실패 | eclass 스냅샷을 유지하고 로그인/연동 오류를 표시한다. FOR-S·날씨·서버 캐시는 지우지 않는다. |
 | FOR-S 조회 실패·서버 저장 실패 | 이전 시간표를 유지하고 가져오기 실패를 표시한다. 실패 응답이나 미저장 새 학기를 기존 학기에 덮어쓰지 않는다. |
@@ -187,12 +187,12 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 
 - 서버와 홈페이지는 같은 출처를 사용한다. 학교 사이트는 CORS 및 세션 정책을 별도 확인해야 한다.
 - 개인 데이터는 브라우저 저장소와 SQLite에 저장되므로 OS·브라우저 프로필 접근 통제에 의존한다.
-- 접속 경로는 tailnet 하나다: `https://ser8.tail2ba958.ts.net`을 `tailscale serve`가 `http://100.88.225.5:8090`으로 연결한다. 인터넷에서 닿는 주소는 없다. 서버는 로그인 없이 `tailscale serve`가 요청에 붙이는 `Tailscale-User-Login`(요청한 기기의 tailnet 사용자. serve는 클라이언트가 보낸 같은 이름의 헤더를 지우고 붙인다)을 계정으로 믿는다. 이 헤더는 serve를 거치지 않으면 누구나 꾸밀 수 있으므로, 서버는 연결을 받을 때 상대가 **ser8 안의 root 소유 소켓**(tailscaled)인지 확인하고 아니면 한 바이트도 읽지 않고 닫는다(`cmd/server/listen.go`·`peer_linux.go`): `/proc/net/tcp`에서 그 연결의 상대 소켓 행을 찾아 `uid`가 0이고, 연결된 상태이며, 프로세스가 아직 쥐고 있는(inode가 0이 아닌) 소켓일 때만 받는다. 프로세스가 이미 닫은 소켓은 커널이 uid 0으로 보여 주므로 inode를 함께 본다. 그래서 대시보드와 같은 계정으로 도는 cloudflared(예전 공개 주소 `dash.eno74.party`의 터널), ser8의 다른 계정, 포트로 직접 들어온 tailnet 기기(다른 컴퓨터라 행이 없다)는 모두 거절되고, 거절은 1분에 한 줄 `refused a connection from uid N on this machine` 또는 `refused a connection that is not from this machine`으로 남는다. 받기 전에 상대가 이미 닫은 연결(브라우저가 요청을 취소해 `tailscale serve`가 연결하던 것을 버린 경우)은 로그 없이 닫는다. Cloudflare의 공개 호스트 이름이 남아 있어도 그 주소는 502만 돌려준다. 고정 바인드 `100.88.225.5:8090`과 serve 구성은 서로 의존하므로 함께 확인하고 임의로 바꾸지 않는다. tailscaled를 root가 아닌 계정으로 돌리면 `tailscaledUID`도 바꿔야 한다.
+- 접속 경로는 tailnet 하나다: `https://<서버>.<tailnet>.ts.net`을 `tailscale serve`가 `http://<서버의 tailnet 주소>:8090`으로 연결한다. 인터넷에서 닿는 주소는 없다. 서버는 로그인 없이 `tailscale serve`가 요청에 붙이는 `Tailscale-User-Login`(요청한 기기의 tailnet 사용자. serve는 클라이언트가 보낸 같은 이름의 헤더를 지우고 붙인다)을 계정으로 믿는다. 이 헤더는 serve를 거치지 않으면 누구나 꾸밀 수 있으므로, 서버는 연결을 받을 때 상대가 **서버 안의 root 소유 소켓**(tailscaled)인지 확인하고 아니면 한 바이트도 읽지 않고 닫는다(`cmd/server/listen.go`·`peer_linux.go`): `/proc/net/tcp`에서 그 연결의 상대 소켓 행을 찾아 `uid`가 0이고, 연결된 상태이며, 프로세스가 아직 쥐고 있는(inode가 0이 아닌) 소켓일 때만 받는다. 프로세스가 이미 닫은 소켓은 커널이 uid 0으로 보여 주므로 inode를 함께 본다. 그래서 대시보드와 같은 계정으로 도는 cloudflared(예전 공개 주소의 터널), 서버의 다른 계정, 포트로 직접 들어온 tailnet 기기(다른 컴퓨터라 행이 없다)는 모두 거절되고, 거절은 1분에 한 줄 `refused a connection from uid N on this machine` 또는 `refused a connection that is not from this machine`으로 남는다. 받기 전에 상대가 이미 닫은 연결(브라우저가 요청을 취소해 `tailscale serve`가 연결하던 것을 버린 경우)은 로그 없이 닫는다. Cloudflare의 공개 호스트 이름이 남아 있어도 그 주소는 502만 돌려준다. 고정 바인드 `<서버의 tailnet 주소>:8090`과 serve 구성은 서로 의존하므로 함께 확인하고 임의로 바꾸지 않는다. tailscaled를 root가 아닌 계정으로 돌리면 `tailscaledUID`도 바꿔야 한다.
 
 | 환경변수 | 상태·역할 |
 |---|---|
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 필수. Google 웹 애플리케이션 OAuth 클라이언트 자격 증명 |
-| `GOOGLE_REDIRECT_URL` | 필수. 캘린더 동의의 redirect URI: 대시보드를 여는 tailnet 주소의 HTTPS·호스트·`/api/calendar/callback` 경로. 예: `https://ser8.<tailnet>.ts.net/api/calendar/callback`. Gmail 연결(`/api/mail/gmail/callback`)과 디스코드 메시지의 대시보드 링크도 이 주소의 출처를 쓴다 |
+| `GOOGLE_REDIRECT_URL` | 필수. 캘린더 동의의 redirect URI: 대시보드를 여는 tailnet 주소의 HTTPS·호스트·`/api/calendar/callback` 경로. 예: `https://<서버>.<tailnet>.ts.net/api/calendar/callback`. Gmail 연결(`/api/mail/gmail/callback`)과 디스코드 메시지의 대시보드 링크도 이 주소의 출처를 쓴다 |
 | `DASHBOARD_TOKEN_KEY` | 필수. `openssl rand -base64 32`로 생성한 32바이트 키의 base64 값. 계정별 refresh token을 AES-256-GCM으로 암호화 |
 | `DASHBOARD_TAILNET_LOGINS` | 필수. 대시보드를 쓸 수 있는 tailnet 로그인(쉼표 구분, 대소문자 무시. 예: `owner@example.com`). 기본값이 없고 비어 있으면 서버가 시작하지 않는다. 계정은 이 로그인과 이메일이 같은 `users` 행이며 없으면 첫 요청에 만든다 |
 | `DASHBOARD_DB` | SQLite 파일 경로. 비어 있으면 작업 디렉터리의 `dashboard.db` |
@@ -200,7 +200,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | `DASHBOARD_STOCKS_URL` | 선택. 주식 서비스의 https origin(경로·쿼리 없이, 토큰이 가므로 `http`는 루프백 주소에만 허용). 비우면 `https://stocks.eno74.party`. 형식이 틀리면 서버가 시작하지 않는다 |
 | `DASHBOARD_STOCKS_SUMMARY_TOKEN` | 선택. 주식 서비스의 `STOCKS_SUMMARY_TOKEN`과 같은 값(`openssl rand -base64 48`). 앞뒤 공백을 빼고 32자 이상이어야 요약 카드가 켜지고, 아니면 `/api/stocks-summary`는 503(변수 이름만 로그). 서버만 읽고 서비스로만 보낸다 |
 | `DASHBOARD_STATUS_EMAIL` | 선택. 서버 상태(`/api/server-status*`)를 볼 단 하나의 계정 이메일. 앞뒤 공백·대소문자를 무시하며 비우면 아무도 보지 못한다(403). 프로세스 사용자·서비스 이름이 서버 내부를 드러내므로 소유자에게만 보인다 |
-| `DASHBOARD_STATUS_UNITS` | 선택. 감시할 서비스, 쉼표 구분. 항목은 `[이름표=]유닛`(시스템 유닛, `systemctl show`), `[이름표=]user:유닛`(대시보드가 도는 계정의 사용자 유닛, `systemctl --user show`), `[이름표=]user:계정/유닛`(다른 계정의 사용자 유닛, 접미사가 없으면 `.service`), `[이름표=]podman:계정/컨테이너`(다른 계정의 rootless Podman 컨테이너), `[이름표=]proc:이름`(그 `comm` 이름의 프로세스가 도는지). `계정/` 항목은 그 계정에 상태 보고(`deploy/status-report`)를 설치해야 읽힌다('서버 상태' 절). 이름표가 없으면 유닛·컨테이너·프로세스 이름이 이름표다(계정이 달라도 이름이 같으면 이름표를 붙인다). 예: `web=web.service,user:tunnel,backup.timer,user:pods/notes,blog=podman:pods/blog,vault=proc:vault`. 형식이 틀린 항목은 몇 번째인지만 로그에 남기고 건너뛴다. 실제 목록은 저장소에 넣지 않고 ser8 `server.env`에만 둔다 |
+| `DASHBOARD_STATUS_UNITS` | 선택. 감시할 서비스, 쉼표 구분. 항목은 `[이름표=]유닛`(시스템 유닛, `systemctl show`), `[이름표=]user:유닛`(대시보드가 도는 계정의 사용자 유닛, `systemctl --user show`), `[이름표=]user:계정/유닛`(다른 계정의 사용자 유닛, 접미사가 없으면 `.service`), `[이름표=]podman:계정/컨테이너`(다른 계정의 rootless Podman 컨테이너), `[이름표=]proc:이름`(그 `comm` 이름의 프로세스가 도는지). `계정/` 항목은 그 계정에 상태 보고(`deploy/status-report`)를 설치해야 읽힌다('서버 상태' 절). 이름표가 없으면 유닛·컨테이너·프로세스 이름이 이름표다(계정이 달라도 이름이 같으면 이름표를 붙인다). 예: `web=web.service,user:tunnel,backup.timer,user:pods/notes,blog=podman:pods/blog,vault=proc:vault`. 형식이 틀린 항목은 몇 번째인지만 로그에 남기고 건너뛴다. 실제 목록은 저장소에 넣지 않고 서버 `server.env`에만 둔다 |
 | `DASHBOARD_STATUS_CPU`, `DASHBOARD_STATUS_MEMORY`, `DASHBOARD_STATUS_DISK`, `DASHBOARD_STATUS_TEMPERATURE` | 선택. 판정 기준 `주의,문제`(퍼센트, 온도는 °C). 비우면 85,95(온도 80,90). `0 < 주의 ≤ 문제`가 아니면 변수 이름만 로그에 남기고 기본값을 쓴다 |
 | `DASHBOARD_STATUS_PROCESS_GB` | 선택. 프로세스 하나의 상주 메모리(RSS)가 이 크기(GB, 1024³바이트)를 넘으면 문제. 비우면 8이고 소수도 된다. 0보다 큰 수가 아니면 변수 이름만 로그에 남기고 8을 쓴다. 메모리 한도로 묶은 프로세스는 한도에서 커널이 끝내므로 한도보다 낮게 잡는다 |
 | `DASHBOARD_STATUS_ORCA_URLS` | 선택. Orca가 HTTP로 응답하는지 볼 주소(`http://호스트:포트`), 쉼표 구분. 하나라도 응답하면 정상이다. 비우면 검사하지 않고, 형식이 틀린 항목은 변수 이름과 순번만 로그에 남기고 건너뛴다 |
@@ -218,7 +218,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | `GITHUB_API_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://api.github.com` |
 | `GOOGLE_SUGGEST_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://suggestqueries.google.com/complete/search` |
 | `DEVEVENT_BASE_URL`, `DEVPOST_BASE_URL`, `DEVFOLIO_BASE_URL`, `UNSTOP_BASE_URL`, `MLH_BASE_URL`, `CONTESTKOREA_BASE_URL`, `LINKAREER_BASE_URL`, `THINKGOOD_BASE_URL`, `ALLCON_BASE_URL`, `WEVITY_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://raw.githubusercontent.com`(`/brave-people/Dev-Event/master/README.md`), `https://devpost.com`, `https://api.devfolio.co`, `https://unstop.com`, `https://www.mlh.com`, `https://www.contestkorea.com`, `https://api.linkareer.com`(GraphQL), `https://www.thinkcontest.com`, `https://www.all-con.co.kr`, `https://www.wevity.com` |
-| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_REDIRECT_URL` | 선택. Microsoft Entra 앱 등록(개인·조직 계정 모두) 자격 증명과 redirect URI(HTTPS, 경로 `/api/mail/microsoft/callback`, 예 `https://ser8.<tailnet>.ts.net/api/mail/microsoft/callback`). 셋 중 하나라도 없거나 redirect가 틀리면 Microsoft 메일만 꺼지고(503) 변수 이름만 로그에 남긴다. refresh token은 `DASHBOARD_TOKEN_KEY`로 암호화 |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_REDIRECT_URL` | 선택. Microsoft Entra 앱 등록(개인·조직 계정 모두) 자격 증명과 redirect URI(HTTPS, 경로 `/api/mail/microsoft/callback`, 예 `https://<서버>.<tailnet>.ts.net/api/mail/microsoft/callback`). 셋 중 하나라도 없거나 redirect가 틀리면 Microsoft 메일만 꺼지고(503) 변수 이름만 로그에 남긴다. refresh token은 `DASHBOARD_TOKEN_KEY`로 암호화 |
 | `GOOGLE_GMAIL_BASE_URL`, `MICROSOFT_AUTH_BASE_URL`, `MICROSOFT_GRAPH_BASE_URL` | 테스트용 상위 주소 재정의. 기본값은 `https://gmail.googleapis.com/gmail/v1`, `https://login.microsoftonline.com`, `https://graph.microsoft.com` |
 
 예전 주식 기능이 남긴 표(증권사 키 암호문 `stock_broker_links` 포함)는 DB와 백업에 그대로 있고 서버는 읽지 않는다. 지우는 절차는 [데이터 모델](data-model.md) '주식 표 정리'(소유자 승인 후 실행)다.
@@ -227,7 +227,7 @@ Google 인증 환경변수 4개나 `DASHBOARD_TAILNET_LOGINS`가 없거나 형�
 
 앱 인증은 tailnet 신원이다. 로그인·세션·로그아웃이 없고, 요청마다 `Tailscale-User-Login`이 `DASHBOARD_TAILNET_LOGINS`에 있는지 본다. 헤더가 없거나(태그된 기기) 둘 이상이거나 목록에 없으면 정적 파일을 포함한 모든 경로가 403이고, 웹은 '접속 확인' 카드로 알린다. 계정은 그 로그인과 이메일이 같은(대소문자 무시) `users` 행이다: 예전 Google 로그인으로 만든 계정을 그대로 잇고, 없으면 첫 요청에 만든다(`google_sub`는 `tailscale:<로그인>`). `DASHBOARD_STOCKS_EMAIL`·`DASHBOARD_STATUS_EMAIL`의 소유자 확인도 이 이메일로 한다. OAuth 임시 쿠키(`__Host-dashboard_calendar_oauth`·`__Host-dashboard_gmail_oauth`·`__Host-dashboard_ms_oauth`)는 `Secure`·`HttpOnly`·`SameSite=Lax`·`Path=/`, Domain 없음, 10분이다. tailnet 신원은 쿠키와 달리 어느 사이트가 일으킨 요청에도 실리므로 다른 사이트의 요청은 서버가 걸러 낸다(`origin.go`): 쓰기 요청은 `Origin`이 `https://<Host>`와 같아야 하고 `Origin`이 없으면 `Sec-Fetch-Site: same-origin`이어야 하며(아니면 403), `/api/` 읽기는 브라우저가 다른 사이트에서 왔다고 표시했으면(`Sec-Fetch-Site`가 있고 `same-origin`·`none`이 아님) 주소 이동(`Sec-Fetch-Mode: navigate`: 링크, OAuth 제공자의 콜백 복귀)만 받는다. 그래서 다른 페이지가 API를 이미지·스크립트·fetch로 부를 수 없다. 상위 주소 재정의 환경변수(`GOOGLE_*_URL`, `DORM_MEAL_BASE_URL`)는 HTTPS(테스트용 loopback HTTP 포함)만 받고 아니면 기본값을 쓴다. 모든 응답에 `frame-ancestors 'none'` CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`을 붙인다. 서버는 헤더 10초·요청 30초·응답 60초·유휴 120초 타임아웃을 둔다. 학식 상위 실패는 2분간 502로 기억하고 상위 요청은 한 번에 하나만 보낸다.
 
-인터넷에 열린 주소는 없다. tailnet ACL이 ser8의 443을 본인 기기에만 열어야 하고, 그 안에서도 허용 목록에 없는 tailnet 로그인은 403이다. 웹 클라이언트에 공통 비밀 키를 내장하지 않는다. 계정이 바뀌면 계정 캐시만 지우고 계정별·기기별 배치는 보존한다.
+인터넷에 열린 주소는 없다. tailnet ACL이 서버의 443을 본인 기기에만 열어야 하고, 그 안에서도 허용 목록에 없는 tailnet 로그인은 403이다. 웹 클라이언트에 공통 비밀 키를 내장하지 않는다. 계정이 바뀌면 계정 캐시만 지우고 계정별·기기별 배치는 보존한다.
 
 메일 비밀값 경계: Gmail은 캘린더 동의와 분리된 메일 전용 Google 동의(`https://www.googleapis.com/auth/gmail.readonly`)로 받은 refresh token을 Gmail 계정마다 `gmail_tokens`에 AES-256-GCM(AAD `gmail_tokens:<user_id>:<google_sub>`)으로 저장한다. 캘린더 동의는 Gmail 범위를 요청하지 않는다. Microsoft는 `Mail.Read`를 요청한다. 미리보기와 연 메일의 본문을 위해 본문을 읽을 수 있는 범위를 쓰므로, DB와 `DASHBOARD_TOKEN_KEY`가 함께 새면 연결된 메일함 전체를 읽을 수 있다(사용자 선택). 서버는 목록에는 본문을 미리보기 200자로만 줄여 응답하고, 본문 전체는 사용자가 연 메시지 하나만 응답하며 둘 다 저장·기록하지 않는다. Microsoft 토큰은 `microsoft_tokens`에 AES-256-GCM(AAD `microsoft_tokens:<user_id>`)으로 저장하고 Microsoft가 새 refresh token을 주면 바꿔 저장한다. 네이버·IMAP 앱 비밀번호는 서버에 저장하지 않는다. 브라우저가 IndexedDB `dashboard-mail`에 꺼낼 수 없는(`extractable: false`) AES-GCM 키로 암호화해 두고 `POST /api/mail/imap`·`POST /api/mail/imap/messages/{uid}` 본문으로만 보낸다. 이 방식은 저장소 파일 복사는 막지만 같은 출처에서 실행되는 스크립트(XSS·확장 프로그램)는 막지 못하므로 계정 비밀번호가 아닌 앱 비밀번호만 안내한다. 그래서 메일 HTML은 같은 출처의 문서에 직접 넣지 않고 스크립트가 돌지 않는 `sandbox` 틀에만 넣는다. 메일 요약(보낸 사람·제목·미리보기)은 계정 캐시이며 계정이 바뀌면 지운다. 연 메일의 본문은 메일 화면의 메모리에만 있고 화면을 떠나거나 계정이 바뀌면 사라진다.
 
@@ -247,7 +247,7 @@ Google 인증 환경변수 4개나 `DASHBOARD_TAILNET_LOGINS`가 없거나 형�
 
 ## 배포
 
-Windows에서 `powershell -ExecutionPolicy Bypass -File scripts/deploy.ps1`을 실행한다(PowerShell 7이면 `pwsh -File`). 기본값은 ser8의 `dashboard.service`에 맞춘 `-SshHost dashboard@ser8 -RemoteDir /home/dashboard/dashboard-web-sZSNs3WV -Binary dashboard-web-ser8-linux-amd64 -Unit dashboard -GoArch amd64`다.
+Windows에서 `powershell -ExecutionPolicy Bypass -File scripts/deploy.ps1`을 실행한다(PowerShell 7이면 `pwsh -File`). 배포할 곳은 저장소에 두지 않고 커밋하지 않는 `scripts/deploy.env`(`scripts/deploy.env.example`을 복사) 또는 환경변수에서 읽는다: `DASHBOARD_DEPLOY_SSH_HOST`(`-SshHost`, `<계정>@<서버>`), `DASHBOARD_DEPLOY_DIR`(`-RemoteDir`), `DASHBOARD_DEPLOY_BINARY`(`-Binary`). 인자, 환경변수, 파일 순으로 앞서고, 하나라도 없으면 빠진 이름을 알려 주고 빌드 전에 멈춘다. 값은 서버의 `dashboard.service`와 맞춘다. `-Unit`은 `dashboard`, `-GoArch`는 `amd64`가 기본값이다.
 
 1. `npm --prefix web run build`로 `web/dist`를 만든다.
 2. `GOOS=linux CGO_ENABLED=0`으로 `cmd/server`를 빌드한다(SQLite 드라이버가 순수 Go라 교차 빌드된다).
@@ -257,18 +257,18 @@ systemd 유닛은 `WorkingDirectory=<RemoteDir>`, `ExecStart=<RemoteDir>/<Binary
 
 ## Vaultwarden
 
-비밀번호 금고는 대시보드가 아니라 ser8의 Vaultwarden이 맡고, 대시보드에는 링크 목록의 바로가기 하나만 둔다. 구성은 `scripts/vaultwarden-setup.sh` 하나로 만든다. PowerShell에는 `<` 리디렉션이 없으므로 스크립트를 `scp`로 ser8 홈에 올린 뒤 `ssh -t dashboard@ser8 "sudo bash ~/vaultwarden-setup.sh"`로 실행하고, 끝나면 복사본을 지운다.
+비밀번호 금고는 대시보드가 아니라 서버의 Vaultwarden이 맡고, 대시보드에는 링크 목록의 바로가기 하나만 둔다. 구성은 `scripts/vaultwarden-setup.sh` 하나로 만든다. PowerShell에는 `<` 리디렉션이 없으므로 스크립트를 `scp`로 서버 홈에 올린 뒤 `ssh -t <계정>@<서버> "sudo bash ~/vaultwarden-setup.sh"`로 실행하고, 끝나면 복사본을 지운다.
 
 - 로그인 셸이 없는 전용 계정 `vaultwarden`의 rootless podman 컨테이너다. Quadlet 사용자 유닛 `vaultwarden.service`이고, linger를 켜서 재부팅 후 자동으로 시작한다. 이미지는 `podman-auto-update`가 갱신한다.
-- `127.0.0.1:8222`에만 바인드하고, `tailscale serve`가 `https://ser8.tail2ba958.ts.net:8443`(tailnet 전용)으로 연결한다. tailnet ACL이 8443을 본인 기기에만 열어야 한다는 전제는 '6절' 인증 결정과 같다.
-- 데이터는 `/home/vaultwarden/data`(700)에 있다. Vaultwarden 백업은 아직 없다. 대시보드 DB는 서버가 하루 한 번 `backups/`에 5일치 보관한다.
+- `127.0.0.1:8222`에만 바인드하고, `tailscale serve`가 `https://<서버>.<tailnet>.ts.net:8443`(tailnet 전용)으로 연결한다. tailnet ACL이 8443을 본인 기기에만 열어야 한다는 전제는 '6절' 인증 결정과 같다.
+- 데이터는 `<vaultwarden 계정의 홈>/data`(700)에 있다. Vaultwarden 백업은 아직 없다. 대시보드 DB는 서버가 하루 한 번 `backups/`에 5일치 보관한다.
 - 가입은 첫 계정을 만든 뒤 `SIGNUPS=false`로 다시 실행해 닫았다. 초대·비밀번호 힌트·관리자 페이지(`ADMIN_TOKEN`)는 쓰지 않는다.
 
 ## Google 캘린더 연결 설정
 
-1. Google Cloud 콘솔에서 **웹 애플리케이션** OAuth 클라이언트를 만든다. 승인된 redirect URI는 `https://ser8.<tailnet>.ts.net/api/calendar/callback`이며 `GOOGLE_REDIRECT_URL`과 일치해야 한다. redirect는 소유자의 브라우저가 따라가므로 tailnet 안에서만 열리는 주소여도 된다.
+1. Google Cloud 콘솔에서 **웹 애플리케이션** OAuth 클라이언트를 만든다. 승인된 redirect URI는 `https://<서버>.<tailnet>.ts.net/api/calendar/callback`이며 `GOOGLE_REDIRECT_URL`과 일치해야 한다. redirect는 소유자의 브라우저가 따라가므로 tailnet 안에서만 열리는 주소여도 된다.
 2. 데이터 액세스 범위에 `https://www.googleapis.com/auth/calendar.events`를 설정한다. 앱이 테스트 상태이면 사용할 Google 계정을 테스트 사용자에 추가한다.
-3. ser8의 `server.env`에 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`·`GOOGLE_REDIRECT_URL`·`DASHBOARD_TOKEN_KEY`·`DASHBOARD_TAILNET_LOGINS`를 설정한다. 암호화 키는 `openssl rand -base64 32`로 생성하고 실제 값은 저장소·로그에 남기지 않는다.
+3. 서버의 `server.env`에 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`·`GOOGLE_REDIRECT_URL`·`DASHBOARD_TOKEN_KEY`·`DASHBOARD_TAILNET_LOGINS`를 설정한다. 암호화 키는 `openssl rand -base64 32`로 생성하고 실제 값은 저장소·로그에 남기지 않는다.
 4. 첫 업데이트 전에 `dashboard.db`를 백업한다. 계정 도입 전 자료는 DB에 남지만 어느 계정에도 자동 귀속되지 않으며 API에서 보이지 않는다. 이미 계정에 귀속된 자료는 변경하지 않는다.
 
 OAuth 앱은 Google 심사 없이 '프로덕션'으로 게시한다. 민감한 범위(`calendar.events`)를 심사받지 않았으므로 동의 화면에 'Google에서 확인하지 않은 앱' 경고가 나오며 고급 → 계속으로 진행한다. 미심사 앱은 사용자 100명까지만 허용된다. '테스트' 상태에서 받은 refresh token은 7일 뒤 만료되므로 게시 후 각 계정이 위젯의 'Google 캘린더 연결'로 한 번 다시 동의한다. 비밀번호 변경·접근 해제·6개월 미사용으로 토큰이 폐기되면 캘린더는 403을 반환하며 같은 방법으로 다시 연결한다. `DASHBOARD_TOKEN_KEY`를 바꾸면 기존 토큰을 복호화할 수 없어 각 계정이 다시 연결해야 한다.
@@ -286,12 +286,12 @@ OAuth 앱은 Google 심사 없이 '프로덕션'으로 게시한다. 민감한 �
 
 ## 서버 상태
 
-대시보드 서버가 자기가 도는 컴퓨터(ser8)를 직접 읽는다(`internal/serverstatus`). ssh·sudo를 쓰지 않고 `dashboard` 계정 권한으로 읽을 수 있는 것만 읽는다.
+대시보드 서버가 자기가 도는 컴퓨터를 직접 읽는다(`internal/serverstatus`). ssh·sudo를 쓰지 않고 `dashboard` 계정 권한으로 읽을 수 있는 것만 읽는다.
 
 - 수집: 시작할 때 기준값을 한 번 읽고 10초 뒤부터 1분마다 읽는다. CPU(`/proc/stat`, 직전 읽기와의 차이)·부하(`/proc/loadavg`)·메모리(`/proc/meminfo`)·켜진 시간(`/proc/uptime`)·디스크(`/proc/self/mounts`의 `/dev/` 실제 파일 시스템을 `statfs`)·네트워크(`/proc/net/dev`)·온도(`/sys/class/hwmon`)와 감시 서비스다. 감시 서비스는 시스템 유닛 전부를 `systemctl show --timestamp=unix` 한 번에, 사용자 유닛을 `systemctl --user show` 한 번에 읽고, 타이머가 있으면 타이머가 띄우는 서비스(`Triggers`)를 한 번 더 읽는다. 다른 계정의 항목(`user:계정/…`, `podman:계정/…`)은 계정마다 상태 보고에 한 번 묻는다(아래). `proc:` 항목이 있을 때만 `/proc/<pid>/status`의 이름을 훑는다. systemctl은 비밀값이 든 서버 환경을 물려받지 않게 최소 환경(`LC_ALL=C`, 사용자 유닛이면 `XDG_RUNTIME_DIR=/run/user/<uid>`)으로 5초 제한을 두고 실행한다. 프로세스 목록은 요청할 때만 읽는다.
 - 그래픽카드(`gpu.go`): `/sys/class/drm/card*/device` 중 `gpu_busy_percent`가 있는 첫 카드를 읽을 때마다 찾는다(번호는 부팅마다 바뀔 수 있다). `gpu_busy_percent`는 순간값이라 1초마다 읽어 두었다가 CPU처럼 직전 읽기 뒤의 평균으로 보인다. 메모리는 전용 메모리(`mem_info_vram_*`)를 보이고, 넘쳐서 시스템 메모리에서 빌린 양(`mem_info_gtt_used`)은 메모리 사용량에 이미 들어 있으므로 더하지 않고 따로 적는다. 모델 이름은 PCI 장치·리비전 번호로 `/usr/share/libdrm/amdgpu.ids`에서 찾는다. 카드가 없거나 값을 하나도 못 읽으면 화면에서 칸과 그래프를 숨기며 `unavailable`에 적지 않는다. 사용률과 메모리는 판정·알림에 쓰지 않는다(일하는 카드가 100%인 것은 정상이고 전용 메모리는 넘쳐도 동작한다). 온도는 hwmon 온도로 이미 판정한다.
 - 저장: 최신 읽기는 메모리에만 두고, 1분 샘플(CPU·메모리·가장 찬 디스크·그래픽카드 사용률과 전용 메모리)은 `server_samples`에 7일, 감시 서비스의 켜짐↔꺼짐 변화는 `server_unit_changes`에 90일(서비스마다 마지막 변화는 계속) 둔다([데이터 모델](data-model.md) 3절).
-- 백업(`backup.go`): ser8이 매일 04:20에 공모전 VM으로 보내는 백업의 유닛 `ser8-backup.service`·`ser8-backup.timer`를 감시 서비스와 따로 `systemctl show`로 1분마다 읽는다(`Result`, 시작·끝 시각, 타이머의 다음 시각). 유닛이 없는 컴퓨터에서는 칸을 숨긴다.
+- 백업(`backup.go`): 서버가 매일 04:20에 공모전 VM으로 보내는 백업의 유닛(이름은 상수 `backupService`·`backupTimer`)을 감시 서비스와 따로 `systemctl show`로 1분마다 읽는다(`Result`, 시작·끝 시각, 타이머의 다음 시각). 유닛이 없는 컴퓨터에서는 칸을 숨긴다.
   - 저장: systemd는 재부팅하면 지난 실행을 잊으므로 마지막 성공과 마지막 실패의 끝 시각을 `server_backup` 한 행에 둔다. 둘 중 늦은 쪽이 결과이고, 실패해도 마지막 성공 시각은 남는다. VM의 성공 표시 파일을 공모전 자료 받기에 싣는 대신 이렇게 한 이유: VM의 내보내기 프로그램과 자료 형식을 바꾸지 않고, 공모전 연동이 꺼져 있어도 보인다. 대신 백업이 끝나고 다음 읽기 전에 재부팅되거나, 대시보드가 멈춘 동안 백업과 재부팅이 모두 지나가면 그 실행은 기록되지 않는다.
   - 재부팅 뒤 실행한 적이 없어도 systemd의 `Result`는 `success`이므로 끝 시각이 있을 때만 실행으로 친다.
   - 판정: 마지막 성공이 36시간을 넘으면 이유 `backup`(주의)이다. 꺼짐과 백업 실패는 공모전 VM이 Discord로 따로 알리므로 이 이유는 알림에서 빼고 화면과 `/status`에만 보인다. 같은 까닭으로 백업 유닛은 `DASHBOARD_STATUS_UNITS`에 넣지 않는다.
@@ -308,13 +308,13 @@ OAuth 앱은 Google 심사 없이 '프로덕션'으로 게시한다. 민감한 �
   - 설치: 그 계정으로 한 번 `deploy/status-report/install.sh <대시보드 계정>`(root 불필요, 다시 실행하면 갱신). 스크립트가 `~/.local/lib/dashboard-status-report/report.py`와 `~/.config/systemd/user/dashboard-status-report.service`를 두고 켜며, 한 번 읽어 본 결과(유닛·컨테이너 수)를 출력한다. 로그인 없이 돌려면 그 계정에 linger가 켜져 있어야 한다. 그다음 `DASHBOARD_STATUS_UNITS`에 `podman:계정/컨테이너`나 `user:계정/유닛`을 더하고 대시보드를 재시작한다. 계정이나 컨테이너가 늘어도 설정만 더한다(상태 보고는 계정의 모든 유닛·컨테이너를 답한다).
 - 읽을 수 없는 것: 상태 보고가 없는 다른 계정의 사용자 유닛은 그 계정의 사용자 버스가 막혀 있어 `proc:`로 프로세스가 도는지만 본다(마지막 변화 시각은 대시보드가 처음 본 때부터). 온도는 hwmon이 내주는 센서만 있다. 한 부분을 못 읽으면 그 부분만 비우고 `unavailable`에 적으며 나머지는 그대로 보인다.
 - 알림: 봇이 켜져 있으면(`DISCORD_*`, '디스코드 봇' 절) `collect`가 읽을 때마다 `alerts.go`가 감시 서비스의 꺼짐·다시 켜짐과 판정(감시 서비스 꺼짐과 멈춤의 징후를 뺀 이유들로 다시 낸 것: 둘은 따로 알리므로)의 정상→주의·문제, 주의→문제, 정상으로 돌아옴을 채널에 보낸다. 멈춤의 징후는 부하, Orca, 프로세스마다 따로 알리고 풀리면 한 번 알린다: 판정에 묶으면 이미 문제일 때 새 징후가 묻힌다. 부하와 Orca는 이유가 붙은 읽기에 바로(이미 10분, 3번을 기다렸다), 프로세스는 2번 연속 읽혀야 보낸다. 새 상태가 서비스는 2번(약 2분), 판정은 3번(약 3분) 연속 읽혀야 보내고, 나쁜 소식을 보낸 항목은 30분 동안 같은 수준의 나쁜 소식을 다시 보내지 않는다(더 나빠지면 보낸다). 정상으로 돌아옴은 나쁜 소식을 보낸 항목에만 한 번 간다. 서비스를 읽지 못한 읽기는 세지 않는다. 알림 상태는 메모리에만 있고 모든 항목이 '정상이라고 말한 상태'에서 시작하므로, 재시작 직후에는 켜짐·정상 알림이 없고 그때 꺼져 있는 서비스만 2분 뒤 한 번 알린다. 보내지 못한 알림은 다음 읽기에 다시 보낸다. 메시지는 한두 줄: 무엇이, 지금 값(서비스 상태, 수치와 기준), 서울 시각, `#/server` 링크(로그인 redirect URL의 origin)다.
-- 공모전 VM: 공모전 하네스가 도는 VM(Ubuntu, `contest-vm`)은 ser8 밖이라 직접 읽지 않는다. 공모전 하네스 받기('공모전 하네스' 절, 5분마다 ssh 한 번)의 자료에 VM의 내보내기 프로그램이 읽은 `host`(켜진 시간, `/proc/stat` 누적 CPU 시간·코어 수·부하, `/proc/meminfo`, 루트 파일 시스템 statfs, `podman ps`의 하네스 컨테이너 상태·헬스·시작 시각)가 실려 오고, 하네스가 답하지 못한 오류 자료에도 실려 오므로 하네스가 죽어도 VM은 보인다. 새 포트나 ssh 키는 없다. `host`는 나머지 자료처럼 엄격히 검사하지만 따로 버린다: `host`가 틀리면 로그 `contest harness host: invalid:host.<부분>`만 남기고 공모전 자료는 그대로 받으며, 공모전 자료가 틀려도 `host`는 받는다. 마지막 `host`는 `harness_host`에 둔다([데이터 모델](data-model.md) 3절). CPU 사용률은 앞 `host`와의 누적 시간 차이(약 5분 평균)이고, 앞 것이 15분보다 오래됐거나 재부팅으로 줄었으면 비운다. 판정(`vm.go`)은 VM만의 것이고 ser8 판정·알림·`/status`에 들어가지 않는다: 마지막 수신이 15분을 넘으면 '응답 없음'과 주의, 1시간을 넘거나 받은 적이 없으면 문제(이유 `stale`, 값은 분), 컨테이너가 `running`이 아니거나 `unhealthy`면 문제, 컨테이너 상태를 읽지 못했으면 주의, CPU·메모리·디스크는 ser8과 같은 기준값. 서버 상태 화면의 '공모전 VM' 카드가 1분마다 `GET /api/server-status/vm`을 읽어 보인다.
-- 화면: 서버 상태 화면(`#/server`)은 ser8 탭과 oracle 탭으로 나뉜다. ser8 탭은 이 절의 ser8 상태 전부, oracle 탭(`web/src/serverstatus/VmBoard.tsx`)은 공모전 VM의 판정·온라인 여부·마지막 수신과 받기(실패 코드), CPU(코어·부하), 메모리·스왑, 루트 디스크(남은 공간), 하네스 컨테이너(상태·시작 시각·켜진 시간), 지난 24시간 그래프다. 그래프를 위해 받은 VM 상태를 받기마다 `harness_host_samples`에 7일 둔다. 두 탭 이름 옆 점은 각 판정이다(ser8은 캐시된 최신 상태, oracle은 1분마다 받는 `GET /api/server-status/vm`).
-- 확인: 배포 뒤 `systemctl is-active dashboard`, 서버 로그에 `server status units:`가 없는지, 소유자 계정으로 `#/server/ser8`을 열어 감시 서비스가 모두 켜짐이고 '상태 보고'가 모두 '받음'인지, `#/server/oracle`에서 공모전 VM이 온라인인지 본다. 로그인 없이 `/api/server-status`는 401이다. 상태 보고는 그 계정에서 `systemctl --user status dashboard-status-report`로 본다.
+- 공모전 VM: 공모전 하네스가 도는 VM(Ubuntu)은 서버 밖이라 직접 읽지 않는다. 공모전 하네스 받기('공모전 하네스' 절, 5분마다 ssh 한 번)의 자료에 VM의 내보내기 프로그램이 읽은 `host`(켜진 시간, `/proc/stat` 누적 CPU 시간·코어 수·부하, `/proc/meminfo`, 루트 파일 시스템 statfs, `podman ps`의 하네스 컨테이너 상태·헬스·시작 시각)가 실려 오고, 하네스가 답하지 못한 오류 자료에도 실려 오므로 하네스가 죽어도 VM은 보인다. 새 포트나 ssh 키는 없다. `host`는 나머지 자료처럼 엄격히 검사하지만 따로 버린다: `host`가 틀리면 로그 `contest harness host: invalid:host.<부분>`만 남기고 공모전 자료는 그대로 받으며, 공모전 자료가 틀려도 `host`는 받는다. 마지막 `host`는 `harness_host`에 둔다([데이터 모델](data-model.md) 3절). CPU 사용률은 앞 `host`와의 누적 시간 차이(약 5분 평균)이고, 앞 것이 15분보다 오래됐거나 재부팅으로 줄었으면 비운다. 판정(`vm.go`)은 VM만의 것이고 서버 판정·알림·`/status`에 들어가지 않는다: 마지막 수신이 15분을 넘으면 '응답 없음'과 주의, 1시간을 넘거나 받은 적이 없으면 문제(이유 `stale`, 값은 분), 컨테이너가 `running`이 아니거나 `unhealthy`면 문제, 컨테이너 상태를 읽지 못했으면 주의, CPU·메모리·디스크는 서버와 같은 기준값. 서버 상태 화면의 '공모전 VM' 카드가 1분마다 `GET /api/server-status/vm`을 읽어 보인다.
+- 화면: 서버 상태 화면(`#/server`)은 대시보드 서버 탭과 oracle 탭으로 나뉜다. 서버 탭은 이 절의 서버 상태 전부, oracle 탭(`web/src/serverstatus/VmBoard.tsx`)은 공모전 VM의 판정·온라인 여부·마지막 수신과 받기(실패 코드), CPU(코어·부하), 메모리·스왑, 루트 디스크(남은 공간), 하네스 컨테이너(상태·시작 시각·켜진 시간), 지난 24시간 그래프다. 그래프를 위해 받은 VM 상태를 받기마다 `harness_host_samples`에 7일 둔다. 두 탭 이름 옆 점은 각 판정이다(서버는 캐시된 최신 상태, oracle은 1분마다 받는 `GET /api/server-status/vm`).
+- 확인: 배포 뒤 `systemctl is-active dashboard`, 서버 로그에 `server status units:`가 없는지, 소유자 계정으로 `#/server`를 열어 감시 서비스가 모두 켜짐이고 '상태 보고'가 모두 '받음'인지, `#/server/oracle`에서 공모전 VM이 온라인인지 본다. 로그인 없이 `/api/server-status`는 401이다. 상태 보고는 그 계정에서 `systemctl --user status dashboard-status-report`로 본다.
 
 ## 공모전 하네스
 
-공모전 하네스(Autocontest-Harness)는 ser8이 아닌 VM에서 돈다(`Eno74/harness`의 `docs/contest-harness.md`). 대시보드는 보고를 받지 않고 직접 읽는다(`internal/hackathons/harness*.go`): 5분마다 `dashboard` 계정으로 ssh를 한 번 열면 VM의 `contest-export` 계정에 걸린 강제 명령이 JSON 하나를 출력하고 끝난다. 그 키로는 이 명령 하나만 실행되고, VM 쪽 계정·명령·키 등록은 `Eno74/harness`의 '대시보드 내보내기'가 맡는다.
+공모전 하네스(Autocontest-Harness)는 대시보드 서버가 아닌 VM에서 돈다(`Eno74/harness`의 `docs/contest-harness.md`). 대시보드는 보고를 받지 않고 직접 읽는다(`internal/hackathons/harness*.go`): 5분마다 `dashboard` 계정으로 ssh를 한 번 열면 VM의 `contest-export` 계정에 걸린 강제 명령이 JSON 하나를 출력하고 끝난다. 그 키로는 이 명령 하나만 실행되고, VM 쪽 계정·명령·키 등록은 `Eno74/harness`의 '대시보드 내보내기'가 맡는다.
 
 - 명령: `/usr/bin/ssh -F none -i <키> -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<고정한 known_hosts> -o GlobalKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o IdentityAgent=none … -T -- contest-export@<호스트>`. `ssh`를 `PATH`에서 찾지 않고 절대 경로로 실행한다. 설정 파일·에이전트·포워딩 없이, 고정한 호스트 키가 아니면 접속하지 않는다. 원격 명령은 보내지 않는다. 최소 환경(`PATH`, `LC_ALL=C`, `HOME`)으로 실행해 서버 환경의 비밀값을 넘기지 않는다. 60초 안에 끝나지 않거나 1MB를 넘게 출력하면 프로세스 그룹째 끝낸다. 표준 오류는 버린다. 받기는 5분마다 하고, 공모전 봇 패널의 새로고침이 하나를 앞당길 수 있다(앞 받기를 시작한 지 1분이 지났을 때만).
 - 자료(version 1): `{"version":1,"generated_at":RFC3339,"counts":{상태:수},"entries":[{id,title,organizer,url,deadline,state,type,level,priority,questions,reasons,latest_score,updated_at}],"attention":[{id,code,next}],"host":{…}}`, 실패하면 종료 코드 1과 `{"version":1,"error":"<코드>","host":{…}}`(겹친 호출은 `busy`), ssh 자체가 실패하면 빈 출력과 255. `attention.code`는 막힘 코드를 `, `로 이은 것(없으면 `none`), `next`는 다음 조치 코드(`user_submit_approval` 등)다. `host`는 없어도 되고, 있으면 `{"uptime":초,"cpu":{"cores","total","idle","load":[3]},"memory":{"total","available","swap_total","swap_free"},"disk":{"total","free","available"},"container":{"state","health","started_at":유닉스 초|null}}`이며 각 부분은 `null`일 수 있다('서버 상태' 절의 '공모전 VM'). 바이트·jiffies는 0 이상 정수, `idle ≤ total`, `available ≤ total`, 디스크 `available ≤ free ≤ total`, 코어 1~4096, `state`는 `[a-z][a-z-]` 32자, `health`는 `[a-z]` 32자까지.
@@ -329,12 +329,12 @@ OAuth 앱은 Google 심사 없이 '프로덕션'으로 게시한다. 민감한 �
 
 ### 켜기 (소유자)
 
-ser8에서 한다. 호스트 주소와 키는 `server.env`와 `dashboard` 계정 홈에만 둔다. 저장소·채팅·로그에 붙여 넣지 않는다.
+서버에서 한다. 아래 `<홈>`은 `dashboard` 계정의 홈 디렉터리(절대 경로)다. 호스트 주소와 키는 `server.env`와 `dashboard` 계정 홈에만 둔다. 저장소·채팅·로그에 붙여 넣지 않는다.
 
-1. 키(이미 있으면 건너뛴다): `sudo -u dashboard ssh-keygen -t ed25519 -N '' -C dashboard-contest-export -f /home/dashboard/.ssh/contest-export`. 공개 키 `/home/dashboard/.ssh/contest-export.pub` 한 줄을 VM에 넣는 것은 `Eno74/harness`의 절차(`setup.sh --export-key`)다. 개인 키는 `dashboard` 계정 밖으로 옮기지 않는다.
-2. 호스트 키 고정: VM에서 `ssh contest-vm cat /etc/ssh/ssh_host_ed25519_key.pub`로 공개 키를 받아, 앞에 `DASHBOARD_CONTEST_EXPORT_HOST`와 똑같은 호스트 이름(또는 주소)을 붙인 한 줄(`<호스트> ssh-ed25519 AAAA…`)을 `/home/dashboard/.ssh/contest-export.known_hosts`에 쓴다(`dashboard` 소유, 600). `ssh-keyscan`으로 받았다면 `ssh-keygen -lf`의 지문이 VM에서 본 것과 같을 때만 쓴다.
-3. 손으로 한 번: `sudo -u dashboard ssh -F none -i /home/dashboard/.ssh/contest-export -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/home/dashboard/.ssh/contest-export.known_hosts contest-export@<호스트> | head -c 100` → `{"version":1,"generated_at":…`.
-4. `server.env`: `DASHBOARD_CONTEST_EXPORT_HOST=<호스트>`, `DASHBOARD_CONTEST_EXPORT_KEY=/home/dashboard/.ssh/contest-export`, `DASHBOARD_CONTEST_EXPORT_KNOWN_HOSTS=/home/dashboard/.ssh/contest-export.known_hosts`. 디스코드 알림과 `/contest`를 쓰려면 공모전 봇도 켠다('디스코드 봇' 절의 '공모전 봇 켜기').
+1. 키(이미 있으면 건너뛴다): `sudo -u dashboard ssh-keygen -t ed25519 -N '' -C dashboard-contest-export -f <홈>/.ssh/contest-export`. 공개 키 `<홈>/.ssh/contest-export.pub` 한 줄을 VM에 넣는 것은 `Eno74/harness`의 절차(`setup.sh --export-key`)다. 개인 키는 `dashboard` 계정 밖으로 옮기지 않는다.
+2. 호스트 키 고정: VM에서 `ssh <VM> cat /etc/ssh/ssh_host_ed25519_key.pub`로 공개 키를 받아, 앞에 `DASHBOARD_CONTEST_EXPORT_HOST`와 똑같은 호스트 이름(또는 주소)을 붙인 한 줄(`<호스트> ssh-ed25519 AAAA…`)을 `<홈>/.ssh/contest-export.known_hosts`에 쓴다(`dashboard` 소유, 600). `ssh-keyscan`으로 받았다면 `ssh-keygen -lf`의 지문이 VM에서 본 것과 같을 때만 쓴다.
+3. 손으로 한 번: `sudo -u dashboard ssh -F none -i <홈>/.ssh/contest-export -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<홈>/.ssh/contest-export.known_hosts contest-export@<호스트> | head -c 100` → `{"version":1,"generated_at":…`.
+4. `server.env`: `DASHBOARD_CONTEST_EXPORT_HOST=<호스트>`, `DASHBOARD_CONTEST_EXPORT_KEY=<홈>/.ssh/contest-export`, `DASHBOARD_CONTEST_EXPORT_KNOWN_HOSTS=<홈>/.ssh/contest-export.known_hosts`. 디스코드 알림과 `/contest`를 쓰려면 공모전 봇도 켠다('디스코드 봇' 절의 '공모전 봇 켜기').
 5. `sudo systemctl restart dashboard`. 로그(`journalctl -u dashboard`)에 `contest harness off:`가 없어야 하고, `contest harness pull: <코드>`가 이어지면 위 코드를 본다. `#/hackathons/progress`에 받은 시각이 보이고, 공모전 봇이 켜져 있으면 알림 채널에 패널이 생기고 디스코드에서 `/contest`가 목록을 답한다(봇이 명령을 다시 등록하므로 재시작 뒤 바로 보인다). 첫 자료는 알리지 않으므로 알림은 다음 변화부터 온다.
 
 끄려면 세 키를 비우고 재시작한다. 화면에는 "연동이 꺼져 있음"과 마지막으로 받은 자료가 남는다. 키를 없애려면 VM 쪽에서 `setup.sh --no-export-key`(`Eno74/harness`)를 하고 `dashboard`의 두 파일을 지운다.
@@ -392,13 +392,13 @@ ser8에서 한다. 호스트 주소와 키는 `server.env`와 `dashboard` 계정
 
 ### 소유자 체크리스트 (서버 상태 봇)
 
-값은 소유자가 ser8 `server.env`에 직접 넣는다. 저장소·채팅·로그에 붙여 넣지 않는다.
+값은 소유자가 서버 `server.env`에 직접 넣는다. 저장소·채팅·로그에 붙여 넣지 않는다.
 
 1. [Discord Developer Portal](https://discord.com/developers/applications) → **New Application**으로 앱을 만든다. **General Information**의 **Application ID** → `DISCORD_APP_ID`.
 2. **Bot** 탭 → **Reset Token**으로 토큰을 만들어 바로 `DISCORD_BOT_TOKEN`에 넣는다(다시 볼 수 없다). Privileged Gateway Intents는 모두 끈 채로 둔다(명령은 intent 없이 gateway로 온다). 남이 초대하지 못하게 **Installation**에서 Install Link를 None으로 바꾼 뒤 **Bot**의 **Public Bot**을 끈다.
 3. 서버 초대: **OAuth2** → **URL Generator**에서 scope `bot`·`applications.commands`, Bot Permissions `View Channels`·`Send Messages`를 골라 나온 주소로 자기 서버에 초대한다. 알림 채널이 비공개면 채널 권한에서 봇에게 보기·보내기를 허용한다.
 4. Discord 앱 **설정 → 고급 → 개발자 모드**를 켜고 우클릭 → ID 복사로 서버 ID → `DISCORD_GUILD_ID`, 알림 채널 ID → `DISCORD_CHANNEL_ID`, 자기 사용자 ID → `DISCORD_OWNER_USER_ID`.
-5. ser8 `server.env`에 위 다섯 키를 넣고 `sudo systemctl restart dashboard`. 로그(`journalctl -u dashboard`)에 `discord bot off`가 없어야 하고(있으면 이름이 찍힌 변수를 고친다), `discord commands:`도 없어야 한다.
+5. 서버 `server.env`에 위 다섯 키를 넣고 `sudo systemctl restart dashboard`. 로그(`journalctl -u dashboard`)에 `discord bot off`가 없어야 하고(있으면 이름이 찍힌 변수를 고친다), `discord commands:`도 없어야 한다.
 6. Developer Portal **General Information**의 **Interactions Endpoint URL**은 비워 둔다. 값이 있으면 Discord가 명령을 gateway가 아닌 그 주소로 보낸다. 서버가 시작할 때 스스로 비우며, 로그에 `Interactions Endpoint URL not removed`가 있으면 직접 지우고 저장한다. 로그에 `discord bot gateway: ready`가 나와야 한다.
 7. 확인: 그 서버의 채팅창에서 `/status` → 나만 보이는 요약(판정·CPU·메모리·그래픽카드·디스크·꺼진 서비스·`#/server` 링크). 다른 계정으로 쓰면 거절 문구. 알림은 덜 중요한 감시 서비스 하나를 3분쯤 멈췄다 다시 켜면 `🔴 서비스 꺼짐`과 `🟢 서비스 다시 켜짐` 두 메시지가 온다.
 
@@ -406,22 +406,22 @@ ser8에서 한다. 호스트 주소와 키는 `server.env`와 `dashboard` 계정
 
 ### 공모전 봇 켜기 (소유자)
 
-서버 상태 봇과 다른 이름·아이콘으로 보이도록 애플리케이션을 하나 더 만든다. 값은 ser8 `server.env`에만 넣는다.
+서버 상태 봇과 다른 이름·아이콘으로 보이도록 애플리케이션을 하나 더 만든다. 값은 서버 `server.env`에만 넣는다.
 
 1. [Discord Developer Portal](https://discord.com/developers/applications) → **New Application**으로 새 앱을 만든다(이 이름이 봇 이름이다). **General Information**에서 **App Icon**을 올리고, **Application ID** → `DISCORD_CONTEST_APP_ID`.
 2. **Bot** 탭 → **Reset Token**으로 토큰을 만들어 바로 `DISCORD_CONTEST_BOT_TOKEN`에 넣는다(다시 볼 수 없다). 필요하면 여기서 봇 아이콘도 바꾼다. Privileged Gateway Intents는 끈 채로 둔다(스레드에 쓰기를 켤 때만 아래 8에서 MESSAGE CONTENT INTENT를 켠다). **Installation**에서 Install Link를 None으로 바꾼 뒤 **Bot**의 **Public Bot**을 끈다.
 3. 서버 초대: **OAuth2** → **URL Generator**에서 scope `bot`·`applications.commands`, Bot Permissions `View Channels`·`Send Messages`·`Create Public Threads`·`Send Messages in Threads`·`Manage Threads`(끝난 공모전의 스레드를 보관·잠근다)·`Embed Links`(패널이 embed라 필요하다. 알림 안 링크는 `<…>`로 감싸 미리보기를 만들지 않는다)·`Read Message History`·`Add Reactions`(스레드에 쓰기의 ⏳·✅·❌)를 골라 나온 주소로 서버 상태 봇이 있는 같은 서버에 초대한다. 주소는 `https://discord.com/oauth2/authorize?client_id=<Application ID>&scope=bot+applications.commands&permissions=326417599552` 모양이다. 이미 예전 권한(`309237664768`이나 `3072`)으로 초대했다면 다시 초대하거나, 서버 설정 → 역할(또는 알림 채널 권한)에서 공모전 봇에게 빠진 `Embed Links`·`Create Public Threads`·`Send Messages in Threads`·`Manage Threads`·`Read Message History`·`Add Reactions`를 켠다. `Manage Threads`가 없으면 끝난 공모전의 스레드가 열린 채로 남는다. 패널을 고정하려면 알림 채널 권한에서 `Pin Messages`도 켠다(선택).
 4. 알림 채널: 개발자 모드에서 공모전 알림을 받을 채널을 우클릭 → ID 복사 → `DISCORD_CONTEST_CHANNEL_ID`(서버 상태 알림과 같은 채널이어도 된다). 비공개 채널이면 채널 권한에서 이 봇에게 보기·보내기를 허용한다. `DISCORD_GUILD_ID`·`DISCORD_OWNER_USER_ID`는 서버 상태 봇과 같은 값을 쓴다(서버 상태 봇이 없으면 위 체크리스트 4처럼 넣는다).
-5. ser8 `server.env`에 `DISCORD_CONTEST_BOT_TOKEN`, `DISCORD_CONTEST_APP_ID`, `DISCORD_CONTEST_CHANNEL_ID`를 넣고 `sudo systemctl restart dashboard`. 로그에 `discord contest bot off`(있으면 이름이 찍힌 변수를 고친다)와 `discord contest commands:`가 없어야 한다.
+5. 서버 `server.env`에 `DISCORD_CONTEST_BOT_TOKEN`, `DISCORD_CONTEST_APP_ID`, `DISCORD_CONTEST_CHANNEL_ID`를 넣고 `sudo systemctl restart dashboard`. 로그에 `discord contest bot off`(있으면 이름이 찍힌 변수를 고친다)와 `discord contest commands:`가 없어야 한다.
 6. 새 앱의 **General Information** → **Interactions Endpoint URL**은 비워 둔다(서버 상태 봇과 같다). 로그에 `discord contest bot gateway: ready`가 나와야 한다.
 7. 확인: 알림 채널에 공모전 봇 이름·아이콘의 패널이 있고(받기가 끝난 뒤), 버튼을 누르면 새 메시지 없이 그 패널이 바뀐다. 채팅창에서 `/contest`를 고르면 채널에 목록 메시지가 온다. 다른 계정으로 버튼을 누르면 그 계정에만 "권한 없음"이 보인다. 서버 상태 봇의 명령 목록에는 `/contest`가 없다(재시작 때 사라진다). 알림은 하네스 자료가 다음에 바뀔 때 공모전 봇 이름으로 온다.
-8. 스레드에 쓰기(선택): Developer Portal → **Bot** → **Privileged Gateway Intents** → **MESSAGE CONTENT INTENT**를 켜고 저장한다. 공모전 봇의 역할(또는 알림 채널 권한)에 `View Channel`·`Read Message History`·`Send Messages in Threads`·`Add Reactions`가 있는지 본다. ser8 `server.env`에 `DISCORD_CONTEST_GATEWAY=1`을 넣고 `sudo systemctl restart dashboard`. 로그에 `discord contest bot gateway: ready`가 나와야 하고, `stopped: close 4014`면 MESSAGE CONTENT INTENT가 꺼져 있는 것이다(그동안 공모전 봇은 명령·버튼에도 답하지 않는다). 확인: 공모전 스레드에 글을 쓰면 ⏳가 붙었다가 ✅(또는 ❌와 이유)로 바뀐다. `//`로 시작한 글에는 아무것도 붙지 않는다. 끄려면 `DISCORD_CONTEST_GATEWAY`를 지우고 재시작한다.
+8. 스레드에 쓰기(선택): Developer Portal → **Bot** → **Privileged Gateway Intents** → **MESSAGE CONTENT INTENT**를 켜고 저장한다. 공모전 봇의 역할(또는 알림 채널 권한)에 `View Channel`·`Read Message History`·`Send Messages in Threads`·`Add Reactions`가 있는지 본다. 서버 `server.env`에 `DISCORD_CONTEST_GATEWAY=1`을 넣고 `sudo systemctl restart dashboard`. 로그에 `discord contest bot gateway: ready`가 나와야 하고, `stopped: close 4014`면 MESSAGE CONTENT INTENT가 꺼져 있는 것이다(그동안 공모전 봇은 명령·버튼에도 답하지 않는다). 확인: 공모전 스레드에 글을 쓰면 ⏳가 붙었다가 ✅(또는 ❌와 이유)로 바뀐다. `//`로 시작한 글에는 아무것도 붙지 않는다. 끄려면 `DISCORD_CONTEST_GATEWAY`를 지우고 재시작한다.
 
 끄려면 세 `DISCORD_CONTEST_*` 키(토큰·앱 ID·채널)를 비우고 재시작한다. 공모전 알림·`/contest`·패널 고쳐 쓰기가 Discord에서 멈추고(패널 메시지는 남으며 버튼은 실패로 보인다) 로그에 `discord contest bot off`가 한 줄 남는다.
 
 ## Gmail·Microsoft 메일 설정
 
-1. Google Cloud 콘솔의 같은 OAuth 클라이언트에 승인된 redirect URI `https://ser8.<tailnet>.ts.net/api/mail/gmail/callback`(`GOOGLE_REDIRECT_URL`과 같은 출처)을 추가하고 Gmail API를 사용 설정한다. `gmail.readonly`는 제한된 범위라 미심사 앱 경고가 나온다(동의 화면 데이터 액세스에 등록하려면 심사용 사유가 필요해 등록하지 않았다). 메일 화면의 `계정 추가` → Gmail에서 연결할 Google 계정을 고른다(로그인 계정과 달라도 되며 `DASHBOARD_ALLOWED_EMAILS`와 무관).
-2. Microsoft Entra 관리 센터 → 앱 등록에서 '모든 조직 디렉터리의 계정 및 개인 Microsoft 계정'으로 웹 앱을 만들고 redirect URI `https://ser8.<tailnet>.ts.net/api/mail/microsoft/callback`을 등록한다. API 권한에 Microsoft Graph 위임 `Mail.Read`·`offline_access`를 추가하고 클라이언트 암호를 만든다.
-3. ser8 `server.env`에 `MICROSOFT_CLIENT_ID`·`MICROSOFT_CLIENT_SECRET`·`MICROSOFT_REDIRECT_URL`을 넣고 서비스를 재시작한다. 클라이언트 암호는 만료일이 있으므로 만료 전에 새로 만들어 바꾼다.
+1. Google Cloud 콘솔의 같은 OAuth 클라이언트에 승인된 redirect URI `https://<서버>.<tailnet>.ts.net/api/mail/gmail/callback`(`GOOGLE_REDIRECT_URL`과 같은 출처)을 추가하고 Gmail API를 사용 설정한다. `gmail.readonly`는 제한된 범위라 미심사 앱 경고가 나온다(동의 화면 데이터 액세스에 등록하려면 심사용 사유가 필요해 등록하지 않았다). 메일 화면의 `계정 추가` → Gmail에서 연결할 Google 계정을 고른다(로그인 계정과 달라도 되며 `DASHBOARD_ALLOWED_EMAILS`와 무관).
+2. Microsoft Entra 관리 센터 → 앱 등록에서 '모든 조직 디렉터리의 계정 및 개인 Microsoft 계정'으로 웹 앱을 만들고 redirect URI `https://<서버>.<tailnet>.ts.net/api/mail/microsoft/callback`을 등록한다. API 권한에 Microsoft Graph 위임 `Mail.Read`·`offline_access`를 추가하고 클라이언트 암호를 만든다.
+3. 서버 `server.env`에 `MICROSOFT_CLIENT_ID`·`MICROSOFT_CLIENT_SECRET`·`MICROSOFT_REDIRECT_URL`을 넣고 서비스를 재시작한다. 클라이언트 암호는 만료일이 있으므로 만료 전에 새로 만들어 바꾼다.
 4. 네이버는 2025-11-19부터 POP3·IMAP·SMTP에 2단계 인증과 애플리케이션 비밀번호만 받는다(평소 로그인 비밀번호는 `NO [AUTH] … Authentication failed`로 거부되어 메일 화면에 `메일 서버가 로그인을 거부했습니다`로 보인다). 네이버 ID → 보안설정에서 2단계 인증을 켜고 애플리케이션 비밀번호 관리에서 12자리 비밀번호를 만든다. 네이버 메일 → 환경설정 → POP3/IMAP 설정에서 IMAP/SMTP 사용을 '사용함'으로 저장한다(저장 확인 창이 떠야 켜진 것이다). 메일 화면에는 아이디 또는 전체 주소와 그 애플리케이션 비밀번호를 넣는다.

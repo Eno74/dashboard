@@ -170,7 +170,7 @@ func TestIssuerAddressAllowed(t *testing.T) {
 		"127.0.0.1:80":       false,
 		"10.0.0.5:80":        false,
 		"192.168.1.2:443":    false,
-		"100.88.225.5:80":    false, // tailnet
+		"100.64.0.1:80":      false, // tailnet
 		"169.254.169.254:80": false,
 		"[::1]:80":           false,
 		"[fe80::1]:80":       false,

@@ -172,7 +172,7 @@ export type ServerTab = 'ser8' | 'oracle';
 
 const SERVER_TABS: readonly ServerTab[] = ['ser8', 'oracle'];
 
-/** '#/server/<tab>'; '#/server' and unknown sub-addresses are ser8. */
+/** '#/server/<tab>'; '#/server' and unknown sub-addresses are the server's own tab. */
 export function serverTabOf(hash: string): ServerTab {
   const tab = hash.slice(SERVER_STATUS_HASH.length + 1);
   return pageHash(hash) === SERVER_STATUS_HASH && SERVER_TABS.includes(tab as ServerTab) ? tab as ServerTab : 'ser8';

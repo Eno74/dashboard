@@ -67,7 +67,7 @@ func (l *Limiter) count(key string, w rateWindow, now time.Time) (bool, time.Dur
 }
 
 // Wrap answers 429 with Retry-After once the window of the connection's peer is used up, else
-// calls h. Every request arrives through tailscale serve on ser8 itself, so the routes it wraps
+// calls h. Every request arrives through tailscale serve on the server itself, so the routes it wraps
 // share one window: a bound on what the server does for the whole tailnet.
 func (l *Limiter) Wrap(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
