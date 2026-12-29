@@ -45,10 +45,14 @@ type Server struct {
 	owner  string // lowercase DASHBOARD_STATUS_EMAIL; "": nobody sees the status
 	units  []unitSpec
 	limits Thresholds
-	src    source
-	now    func() time.Time
-	page   string   // the dashboard's #/server address for alert and /status links; set by SendAlerts
-	alerts *alerter // nil: no alerts
+	// processLimit is the resident memory in bytes above which one process is a problem.
+	processLimit float64
+	orcaURLs     []string // any of them answering means Orca runs; none: not checked
+	orcaClient   *http.Client
+	src          source
+	now          func() time.Time
+	page         string   // the dashboard's #/server address for alert and /status links; set by SendAlerts
+	alerts       *alerter // nil: no alerts
 	// vm and vmHistory read the contest VM (vm.go); nil: no VM. Set by WatchVM.
 	vm        func(context.Context) (shared.VMReading, error)
 	vmHistory func(context.Context, time.Time) ([]shared.VMSample, error)
@@ -63,6 +67,9 @@ type Server struct {
 	gpuDir   string // the graphics card's device directory, "" without one; found again at each reading
 	gpuBusy  busySamples
 	unitLast map[string]unitRecord // by unitSpec.key; nil until loaded from the database
+
+	loadSince time.Time // first reading of the current stretch above loadLimit; zero below it
+	orcaFails int       // readings in a row without an answer from Orca
 }
 
 // source is where the readings come from; tests point it at fixture files and fake commands.
@@ -84,6 +91,10 @@ func Load(db *sql.DB) *Server {
 		owner:  strings.ToLower(strings.TrimSpace(os.Getenv(ownerEnv))),
 		units:  parseUnits(os.Getenv(unitsEnv)),
 		limits: loadThresholds(),
+
+		processLimit: loadProcessLimit(),
+		orcaURLs:     parseOrcaURLs(os.Getenv(orcaURLsEnv)),
+		orcaClient:   newOrcaClient(),
 		src: source{
 			proc:      "/proc",
 			sys:       "/sys",
@@ -184,6 +195,7 @@ func (s *Server) collect(ctx context.Context) *Status {
 		log.Printf("server status backup: %v", err)
 		st.Unavailable = append(st.Unavailable, "backup")
 	}
+	s.readFreezeSigns(ctx, st, now)
 	st.Thresholds = s.limits
 	st.Level, st.Reasons = Judge(st, s.limits)
 

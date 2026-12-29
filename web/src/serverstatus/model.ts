@@ -8,17 +8,19 @@ export type StatusLevel = 'ok' | 'warn' | 'problem';
  * What a reason is about: a figure over its limit, a watched service down (`unit`), a watched
  * timer whose last run failed (`unit-run`), a service that could not be read (`unit-unknown`),
  * an account's status reporter that did not answer (`report`, `name` is the account), a last
- * successful backup that is too old (`backup`, value and limit in hours) or, for the contest VM
- * only, no reading lately (`stale`, value and limit in minutes, null when none came).
+ * successful backup that is too old (`backup`, value and limit in hours), a 1 minute load average
+ * that stayed too high for 10 minutes (`load`), one process that holds too much memory (`process`,
+ * `name` is "command (PID 1, account)", value and limit in bytes), Orca not answering (`orca`) or, for
+ * the contest VM only, no reading lately (`stale`, value and limit in minutes, null when none came).
  */
-export type ReasonMetric = 'cpu' | 'memory' | 'disk' | 'temperature' | 'unit' | 'unit-run' | 'unit-unknown' | 'report' | 'backup' | 'stale';
+export type ReasonMetric = 'cpu' | 'memory' | 'disk' | 'temperature' | 'unit' | 'unit-run' | 'unit-unknown' | 'report' | 'backup' | 'load' | 'process' | 'orca' | 'stale';
 
-/** One cause of a verdict worse than ok. `name` is the mount, sensor, service or account ('' for CPU and memory). */
+/** One cause of a verdict worse than ok. `name` is the mount, sensor, service, account or process ('' for the rest). */
 export interface StatusReason {
   level: Exclude<StatusLevel, 'ok'>;
   metric: ReasonMetric;
   name: string;
-  /** The figure and the limit it reached (percent, or °C for temperatures); null for services. */
+  /** The figure and the limit it reached (percent, or °C for temperatures); null for services and Orca. */
   value: number | null;
   limit: number | null;
 }
@@ -123,7 +125,7 @@ export interface ServerBackup {
 }
 
 /** Sections the server could not read. */
-export type StatusSection = 'uptime' | 'cpu' | 'load' | 'memory' | 'disks' | 'network' | 'temperatures' | 'units' | 'backup';
+export type StatusSection = 'uptime' | 'cpu' | 'load' | 'memory' | 'disks' | 'network' | 'temperatures' | 'units' | 'backup' | 'processes';
 
 /** GET /api/server-status (status owner only): the latest reading, taken once a minute. */
 export interface ServerStatus {

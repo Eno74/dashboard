@@ -24,13 +24,12 @@ func (s *Server) topProcesses(limit int) ([]Process, error) {
 	list := []Process{}
 	uids := []string{}
 	err := s.eachProcess(func(_ string, status map[string]string) {
-		kb, err := strconv.ParseUint(strings.TrimSuffix(strings.TrimSpace(status["VmRSS"]), " kB"), 10, 64)
-		if err != nil || kb == 0 {
+		memory := residentBytes(status)
+		if memory == 0 {
 			return
 		}
-		uid, _, _ := strings.Cut(strings.TrimSpace(status["Uid"]), "\t")
-		list = append(list, Process{Command: status["Name"], Memory: kb * 1024})
-		uids = append(uids, uid)
+		list = append(list, Process{Command: status["Name"], Memory: memory})
+		uids = append(uids, realUID(status))
 	})
 	if err != nil {
 		return nil, err
@@ -49,6 +48,20 @@ func (s *Server) topProcesses(limit int) ([]Process, error) {
 		list[i].User = names[uid]
 	}
 	return list, nil
+}
+
+// residentBytes is the VmRSS of a /proc/<pid>/status, 0 for a kernel thread.
+func residentBytes(status map[string]string) uint64 {
+	kb, err := strconv.ParseUint(strings.TrimSuffix(status["VmRSS"], " kB"), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return kb * 1024
+}
+
+func realUID(status map[string]string) string {
+	uid, _, _ := strings.Cut(status["Uid"], "\t")
+	return uid
 }
 
 // eachProcess calls fn with the fields of each process's /proc/<pid>/status (Name, Uid, VmRSS…).
