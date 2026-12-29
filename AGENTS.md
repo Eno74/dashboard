@@ -1,6 +1,6 @@
 # dashboard
 
-일반 홈페이지와 ser8 Go 서버로 만드는 개인 대시보드. 요구사항, 데이터, 기술 스택, 로드맵은 `README.md`를 기준으로 하고, 작업에 필요한 섹션만 읽는다. 설계는 `docs/data-model.md`와 `docs/architecture.md`에 있다.
+일반 홈페이지와 ser8 Go 서버로 만드는 개인 대시보드. 요구사항, 데이터, 기술 스택, 로드맵은 `docs/features.md`를 기준으로 하고, 작업에 필요한 섹션만 읽는다. 설계는 `docs/data-model.md`와 `docs/architecture.md`에 있다.
 
 ## 구조
 - `cmd/server/`: 조립을 맡는 `package main` HTTP 서버 (ser8, Linux, systemd). 리소스 1개 = 파일 1개.
@@ -18,9 +18,10 @@
   - `src/start/`: 시작화면, `src/dashboard/`: 대시보드, `src/widgets/`: 위젯과 공통 카드(`Card.tsx`), `src/layout/`: 설정대로 카드를 놓는 `PageLayout`, 위젯에서 들어가는 화면의 틀 `DivePage`, `src/space/`: 하늘 그림(`spaceSky.ts`와 워커, `useSpaceSky.ts`)과 화면 전환(`portalTransition.ts`, `skyWarp.ts`), `src/styles/shared.css`: 시작화면과 대시보드가 같이 쓰는 하늘·검색·전환 연출.
   - `src/palette/`: 모든 화면 위의 빠른 검색(`/`·Ctrl+K)과 단축키 도움말(`?`). `lib/jump.ts`로 할 일·메모 위젯에 항목 보여 주기를 요청한다.
   - 기능 폴더(`stockslink`, `mail`, `hackathons`, `serverstatus`, `github`, `customapi`, `theme`)는 화면과 함께 그 기능의 서버 요청(`api.ts`), 데이터 모델 타입(`model.ts`), 계산·도우미와 테스트를 둔다(예: `mail/mailAccounts.ts`). 다른 화면 폴더(`start`, `dashboard`, `widgets`)도 그 화면만 쓰는 도우미를 옆에 둔다(예: `start/search.ts`, `widgets/eclassCourses.ts`). `src/lib/`에는 여러 화면이 같이 쓰는 것만 둔다: 요청 도우미와 대시보드 공용 리소스(`api.ts`·`model.ts`: 계정, 링크, 메모, 할 일, 시간표, 캘린더, 식단, 업비트·ECOS), 시세 표시 도우미(`markets.ts`), 캐시·설정, 세션, 경로, 배치, 공용 훅.
-  - `src/lib/layoutConfig.ts`: 화면마다 어떤 카드가 어디에 어떤 크기로 놓이는지 정하는 단일 설정. 배치만 바꿀 때는 이 파일만 고친다(README '배치와 위젯 자리').
+  - `src/lib/layoutConfig.ts`: 화면마다 어떤 카드가 어디에 어떤 크기로 놓이는지 정하는 단일 설정. 배치만 바꿀 때는 이 파일만 고친다(`docs/features.md` '배치와 위젯 자리').
   - CSS 소유권: `src/style.css` 전역 기본, `styles/layout.css` 간격 단계·카드 토큰·페이지 틀·페이지 격자·카드 뼈대(`.page`, `.page-bar`, `.layout-*`, `.card*`)와 모든 팝업·대화상자가 쓰는 팝업 뼈대(`.popup*`, `.modal`, `.icon-button`, 컴포넌트는 `widgets/Popup.tsx`의 `Modal`·`PopupHead`·`useConfirm`), 팝업과 카드 본문의 입력 칸(`.popup`·`.card-body` 안의 입력·textarea·select와 그 밖의 `.field`, 높이 `--control-height`), `start/start.css` 시작화면, `dashboard/dashboard.css` 대시보드 막대·격자 항목·공통 알약(`.pill`, `.pill-primary`, `.pill-quiet`, `.pill-danger`), `widgets/widgets.css` 위젯 내부, `palette/palette.css` 빠른 검색·단축키 도움말, `theme/theme.css` 테마 화면. 색은 `styles/layout.css` `:root`의 색 토큰(`--text`·`--ink` 등, 계정 테마가 `theme/theme.ts`로 덮어씀)으로 쓰고, 토큰에 없는 색은 `light-dark(밝은 색, 어두운 색)`로 쓴다. 같은 선택자를 두 파일에서 덮어쓰지 않는다.
   - `src/lib/model.ts`: 공용 데이터 모델 타입(기능의 타입은 그 폴더의 `model.ts`), `src/lib/cache.ts`: 브라우저 캐시와 설정, `src/lib/usePointerDrag.ts`: 끌기 포인터 수명주기(재정렬·크기 조절 로직은 각 위젯에 둔다).
+  - `demo/`: `npm run demo`가 Go 서버 대신 `/api`에 답하는 개발 전용 예시 데이터(지어낸 값만 넣는다). 빌드에는 들어가지 않는다.
   - `public/sw.js`: 오프라인 정적 앱 캐시. 서버 API는 캐시하지 않는다.
 - `deploy/`: 대시보드가 아닌 ser8 계정에 설치하는 것. `status-report/`는 다른 계정의 사용자 유닛·rootless Podman 컨테이너를 서버 상태에 알려 주는 그 계정의 사용자 서비스와 설치 스크립트(`docs/architecture.md` '서버 상태').
 - `.env.example`: 서버 환경변수 목록. 실제 값은 ser8에만 둔다.
@@ -61,7 +62,7 @@
 - 파일이 겹치는 작업은 동시에 돌리지 않는다. 등록 지점(`cmd/server/main.go` 라우트, 기능 패키지의 `Register`, `web/src/widgets/registry.ts`, `web/src/lib/layoutConfig.ts`, `web/src/lib/api.ts`·`cache.ts`와 기능 폴더의 `api.ts`, `web/src/sources/server/index.ts`, `web/src/bootstrap.ts`)에 각자 줄을 추가하는 것만 예외다. 그 밖의 범위 밖 파일이나 등록 지점의 기존 줄을 바꿔야 하면 멈추고 부모에게 보고한다.
 - 데이터 모델·API 계약 범위의 파일은 계약 작업만 고친다. 구현 중 계약이 바뀌어야 하면 멈추고 보고한다.
 - 기존 테스트 위치: `cmd/server/`의 `server_test.go`(할 일·링크, 공용 헬퍼, 주식 서비스 경로), `accounts_test.go`(계정 격리·세션 필요 라우트·패키지 간 연결), `resources_test.go`(메모·시간표), `static_test.go`(정적 제공·origin), `meals_test.go`, 기능 패키지는 각 파일 옆(`internal/stockslink/stockslink_test.go`, `internal/mail/mail_test.go`의 `newTestServer`). 새 리소스 테스트는 그 리소스 파일 옆 `<resource>_test.go`에 둔다.
-- 의존성 추가(`go.mod`, `web/package.json`)나 README 범위 밖 기능이 필요하면 서브에이전트는 멈추고 보고한다. 사용자에게 묻는 것은 부모다.
+- 의존성 추가(`go.mod`, `web/package.json`)나 `docs/features.md` 범위 밖 기능이 필요하면 서브에이전트는 멈추고 보고한다. 사용자에게 묻는 것은 부모다.
 - 서브에이전트는 검증 명령을 실행하지 않는다. 같은 worktree에서 `go vet`·`go test`와 `tsc`는 다른 에이전트가 작성 중인 파일까지 컴파일한다. 부모가 통합 후 한 번 실행한다: Go(`cmd/server/`, `internal/`)를 바꿨으면 `gofmt -l .`(빈 출력), `go vet ./...`, `go test ./...`, `web`을 바꿨으면 '검증'의 웹 명령 네 개.
 - 지시와 결과 보고에 비밀값, 실제 계정 응답, 쿠키를 넣지 않는다.
 

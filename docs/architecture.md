@@ -239,7 +239,7 @@ Google 인증 환경변수 4개나 `DASHBOARD_TAILNET_LOGINS`가 없거나 형�
 2. `widgets/registry.ts`에 `{ type, title, component, minSize }`를 등록하고, `lib/layoutConfig.ts`의 `DASHBOARD_LAYOUT.slots`에 `{ widget: '<type>', w, h }`로 추가할 때의 크기를 적는다. 기본 배치에도 넣으려면 `at: { x, y, order }`(12열 위치와 8·4열에서 쌓는 순서)를 함께 적는다. 시계처럼 데이터 수집이 없는 위젯은 표시 파일, 등록, 자리 한 줄씩으로 추가한다.
 3. 새 인스턴스에 UUID를 발급하고 `WidgetInstance`·화면 구간별 `GridItem`을 이 계정·기기의 배치 문서(`dashboard:layout:<accountId>`)의 보이는 페이지에 추가한다. 기기별 위젯 설정(달력 보기, 생활관)은 `instance.config`에 둔다. 시간표의 표시 학기·eclass 과목 연결은 계정별 `TimetableSettings`에 둔다. 위젯마다 자체 캐시 복사본을 만들지 않으며 데이터 대상(학기·생활관)이 다르면 캐시 키를 분리한다.
 4. 새 데이터 연동이 필요한 경우에만 독립 source와 모델·캐시 키를 정의한다.
-5. 권한·외부 조회 부작용·비밀값 경계와 미수집/오래된 캐시/연동 실패/렌더링 실패를 확인한다. README 밖 의존성이 필요하면 추가 전에 묻는다.
+5. 권한·외부 조회 부작용·비밀값 경계와 미수집/오래된 캐시/연동 실패/렌더링 실패를 확인한다. [기능과 사용법](features.md) 기술 스택에 없는 의존성이 필요하면 추가 전에 묻는다.
 6. 일반 버튼은 `.pill` 계열을 명시한다. 달력·식단 탭·시간표 블록처럼 독자 모양이 필요한 버튼은 클래스를 붙이지 않고 위젯 CSS에서 꾸민다. 끌기 동작은 `usePointerDrag`로 포인터 수명주기만 공유하고 재정렬·크기 조절 판단은 위젯에 둔다.
 7. 구현 시 문서·스키마·타입을 함께 동기화한다. 웹 compile·test와 실제 UI를 확인하고, Go 변경은 gofmt·vet 및 존재하는 테스트를 `httptest`로 검증한다.
 

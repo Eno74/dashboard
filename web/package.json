@@ -9,11 +9,12 @@
   },
   "scripts": {
     "dev": "vite",
+    "demo": "vite --mode demo",
     "build": "vite build",
     "preview": "vite preview",
     "compile": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "biome lint src vite.config.ts notices.mjs",
+    "lint": "biome lint src demo vite.config.ts notices.mjs",
     "format": "biome format --write ."
   },
   "dependencies": {

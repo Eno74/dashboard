@@ -1,6 +1,6 @@
 // Where every card sits: which cards each page shows, in what order and size.
 // Moving, resizing, removing a card or adding a planned placeholder is an edit
-// to this file only. README '배치와 위젯 자리' explains each step.
+// to this file only. docs/features.md '배치와 위젯 자리' explains each step.
 
 /** A feature that is not built yet: a dashed card with its name, a short note and its issue. */
 export interface PlannedSlot {
