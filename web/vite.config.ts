@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { loadEnv, type ProxyOptions } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { demoApi } from './demo/demoApi.ts';
 import { thirdPartyNotices } from './notices.mjs';
 
 export default defineConfig(({ mode }) => {
@@ -29,7 +30,8 @@ export default defineConfig(({ mode }) => {
   return {
     // Relative asset URLs keep the build independent of the path it is served from.
     base: './',
-    plugins: [react(), thirdPartyNotices()],
+    // `npm run demo` (mode "demo") answers /api itself with example data; the proxy is then never reached.
+    plugins: [react(), thirdPartyNotices(), mode === 'demo' && demoApi()],
     server: { proxy },
     preview: { proxy },
     test: { include: ['src/**/*.test.ts'] },

@@ -245,7 +245,7 @@ COMMIT;
 | `MailImage` | `contentId: string`, `contentType: 'image/png' \| 'image/jpeg' \| 'image/gif' \| 'image/webp' \| 'image/avif' \| 'image/bmp'`, `data: string` | `MailBody`의 인라인 이미지 하나. `contentId`는 꺾쇠를 뺀 Content-ID(대소문자 무시로 `cid:`와 맞춤), `data`는 표준 base64. SVG는 보내지 않는다. |
 | `ImapMailRequest` | `host: string`, `username: string`, `password: string` | `POST /api/mail/imap`·`POST /api/mail/imap/messages/{uid}` 본문. 포트는 993 고정. |
 
-시계·검색·블랙홀 모션에는 영속 엔티티가 필요 없다.
+시계·검색·우주 배경에는 영속 엔티티가 필요 없다.
 
 ## 5. eclass 모델 — 로그인 후 응답 미확인 가정
 
