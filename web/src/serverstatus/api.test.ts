@@ -10,7 +10,9 @@ afterEach(() => {
 const status: ServerStatus = {
   at: 1_796_294_517_000,
   level: 'warn',
-  reasons: [{ level: 'warn', metric: 'disk', name: '/', value: 89.7, limit: 85 }, { level: 'problem', metric: 'report', name: 'apps', value: null, limit: null }],
+  reasons: [{ level: 'warn', metric: 'disk', name: '/', value: 89.7, limit: 85 }, { level: 'problem', metric: 'report', name: 'apps', value: null, limit: null },
+    { level: 'problem', metric: 'load', name: '', value: 96.5, limit: 32 }, { level: 'problem', metric: 'orca', name: '', value: null, limit: null },
+    { level: 'problem', metric: 'process', name: 'omp (PID 123, alice)', value: 9e9, limit: 8589934592 }],
   thresholds: { cpu: { warn: 85, problem: 95 }, memory: { warn: 85, problem: 95 }, disk: { warn: 85, problem: 95 }, temperature: { warn: 80, problem: 90 } },
   uptimeSeconds: 93784,
   cpu: { percent: 1.5, cores: [0, 3], load: [0.21, 0.18, 0.15] },
@@ -24,7 +26,7 @@ const status: ServerStatus = {
     { name: 'study', up: true, state: 'running (healthy)', lastRunFailed: false, changedAt: 1_796_094_495_000 }],
   reporters: [{ account: 'apps', answered: false }],
   backup: { result: 'failed', startedAt: null, succeededAt: 1_796_094_495_000, failedAt: 1_796_180_895_000, nextAt: null },
-  unavailable: ['units'],
+  unavailable: ['units', 'processes'],
 };
 
 describe('server status API', () => {

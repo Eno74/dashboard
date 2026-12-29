@@ -11,8 +11,8 @@ export const STATUS_NOT_OWNER = '서버 상태는 상태 소유자 계정에만 
 export const STATUS_NOT_COLLECTED = '서버가 방금 시작해 아직 상태를 읽지 않았습니다. 잠시 뒤 다시 봅니다.';
 
 const LEVELS: readonly StatusLevel[] = ['ok', 'warn', 'problem'];
-const METRICS: readonly ReasonMetric[] = ['cpu', 'memory', 'disk', 'temperature', 'unit', 'unit-run', 'unit-unknown', 'report', 'backup', 'stale'];
-const SECTIONS: readonly StatusSection[] = ['uptime', 'cpu', 'load', 'memory', 'disks', 'network', 'temperatures', 'units', 'backup'];
+const METRICS: readonly ReasonMetric[] = ['cpu', 'memory', 'disk', 'temperature', 'unit', 'unit-run', 'unit-unknown', 'report', 'backup', 'load', 'process', 'orca', 'stale'];
+const SECTIONS: readonly StatusSection[] = ['uptime', 'cpu', 'load', 'memory', 'disks', 'network', 'temperatures', 'units', 'backup', 'processes'];
 const BACKUP_RESULTS: readonly BackupResult[] = ['success', 'failed', 'running', 'none'];
 
 function isLimit(v: unknown): v is StatusLimit {

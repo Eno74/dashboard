@@ -19,7 +19,7 @@ import { HistoryCard, type Polled, Reasons, usePolled } from './StatusParts.tsx'
 import { useVm, VmBoard } from './VmBoard.tsx';
 
 const SECTION_NAMES: Readonly<Record<StatusSection, string>> = {
-  uptime: '켜진 시간', cpu: 'CPU', load: '부하', memory: '메모리', disks: '디스크', network: '네트워크', temperatures: '온도', units: '서비스', backup: '백업',
+  uptime: '켜진 시간', cpu: 'CPU', load: '부하', memory: '메모리', disks: '디스크', network: '네트워크', temperatures: '온도', units: '서비스', backup: '백업', processes: '프로세스',
 };
 
 function tabStatus(machine: string, level: StatusLevel | undefined): PageTab<ServerTab>['status'] {

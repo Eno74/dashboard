@@ -25,8 +25,8 @@ const (
 	alertReasons = 3
 )
 
-// alertItem is what the channel was told about one service or the verdict. Ranks: 0 up or ok,
-// higher is worse (a service: 1 down; the verdict: 1 warn, 2 problem).
+// alertItem is what the channel was told about one service, one sign of a freeze or the verdict.
+// Ranks: 0 up or ok, higher is worse (a service or sign: 1 down; the verdict: 1 warn, 2 problem).
 type alertItem struct {
 	told       int       // rank last announced; every item starts as told up/ok, so a start sends nothing good
 	seen       int       // rank of the latest readings
@@ -72,9 +72,10 @@ func (a *alerter) observe(ctx context.Context, st *Status, now time.Time) {
 	}
 }
 
-// decide lists the alerts of one reading: a watched service going down or up again, and the
-// verdict of the figures getting worse or back to ok. A service down is left out of the verdict
-// here because it has its own alert, an old backup because the contest VM alerts about it.
+// decide lists the alerts of one reading: a watched service going down or up again, a sign of a
+// freeze coming or going, and the verdict of the figures getting worse or back to ok. Services down
+// and the signs are left out of the verdict here because they have their own alerts (a verdict that
+// is already a problem would hide them), an old backup because the contest VM alerts about it.
 func (a *alerter) decide(st *Status, now time.Time) []alert {
 	var out []alert
 	at := now.In(shared.Seoul).Format("15:04")
@@ -97,13 +98,91 @@ func (a *alerter) decide(st *Status, now time.Time) []alert {
 		out = append(out, alert{item: item, rank: rank, worse: worse, text: a.withLink(text)})
 	}
 
-	level, reasons := figureVerdict(slices.DeleteFunc(slices.Clone(st.Reasons), func(r Reason) bool { return r.Metric == "backup" }))
+	out = append(out, a.decideSigns(st, now, at)...)
+
+	var signs, figures []Reason
+	for _, r := range st.Reasons {
+		if signRecovered[r.Metric] != "" {
+			signs = append(signs, r)
+		} else if r.Metric != "backup" {
+			figures = append(figures, r)
+		}
+	}
+	level, reasons := figureVerdict(figures)
 	rank := levelRank[level]
 	item, worse, ok := a.step("level", rank, levelConfirm, now)
 	if ok {
 		text := "🟢 서버 상태 정상으로 돌아옴 · " + at
+		if len(signs) > 0 {
+			text = fmt.Sprintf("🟢 다른 수치는 정상으로 돌아옴, 남은 문제: %s · %s", reasonList(signs, alertReasons), at)
+		}
 		if worse {
 			text = fmt.Sprintf("%s 서버 %s: %s · %s", levelIcon[level], levelWord[level], reasonList(reasons, alertReasons), at)
+		}
+		out = append(out, alert{item: item, rank: rank, worse: worse, text: a.withLink(text)})
+	}
+	return out
+}
+
+// signRecovered is the good news of each sign of a freeze.
+var signRecovered = map[string]string{
+	"load":    "서버 부하 내려감",
+	"orca":    "Orca 다시 응답함",
+	"process": "프로세스 메모리 문제 풀림: ",
+}
+
+// decideSigns lists the alerts of the signs of a freeze: one item each for the load and Orca, whose
+// reasons already waited long enough, and one per process. A sign that could not be read is skipped.
+func (a *alerter) decideSigns(st *Status, now time.Time, at string) []alert {
+	bad := map[string]Reason{}
+	for _, r := range st.Reasons {
+		if signRecovered[r.Metric] != "" {
+			bad[r.Metric+":"+r.Name] = r
+		}
+	}
+	keys := []string{"orca:"}
+	if st.CPU.Load != nil {
+		keys = append(keys, "load:")
+	}
+	if !slices.Contains(st.Unavailable, "processes") {
+		for key := range bad {
+			if strings.HasPrefix(key, "process:") {
+				keys = append(keys, key)
+			}
+		}
+		for key, item := range a.items {
+			if _, over := bad[key]; over || !strings.HasPrefix(key, "process:") {
+				continue
+			}
+			// A process that is gone or small again is forgotten once its cooldown is over.
+			if item.told == 0 && now.Sub(item.warnedAt) >= alertCooldown {
+				delete(a.items, key)
+				continue
+			}
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+
+	var out []alert
+	for _, key := range keys {
+		metric, name, _ := strings.Cut(key, ":")
+		confirm := 1
+		if metric == "process" {
+			confirm = unitConfirm
+		}
+		reason, present := bad[key]
+		rank := 0
+		if present {
+			rank = 1
+		}
+		item, worse, ok := a.step(key, rank, confirm, now)
+		if !ok {
+			continue
+		}
+		text := fmt.Sprintf("🟢 %s%s · %s", signRecovered[metric], name, at)
+		if worse {
+			text = fmt.Sprintf("🔴 서버 문제: %s · %s", reasonText(reason), at)
 		}
 		out = append(out, alert{item: item, rank: rank, worse: worse, text: a.withLink(text)})
 	}
@@ -200,6 +279,12 @@ func reasonText(r Reason) string {
 		return r.Name + " 계정 상태 보고 없음"
 	case "backup":
 		return fmt.Sprintf("마지막 백업 성공 %.0f시간 전 (기준 %.0f시간)", *r.Value, *r.Limit)
+	case "load":
+		return fmt.Sprintf("부하 %.1f (기준 %.0f, %.0f분 이상)", *r.Value, *r.Limit, loadHold.Minutes())
+	case "process":
+		return fmt.Sprintf("프로세스 메모리 %s %.1f GB (기준 %.1f GB)", r.Name, *r.Value/gib, *r.Limit/gib)
+	case "orca":
+		return "Orca 응답 없음"
 	}
 	label := metricWord[r.Metric]
 	if r.Name != "" {

@@ -46,22 +46,24 @@ type Reason struct {
 	// Metric is cpu, memory, disk, temperature, unit (a watched service is down), unit-run (a
 	// watched timer's last run failed), unit-unknown (a watched service could not be read), report
 	// (an account's status reporter did not answer), backup (the last successful backup is too old;
-	// Value and Limit are hours) or, for the contest VM only, stale (no reading lately; Value and
-	// Limit are minutes, null when none ever came).
+	// Value and Limit are hours), load (the 1 minute load average stayed too high), process (one
+	// process holds too much memory; Value and Limit are bytes), orca (Orca does not answer) or, for
+	// the contest VM only, stale (no reading lately; Value and Limit are minutes, null when none ever came).
 	Metric string `json:"metric"`
-	// Name is the mount, sensor, service or account; "" for cpu and memory.
+	// Name is the mount, sensor, service, account or "<command> (PID <pid>, <account>)" of a
+	// process; "" for cpu, memory, load, orca, backup and stale.
 	Name string `json:"name"`
-	// Value is the figure (percent or °C) and Limit the threshold it reached; null for services.
+	// Value is the figure (percent or °C) and Limit the threshold it reached; null for services and orca.
 	Value *float64 `json:"value"`
 	Limit *float64 `json:"limit"`
 }
 
-// Judge decides the verdict of a reading: an account's status reporter not answering and a watched
-// service down are problems, a timer whose last run failed and a service that could not be read
-// warnings, as is a last successful backup older than backupStale, and each figure is compared with
-// its Limit. The verdict is the worst reason.
+// Judge decides the verdict of a reading: the signs of a freeze (freeze.go), an account's status
+// reporter not answering and a watched service down are problems, a timer whose last run failed and
+// a service that could not be read warnings, as is a last successful backup older than backupStale,
+// and each figure is compared with its Limit. The verdict is the worst reason.
 func Judge(st *Status, t Thresholds) (Level, []Reason) {
-	reasons := []Reason{}
+	reasons := freezeReasons(st)
 	check := func(metric, name string, value float64, limit Limit) {
 		reasons = appendOver(reasons, metric, name, value, limit)
 	}

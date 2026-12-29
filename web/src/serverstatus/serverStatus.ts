@@ -63,6 +63,9 @@ export function reasonText(reason: StatusReason): string {
     case 'unit-unknown': return `${reason.name} 상태 확인 불가`;
     case 'report': return `${reason.name} 계정 상태 보고 없음`;
     case 'backup': return `마지막 백업 성공 ${value}시간 전 (기준 ${reason.limit}시간)`;
+    case 'load': return `부하 ${value.toFixed(1)} (기준 ${reason.limit}, 10분 이상)`;
+    case 'process': return `프로세스 메모리 ${reason.name} ${formatBytes(value)} (기준 ${formatBytes(reason.limit ?? 0)})`;
+    case 'orca': return 'Orca 응답 없음';
     case 'stale': return reason.value === null || reason.limit === null ? 'VM 상태를 받은 적 없음'
       : `마지막 수신 ${minutesText(reason.value)} 전 (기준 ${minutesText(reason.limit)})`;
   }

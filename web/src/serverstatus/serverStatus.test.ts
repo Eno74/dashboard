@@ -25,6 +25,10 @@ describe('server status display', () => {
     expect(reasonText({ level: 'warn', metric: 'unit-run', name: 'runner', value: null, limit: null })).toBe('runner 마지막 실행 실패');
     expect(reasonText({ level: 'problem', metric: 'report', name: 'apps', value: null, limit: null })).toBe('apps 계정 상태 보고 없음');
     expect(reasonText({ level: 'warn', metric: 'backup', name: '', value: 37, limit: 36 })).toBe('마지막 백업 성공 37시간 전 (기준 36시간)');
+    expect(reasonText({ level: 'problem', metric: 'load', name: '', value: 96.53, limit: 32 })).toBe('부하 96.5 (기준 32, 10분 이상)');
+    expect(reasonText({ level: 'problem', metric: 'process', name: 'omp (PID 123, alice)', value: 8.4 * 1024 ** 3, limit: 8 * 1024 ** 3 }))
+      .toBe('프로세스 메모리 omp (PID 123, alice) 8.4 GB (기준 8.0 GB)');
+    expect(reasonText({ level: 'problem', metric: 'orca', name: '', value: null, limit: null })).toBe('Orca 응답 없음');
     expect(reasonText({ level: 'warn', metric: 'stale', name: '', value: 20, limit: 15 })).toBe('마지막 수신 20분 전 (기준 15분)');
     expect(reasonText({ level: 'problem', metric: 'stale', name: '', value: 72, limit: 60 })).toBe('마지막 수신 1시간 12분 전 (기준 1시간)');
     expect(reasonText({ level: 'problem', metric: 'stale', name: '', value: null, limit: null })).toBe('VM 상태를 받은 적 없음');

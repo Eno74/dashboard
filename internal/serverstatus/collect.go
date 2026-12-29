@@ -34,8 +34,10 @@ type Status struct {
 	// Backup is null on a machine without the backup's units.
 	Backup *Backup `json:"backup"`
 	// Unavailable names the sections that could not be read: uptime, cpu, load, memory, disks,
-	// network, temperatures, units, backup.
+	// network, temperatures, units, backup, processes.
 	Unavailable []string `json:"unavailable"`
+
+	signs freezeSigns // for Judge; the page sees only the reasons they give
 }
 
 // CPU is the use over the last interval: all cores and each core. Percent is null until two
