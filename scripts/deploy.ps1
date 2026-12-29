@@ -1,8 +1,14 @@
-# Builds the homepage and the Linux server, copies them to ser8 and restarts
-# the systemd unit. Secrets stay on ser8 (the unit's environment); this script
+# Builds the homepage and the Linux server, copies them to the server and restarts
+# the systemd unit. Secrets stay on the server (the unit's environment); this script
 # never reads or copies .env.
 #
-# Remote layout, matching /etc/systemd/system/dashboard.service on ser8
+# Where to deploy is not in the repository. Each value comes from its parameter, else the
+# environment variable, else the uncommitted scripts/deploy.env (copy scripts/deploy.env.example):
+#   -SshHost    DASHBOARD_DEPLOY_SSH_HOST
+#   -RemoteDir  DASHBOARD_DEPLOY_DIR
+#   -Binary     DASHBOARD_DEPLOY_BINARY
+#
+# Remote layout, matching /etc/systemd/system/dashboard.service on the server
 # (WorkingDirectory is $RemoteDir):
 #   $RemoteDir/$Binary        server binary (ExecStart)
 #   $RemoteDir/web/dist/      built homepage (DASHBOARD_WEB_DIR)
@@ -10,9 +16,9 @@
 #   $RemoteDir/server.env     secrets (EnvironmentFile), untouched by deploys
 [CmdletBinding()]
 param(
-    [string]$SshHost = 'dashboard@ser8',
-    [string]$RemoteDir = '/home/dashboard/dashboard-web-sZSNs3WV',
-    [string]$Binary = 'dashboard-web-ser8-linux-amd64',
+    [string]$SshHost,
+    [string]$RemoteDir,
+    [string]$Binary,
     [string]$Unit = 'dashboard',
     [string]$GoArch = 'amd64'
 )
@@ -21,6 +27,33 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = Split-Path -Parent $PSScriptRoot
 $stage = Join-Path ([IO.Path]::GetTempPath()) "dashboard-deploy-$PID"
+
+$localFile = Join-Path $PSScriptRoot 'deploy.env'
+$localValues = @{}
+if (Test-Path -LiteralPath $localFile) {
+    foreach ($line in Get-Content -LiteralPath $localFile -Encoding UTF8) {
+        if ($line -match '^\s*(\w+)\s*=\s*(.*?)\s*$') { $localValues[$Matches[1]] = $Matches[2] }
+    }
+}
+function Get-DeployValue([string]$Given, [string]$Name) {
+    foreach ($value in $Given, [Environment]::GetEnvironmentVariable($Name), $localValues[$Name]) {
+        if (-not [string]::IsNullOrWhiteSpace($value)) { return $value.Trim() }
+    }
+}
+
+$SshHost = Get-DeployValue $SshHost 'DASHBOARD_DEPLOY_SSH_HOST'
+$RemoteDir = Get-DeployValue $RemoteDir 'DASHBOARD_DEPLOY_DIR'
+$Binary = Get-DeployValue $Binary 'DASHBOARD_DEPLOY_BINARY'
+
+# Stop before anything is built or sent.
+$missing = @(
+    if (-not $SshHost) { 'DASHBOARD_DEPLOY_SSH_HOST (ssh destination, account@host)' }
+    if (-not $RemoteDir) { 'DASHBOARD_DEPLOY_DIR (absolute directory of the service on the server)' }
+    if (-not $Binary) { 'DASHBOARD_DEPLOY_BINARY (server binary file name in that directory)' }
+)
+if ($missing) {
+    throw "nothing deployed, missing: $($missing -join '; '). Set them in scripts/deploy.env (copy scripts/deploy.env.example) or as environment variables."
+}
 
 function Invoke-Checked([string]$Name, [scriptblock]$Command) {
     & $Command

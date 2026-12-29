@@ -4,16 +4,11 @@ import { defineConfig } from 'vitest/config';
 import { demoApi } from './demo/demoApi.ts';
 import { thirdPartyNotices } from './notices.mjs';
 
-export default defineConfig(({ mode }) => {
-  // The server serves web/dist from its own origin, so the page calls /api/... without any CORS or server address.
-  // Development and preview forward to the deployed HTTPS API, which answers tailnet devices only:
-  // run them on a device of an allowed tailnet login.
-  const env = loadEnv(mode, '.', 'DASHBOARD_');
-  const apiTarget = env.DASHBOARD_API_PROXY ?? 'https://ser8.tail2ba958.ts.net';
-  const targetOrigin = new URL(apiTarget).origin;
-  const proxy = {
+function apiProxy(target: string): Record<string, ProxyOptions> {
+  const targetOrigin = new URL(target).origin;
+  return {
     '/api': {
-      target: apiTarget,
+      target,
       changeOrigin: true,
       bypass(request) {
         // Translate only same-origin local requests; preserve hostile origins
@@ -25,7 +20,23 @@ export default defineConfig(({ mode }) => {
         }
       },
     },
-  } satisfies Record<string, ProxyOptions>;
+  };
+}
+
+export default defineConfig(({ command, mode }) => {
+  // The server serves web/dist from its own origin, so the page calls /api/... without any CORS or server address.
+  // Development and preview forward to the deployed HTTPS API, which answers tailnet devices only:
+  // run them on a device of an allowed tailnet login. Its address is not in the repository.
+  const env = loadEnv(mode, '.', 'DASHBOARD_');
+  const apiTarget = env.DASHBOARD_API_PROXY;
+  // Builds, tests and the demo never reach the API.
+  if (!apiTarget && command === 'serve' && mode !== 'demo' && mode !== 'test') {
+    throw new Error(
+      'DASHBOARD_API_PROXY is not set. Put the HTTPS address of the deployed dashboard in web/.env.local'
+        + ' (copy web/.env.example) or in the environment. `npm run demo` needs no server.',
+    );
+  }
+  const proxy = apiTarget ? apiProxy(apiTarget) : undefined;
 
   return {
     // Relative asset URLs keep the build independent of the path it is served from.

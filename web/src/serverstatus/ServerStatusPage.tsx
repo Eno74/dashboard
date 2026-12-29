@@ -27,7 +27,7 @@ function tabStatus(machine: string, level: StatusLevel | undefined): PageTab<Ser
 }
 
 /**
- * #/server: the machines the owner watches, one tab each: ser8 (#/server/ser8, also plain #/server), the
+ * #/server: the machines the owner watches, one tab each: the server itself (plain #/server), the
  * dashboard's own server, and oracle (#/server/oracle), the contest VM. Each tab name carries its verdict.
  */
 export function ServerStatusPage() {
@@ -36,7 +36,7 @@ export function ServerStatusPage() {
   const ser8 = useCached(caches.serverStatus).data;
   const vm = useVm(account !== null);
   const hasAccount = account !== null;
-  // ser8's status keeps refreshing on the oracle tab too, for its tab's dot.
+  // the server's status keeps refreshing on the oracle tab too, for its tab's dot.
   useEffect(() => (hasAccount ? trackRefreshTarget('serverStatus', {}) : undefined), [hasAccount]);
   const tabs: PageTab<ServerTab>[] = [
     { id: 'ser8', label: 'ser8', hash: serverHash('ser8'), status: tabStatus('ser8', ser8?.level) },
@@ -64,7 +64,7 @@ async function loadDetails(): Promise<Details> {
   return { samples, processes };
 }
 
-/** ser8's cards; placement in layoutConfig.ts (GRID_PAGES.serverStatus). */
+/** the server's cards; placement in layoutConfig.ts (GRID_PAGES.serverStatus). */
 function ServerStatusBoard() {
   const cached = useCached(caches.serverStatus);
   const details = usePolled(loadDetails);
@@ -199,7 +199,7 @@ function Gpu({ gpu, temperature }: { gpu: ServerGpu; temperature: StatusLimit })
   );
 }
 
-/** ser8's nightly backup. stale: the server judged the last success too old. */
+/** the server's nightly backup. stale: the server judged the last success too old. */
 function Backup({ backup, stale }: { backup: ServerBackup; stale: boolean }) {
   const texts = backupTexts(backup, Date.now());
   return (

@@ -1,4 +1,4 @@
--- SQLite schema for the ser8 server. Spec: docs/data-model.md.
+-- SQLite schema for the server. Spec: docs/data-model.md.
 -- Embedded into cmd/server and applied at startup (CREATE IF NOT EXISTS).
 -- Timestamps are Unix milliseconds (UTC).
 -- IDs sent to clients (todos, memo_sections) use AUTOINCREMENT so a deleted ID is

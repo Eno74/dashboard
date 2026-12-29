@@ -4,7 +4,7 @@
 
 import type { HackathonFilter } from '../hackathons/model.ts';
 
-// ---- ser8 server resources ----
+// ---- server resources ----
 
 /** The account of this device's tailnet login (GET /api/auth/me). `id` is the server's account id, `email` the login. */
 export interface Account {

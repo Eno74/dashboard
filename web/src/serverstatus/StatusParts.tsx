@@ -1,4 +1,4 @@
-// Pieces both server status tabs (ser8 and oracle) draw with: polling, the reasons list and the 24-hour charts.
+// Pieces both server status tabs (the server and oracle) draw with: polling, the reasons list and the 24-hour charts.
 import { useCallback, useEffect, useState } from 'react';
 import { Card, CardState } from '../widgets/Card.tsx';
 import { errorMessage } from '../widgets/SaveStatus.tsx';

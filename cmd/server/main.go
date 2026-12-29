@@ -48,7 +48,7 @@ type server struct {
 	contestBot   *discord.Bot         // also keeps the harness panel; nil when the contest bot is off
 }
 
-// listenAddr is ser8's tailnet address, the target of `tailscale serve`. Reaching it is not
+// listenAddr is the server's tailnet address, the target of `tailscale serve`. Reaching it is not
 // enough: serveListener accepts tailscale serve's connections only.
 const listenAddr = "100.88.225.5:8090"
 

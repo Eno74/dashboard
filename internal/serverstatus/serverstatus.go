@@ -1,4 +1,4 @@
-// Package serverstatus watches the machine the dashboard runs on (ser8): CPU, memory, disks,
+// Package serverstatus watches the machine the dashboard runs on: CPU, memory, disks,
 // the graphics card, network, temperatures and the services listed in DASHBOARD_STATUS_UNITS. A collector reads
 // /proc, /sys, statfs, `systemctl show` and the status reports of other accounts (reports.go)
 // once a minute (no sudo, no ssh), keeps the latest reading in memory, stores a sample a minute

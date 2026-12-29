@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Sets up Vaultwarden on ser8 under its own account, reachable only inside the
-# tailnet over HTTPS (tailscale serve). Run as root on ser8, for example from
-# Windows: ssh -t dashboard@ser8 "sudo bash -s" < scripts/vaultwarden-setup.sh
+# Sets up Vaultwarden on the server under its own account, reachable only inside the
+# tailnet over HTTPS (tailscale serve). Run as root there, for example from
+# Windows: ssh -t <account>@<server> "sudo bash -s" < scripts/vaultwarden-setup.sh
 #
 #   container  vaultwarden/server, rootless podman, user "vaultwarden"
 #   listens    127.0.0.1:8222 only (never on the tailnet or LAN directly)
-#   HTTPS      https://<ser8>.ts.net:8443 -> 127.0.0.1:8222 (tailnet only)
-#   data       /home/vaultwarden/data
+#   HTTPS      https://<server>.<tailnet>.ts.net:8443 -> 127.0.0.1:8222 (tailnet only)
+#   data       data/ in that account's home
 #
 # Signups start open so the first account can be created in the browser; run
 # again with SIGNUPS=false afterwards to close them:
-#   ssh -t dashboard@ser8 "sudo SIGNUPS=false bash -s" < scripts/vaultwarden-setup.sh
+#   ssh -t <account>@<server> "sudo SIGNUPS=false bash -s" < scripts/vaultwarden-setup.sh
 # The admin page stays disabled (no ADMIN_TOKEN). This script never sees a password.
 set -euo pipefail
 # Commands run as the vaultwarden user cannot enter the caller's home directory.

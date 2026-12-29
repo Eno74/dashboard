@@ -148,8 +148,8 @@ eclass와 캘린더를 따로 열지 않고 한 화면에서 오늘 할 일과 �
 - Go: `gofmt -l .`, `go vet ./...`, `go test ./...`
 - 웹: Node 22.12 이상에서 `npm --prefix web ci` 후 `npm --prefix web run compile`, `npm --prefix web test`, `npm --prefix web run lint`, `npm --prefix web run build`
 - 예시 데이터: `npm --prefix web run demo`는 Go 서버 없이 Vite 개발 서버가 `/api`에 지어낸 자료로 답한다(`web/demo/`). 바꾼 내용은 메모리에만 남고 빌드에는 들어가지 않는다. 메일 위젯은 메일 화면(`#/mail`)을 한 번 열면 채워진다. 날씨는 Open-Meteo에서, 바로가기 아이콘은 각 사이트나 Google에서 실제로 받아 온다.
-- 로컬 `dev`·`preview`는 `/api`를 배포된 서버의 HTTPS로 프록시한다. `DASHBOARD_API_PROXY`로 대상을 바꿀 수 있으며, 로컬 동일 출처 요청만 서버 출처로 변환하고 외부 출처는 그대로 거부한다.
-- 로컬 개발 서버(`npm --prefix web run dev`)의 `/api` 프록시는 배포된 tailnet 주소(`DASHBOARD_API_PROXY`, 기본값은 `web/vite.config.ts`)로 간다. 서버는 tailnet 기기만 받으므로 허용된 tailnet 로그인의 기기에서 실행한다.
+- 로컬 `dev`·`preview`는 `/api`를 배포된 서버의 HTTPS로 프록시한다. 로컬 동일 출처 요청만 서버 출처로 변환하고 외부 출처는 그대로 거부한다.
+- 프록시 대상은 `DASHBOARD_API_PROXY`(배포된 대시보드의 HTTPS 주소)다. 저장소에는 기본값이 없으므로 `web/.env.example`을 커밋하지 않는 `web/.env.local`로 복사해 채우거나 환경변수로 둔다. 없으면 `dev`와 `preview`가 안내와 함께 멈춘다(`build`, `test`, `demo`는 필요 없다). 서버는 tailnet 기기만 받으므로 허용된 tailnet 로그인의 기기에서 실행한다.
 - 웹 빌드 결과는 `web/dist`다. 서버의 `DASHBOARD_WEB_DIR`로 위치를 변경할 수 있다. SQLite 경로는 `DASHBOARD_DB`로 설정하며 비우면 작업 디렉터리의 `dashboard.db`를 사용한다.
 - 서버는 시작할 때와 이후 24시간마다 DB를 `DASHBOARD_BACKUP_DIR`(기본: DB 옆 `backups/`)에 `dashboard-YYYYMMDD.db`로 복사하고 최근 5개만 남긴다. 복원은 서버를 멈추고 백업 파일을 `dashboard.db`로 바꾼다(`-wal`·`-shm` 파일은 지운다).
 - 앱 인증은 tailnet 신원이다([구조](architecture.md) 6절). 배포 전 tailnet ACL이 서버의 443을 본인 기기에만 여는지 확인한다.

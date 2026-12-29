@@ -229,7 +229,7 @@ func getCryptoTickers(w http.ResponseWriter, r *http.Request, _ int64) {
 }
 
 // fetchCryptoPaced spaces upstream calls and, after a 429, pauses every market list,
-// so changing lists cannot push ser8's IP past Upbit's limit. Caller holds cryptoFetch.
+// so changing lists cannot push the server's IP past Upbit's limit. Caller holds cryptoFetch.
 func fetchCryptoPaced(r *http.Request, base string, markets []string) cryptoCacheEntry {
 	now := time.Now()
 	if now.Before(cryptoBackoffUntil) {
