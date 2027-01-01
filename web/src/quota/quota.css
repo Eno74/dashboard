@@ -1,0 +1,63 @@
+/* No toolbar on the dedicated monitor. A keyboard user can still tab back. */
+.page.quota-page { padding: 0; max-width: none; }
+.quota-screen {
+  container-type: inline-size;
+  display: grid;
+  grid-template-rows: minmax(min-content, 5fr) minmax(min-content, 8fr);
+  gap: var(--space-3);
+  height: 100dvh;
+  box-sizing: border-box;
+  padding: var(--space-3);
+  font-size: clamp(1.125rem, 2.1vw, 1.6rem);
+  font-variant-numeric: tabular-nums;
+}
+.quota-screen:fullscreen { background: var(--bg); overflow: auto; }
+.quota-back:not(:focus) { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.quota-back:focus, .quota-screen > [role='alert'] {
+  position: fixed;
+  z-index: 1;
+  inset: var(--space-3) auto auto var(--space-3);
+  padding: var(--space-3);
+  background: var(--bg);
+}
+.quota-provider { --card-gap: var(--space-2); }
+.quota-title { font-size: 1.15em; letter-spacing: 0; text-transform: none; color: var(--text-strong); }
+.quota-provider > .card-body { flex: 1; justify-content: space-evenly; gap: var(--space-4); }
+.quota-meter { display: grid; align-content: center; gap: var(--space-2); min-width: 0; --actual: var(--ok); }
+.quota-meter[data-level='warn'] { --actual: var(--warn); }
+.quota-meter[data-level='danger'] { --actual: var(--danger); }
+.quota-line, .quota-empty { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: baseline; }
+.quota-empty { align-content: center; color: var(--text-soft); }
+.quota-left, .quota-details time, .quota-empty time { margin-inline-start: auto; }
+.quota-left { white-space: nowrap; color: var(--text-strong); }
+.quota-left b { font-size: clamp(2.125rem, 5.1vw, 4.5rem); line-height: 1.06; letter-spacing: -.035em; }
+.quota-note { font-weight: 600; }
+.quota-line time { color: var(--text-soft); }
+.quota-track {
+  position: relative;
+  overflow: hidden;
+  background: rgb(var(--ink) / .09);
+  border-radius: var(--space-2);
+  height: clamp(1.75rem, 6.25dvh, 4rem);
+}
+.quota-track > span:not(.sr-only) { position: absolute; inset: 0 auto 0 0; }
+.quota-used, .quota-actual-label::before { background: var(--actual); }
+.quota-forecast, .quota-forecast-label::before {
+  background: repeating-linear-gradient(115deg, transparent 0 6px, rgb(var(--ink) / .25) 6px 9px),
+    color-mix(in srgb, var(--accent) 76%, transparent);
+}
+.quota-elapsed { width: 4px; margin-left: -2px; background: var(--text-strong); box-shadow: 0 0 0 2px var(--bg); }
+.quota-actual-label::before, .quota-forecast-label::before {
+  content: '';
+  display: inline-block;
+  width: .9em;
+  height: .75em;
+  margin-inline-end: .4em;
+  border-radius: 3px;
+}
+@container (max-width: 730px) {
+  .quota-line, .quota-empty { font-size: 1rem; gap: var(--space-1) var(--space-3); }
+  .quota-left { flex-basis: 100%; margin: 0; }
+  .quota-details time, .quota-empty time { margin: 0; }
+  .quota-track { height: var(--space-6); }
+}

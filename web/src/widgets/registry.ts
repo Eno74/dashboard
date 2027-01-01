@@ -19,6 +19,7 @@ import { LinksWidget } from './LinksWidget.tsx';
 import { MailWidget } from './MailWidget.tsx';
 import { MealWidget } from './MealWidget.tsx';
 import { MemoWidget } from './MemoWidget.tsx';
+import { QuotaWidget } from './QuotaWidget.tsx';
 import { ServerStatusWidget } from './ServerStatusWidget.tsx';
 import { StocksWidget } from './StocksWidget.tsx';
 import { TimetableWidget } from './TimetableWidget.tsx';
@@ -50,6 +51,7 @@ export const widgetDefinitions: readonly WidgetDefinition[] = [
   { type: 'hackathons', title: '공모전', component: HackathonsWidget, minSize: { w: 3, h: 3 } },
   { type: 'mail', title: '메일', component: MailWidget, minSize: { w: 3, h: 3 } },
   { type: 'server-status', title: '서버 상태', component: ServerStatusWidget, minSize: { w: 3, h: 4 } },
+  { type: 'quota', title: '사용 한도', component: QuotaWidget, minSize: { w: 3, h: 4 } },
   { type: GROUP_TYPE, title: '탭 묶음', component: GroupWidget, minSize: { w: 3, h: 4 } },
   { type: 'custom-api', title: '사용자 API', component: CustomApiWidget, minSize: { w: 3, h: 3 } },
 ];

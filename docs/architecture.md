@@ -92,6 +92,7 @@ Todo, 링크, 메모와 시간표는 SQLite를 사용하며 모든 조회·수�
 | 메서드 | 경로 | 요청 | 응답 |
 |---|---|---|---|
 | GET | `/api/auth/me` | 없음 | 200 `Account { id, email }`: 요청의 tailnet 로그인으로 정한 계정(`email`이 그 로그인). 허용되지 않은 로그인 403 |
+| GET | `/api/quota` | 지정된 tailnet 로그인·기기의 같은 출처 조회만 | 200 사용 한도([데이터 모델](data-model.md) ‘사용 한도’). 비활성·다른 기기 404, 허용되지 않은 로그인 403. 저장하지 않음 |
 | GET | `/api/todos` | 없음 | 200 `Todo[]` |
 | POST | `/api/todos` | `{title, done?}` (`id`는 서버가 발급) | 201 `Todo` |
 | PATCH | `/api/todos/{id}` | `{title?, done?}` | 200 `Todo` |
@@ -232,6 +233,12 @@ Google 인증 환경변수 4개나 `DASHBOARD_TAILNET_LOGINS`가 없거나 형�
 메일 비밀값 경계: Gmail은 캘린더 동의와 분리된 메일 전용 Google 동의(`https://www.googleapis.com/auth/gmail.readonly`)로 받은 refresh token을 Gmail 계정마다 `gmail_tokens`에 AES-256-GCM(AAD `gmail_tokens:<user_id>:<google_sub>`)으로 저장한다. 캘린더 동의는 Gmail 범위를 요청하지 않는다. Microsoft는 `Mail.Read`를 요청한다. 미리보기와 연 메일의 본문을 위해 본문을 읽을 수 있는 범위를 쓰므로, DB와 `DASHBOARD_TOKEN_KEY`가 함께 새면 연결된 메일함 전체를 읽을 수 있다(사용자 선택). 서버는 목록에는 본문을 미리보기 200자로만 줄여 응답하고, 본문 전체는 사용자가 연 메시지 하나만 응답하며 둘 다 저장·기록하지 않는다. Microsoft 토큰은 `microsoft_tokens`에 AES-256-GCM(AAD `microsoft_tokens:<user_id>`)으로 저장하고 Microsoft가 새 refresh token을 주면 바꿔 저장한다. 네이버·IMAP 앱 비밀번호는 서버에 저장하지 않는다. 브라우저가 IndexedDB `dashboard-mail`에 꺼낼 수 없는(`extractable: false`) AES-GCM 키로 암호화해 두고 `POST /api/mail/imap`·`POST /api/mail/imap/messages/{uid}` 본문으로만 보낸다. 이 방식은 저장소 파일 복사는 막지만 같은 출처에서 실행되는 스크립트(XSS·확장 프로그램)는 막지 못하므로 계정 비밀번호가 아닌 앱 비밀번호만 안내한다. 그래서 메일 HTML은 같은 출처의 문서에 직접 넣지 않고 스크립트가 돌지 않는 `sandbox` 틀에만 넣는다. 메일 요약(보낸 사람·제목·미리보기)은 계정 캐시이며 계정이 바뀌면 지운다. 연 메일의 본문은 메일 화면의 메모리에만 있고 화면을 떠나거나 계정이 바뀌면 사라진다.
 
 요청 제한(`internal/ratelimit`, 1분 고정 창, 넘으면 `429`와 `Retry-After`, 프로세스 메모리에만 있어 재시작하면 초기화)은 서버가 바깥으로 연결을 여는 경로에만 둔다: IMAP(`/api/mail/imap*`) 30회, 메일 이미지 600회. 모든 요청이 `tailscale serve` 하나에서 오므로 이 창은 tailnet 전체가 같이 쓴다. 디스코드 interaction은 Discord 사용자마다 60회다. 서버 타임아웃은 헤더 읽기 10초, 요청 읽기 30초, 응답 쓰기 60초, 유휴 연결 120초다.
+
+### 사용 한도
+
+선택 기능이다. `DASHBOARD_QUOTA_EMAIL`(허용된 tailnet 로그인 하나), `DASHBOARD_QUOTA_HOST`(비공개 Serve 호스트 이름), `DASHBOARD_QUOTA_DEVICE`(승인된 한 기기의 tailnet IPv4·IPv6, 쉼표 구분), `DASHBOARD_QUOTA_SENDER_UID`(예약 송신자의 숫자 UID)가 필요하다. 서버 자체나 중계 기기는 허용하지 않는다. 기기 재등록·주소 변경 전에 비활성화하고 소유자와 443 접근 정책을 다시 확인한다. 기존 Serve 연결 확인과 신원 헤더 교체가 전제다. 공개 프록시를 연결하지 않는다.
+
+예약 송신자는 Linux 추상 Unix 소켓 `@dashboard-quota/v1`에서 상대가 대시보드 UID임을 확인한 뒤 한 번에 정제한 한도 JSON 하나(4096바이트 이하)를 보내고 닫는다. 받는 쪽도 송신 UID를 확인한다. 웹 요청으로 수집하지 않고 서버 재시작 뒤 다음 전달까지 비어 있다. 한도는 일반 오프라인 캐시에서 제외한다. 위젯이나 집중 보기가 열려 있을 때만 30초마다 읽고, 화면에서 떠나거나 접근을 거부당하면 지운다. 집중 보기도 대시보드의 일부여서 다른 기능과 별도 계정 경계가 생기지 않는다.
 
 ## 7. 새 위젯 추가 절차 — 현재 구현 계약
 

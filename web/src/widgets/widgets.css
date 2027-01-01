@@ -1,5 +1,13 @@
 /* ---- widget content ---- */
 
+.quota-widget { display: grid; gap: var(--space-3); font-variant-numeric: tabular-nums; }
+.quota-widget-row { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: baseline; }
+.quota-widget-row > strong { margin-inline-start: auto; white-space: nowrap; }
+.quota-widget-track { flex: 0 0 100%; height: var(--space-2); background: rgb(var(--ink) / .12); border-radius: 4px; overflow: hidden; }
+.quota-widget-track > span { display: block; height: 100%; background: var(--ok); }
+.quota-widget-track > [data-level='warn'] { background: var(--warn); }
+.quota-widget-track > [data-level='danger'] { background: var(--danger); }
+
 .widget-body .links-widget-list {
   display: grid;
   gap: 0.15rem;

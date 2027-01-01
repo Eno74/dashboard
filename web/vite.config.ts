@@ -11,6 +11,8 @@ function apiProxy(target: string): Record<string, ProxyOptions> {
       target,
       changeOrigin: true,
       bypass(request) {
+        // Never relay a developer machine's device identity for the monitor.
+        if (request.url?.split('?')[0] === '/api/quota') return false;
         // Translate only same-origin local requests; preserve hostile origins
         // so the upstream CSRF check continues to reject cross-site writes.
         const origin = request.headers.origin;
