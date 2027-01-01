@@ -11,6 +11,9 @@ html {
   scrollbar-gutter: stable;
 }
 
+/* The fixed monitor has no scrolling dashboard grid to reserve a gutter for. */
+html:has(.quota-page) { scrollbar-gutter: auto; }
+
 body {
   background: var(--bg);
   color: var(--text);

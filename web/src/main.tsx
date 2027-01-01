@@ -14,6 +14,7 @@ import './dashboard/dashboard.css';
 import './hackathons/hackathons.css';
 import './mail/mail.css';
 import './serverstatus/serverstatus.css';
+import './quota/quota.css';
 import './palette/palette.css';
 import './theme/theme.css';
 import './widgets/widgets.css';

@@ -97,6 +97,7 @@ export const DASHBOARD_LAYOUT: BoardPage = {
     { widget: 'memo', w: 4, h: 7, at: { x: 4, y: 25, order: 12 } },
     { widget: 'links', w: 4, h: 6, at: { x: 8, y: 17, order: 11 } },
     { widget: 'calendar', w: 4, h: 6 },
+    { widget: 'quota', w: 4, h: 5 },
     // Starts empty (repositories are added in its edit form), so it is not on the default dashboard.
     { widget: 'github', w: 4, h: 8 },
     // Tabs of other widgets in one cell; tall enough for the tallest usual tab (mail, todos).

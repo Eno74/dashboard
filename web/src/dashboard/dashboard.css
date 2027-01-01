@@ -319,6 +319,7 @@
 .widget-frame[data-type='hackathons'] { --widget-accent: light-dark(#aa5b13, #f2b37a); }
 .widget-frame[data-type='mail'] { --widget-accent: light-dark(#ce3636, #e8a0a0); }
 .widget-frame[data-type='server-status'] { --widget-accent: light-dark(#317c4d, #8fd3a8); }
+.widget-frame[data-type='quota'] { --widget-accent: var(--accent); }
 .widget-frame[data-type='group'] { --widget-accent: light-dark(#4763eb, #b8c4ff); }
 .widget-frame[data-type='custom-api'] { --widget-accent: light-dark(#1475b8, #9fd8ff); }
 .widget-frame.is-editing {

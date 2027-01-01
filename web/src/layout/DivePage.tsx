@@ -9,7 +9,7 @@ const PANELS = '.card';
 interface Props {
   /** Page class next to `page` (colour tokens, page-only rules). */
   className: string;
-  /** Bar content before the back button. */
+  /** Bar content before the back button. A focused view supplies its own way back instead. */
   bar: ReactNode;
   children: ReactNode;
 }
@@ -58,32 +58,36 @@ export function DivePage({ className, bar, children }: Props) {
 
   return (
     <main className={`page ${className}`} ref={root}>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: double-click is a mouse shortcut for the back button */}
-      <header className="card page-bar" onDoubleClick={onBarDoubleClick}>
-        {bar}
-        <button
-          type="button"
-          className="pill pill-quiet page-bar-exit"
-          aria-label="대시보드로 돌아가기"
-          title="대시보드로 돌아가기"
-          onClick={back}
-        >
-          <svg
-            aria-hidden="true"
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="m21 3-7 7m0-7v7h7M3 21l7-7m-7 0h7v7" />
-          </svg>
-        </button>
-      </header>
-      <ServerBanner />
+      {bar !== null && (
+        <>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: double-click is a mouse shortcut for the back button */}
+          <header className="card page-bar" onDoubleClick={onBarDoubleClick}>
+            {bar}
+            <button
+              type="button"
+              className="pill pill-quiet page-bar-exit"
+              aria-label="대시보드로 돌아가기"
+              title="대시보드로 돌아가기"
+              onClick={back}
+            >
+              <svg
+                aria-hidden="true"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="m21 3-7 7m0-7v7h7M3 21l7-7m-7 0h7v7" />
+              </svg>
+            </button>
+          </header>
+          <ServerBanner />
+        </>
+      )}
       {children}
     </main>
   );

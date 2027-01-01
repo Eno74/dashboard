@@ -24,6 +24,7 @@ import (
 	"dashboard/internal/linkstatus"
 	"dashboard/internal/mail"
 	"dashboard/internal/oauth"
+	"dashboard/internal/quota"
 	"dashboard/internal/serverstatus"
 	"dashboard/internal/stockslink"
 	"dashboard/internal/store"
@@ -42,6 +43,7 @@ type server struct {
 	stocksLink   *stockslink.Server   // /api/stocks-link and /api/stocks-summary
 	hackathons   *hackathons.Server   // /api/hackathons, /api/contest-marks and /api/contest-harness
 	serverStatus *serverstatus.Server // /api/server-status* (status owner only)
+	quota        *quota.Server        // optional scheduled observations, restricted to one device
 	linkStatus   *linkstatus.Monitor  // /api/links/status: the links widget's status dots
 	customAPI    *customapi.Server    // /api/custom-apis*: the custom API widget's sources and answers
 	statusBot    *discord.Bot         // nil when the server status bot is off
@@ -106,6 +108,7 @@ func (s *server) routes() http.Handler {
 	s.hackathons.Register(mux, authed)
 	// this machine's figures and watched services (status owner only)
 	s.serverStatus.Register(mux, authed)
+	s.quota.Register(mux, authed)
 	mux.HandleFunc("GET /api/meals", listMeals)
 
 	// A removed resource is gone, not a successfully read empty layout.
@@ -141,6 +144,7 @@ func main() {
 	}
 	s := &server{db: db, webDir: webDir, hackathons: hackathons.New(db), serverStatus: serverstatus.Load(db), linkStatus: linkstatus.New(db)}
 	s.serverStatus.WatchVM(s.hackathons.VMReading, s.hackathons.VMHistory)
+	s.quota = quota.Load()
 	s.calendar = calendar.New(db, google, tokens)
 	if s.auth, err = auth.New(db); err != nil {
 		log.Fatalf("auth config: %v", err)
@@ -170,6 +174,7 @@ func main() {
 	go s.serverStatus.Run()
 	go s.hackathons.RunHarness()
 	go s.linkStatus.Run(ctx)
+	go s.quota.Run(ctx)
 
 	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {

@@ -54,6 +54,12 @@ function document(path: string, value: unknown): Record<string, Handler> {
 /** Keys are `METHOD path`; one trailing `*` takes the rest of the path. */
 const routes: Record<string, Handler> = {
   'GET auth/me': () => ok(data.account),
+  'GET quota': () => {
+    const observedAt = Date.now() - 36_000;
+    const reading = (windowMinutes: number, usedPercent: number, remaining: number) =>
+      ({ observedAt, usedPercent, windowMinutes, resetsAt: observedAt + windowMinutes * 60_000 * remaining });
+    return ok({ codex: reading(10080, 24.5, 0.5), claude5h: reading(300, 38, 0.55), claude7d: reading(10080, 96, 0.25) });
+  },
   ...document('links', data.links),
   'GET links/status': () => ok(data.linkStatus),
   ...document('theme', null),
